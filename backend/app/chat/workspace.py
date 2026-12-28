@@ -195,7 +195,7 @@ class DraftView(BaseModel):
     added: list[str]
     deleted: list[str]
     ignored: list[str] = Field(default_factory=list)
-    diff: str
+    diffs: dict[str, str]  # by file, in the order of files
     cut: bool
     git: bool
 
@@ -292,7 +292,11 @@ class Workspaces:
         change = await self.changes(session)
         if change is None:
             return None
-        return DraftView(files=change.files, added=change.added, deleted=change.deleted, ignored=change.ignored, diff=change.diff[:MAX_DIFF],
+        diffs, room = {}, MAX_DIFF
+        for name in change.files:
+            diffs[name] = change.parts.get(name, "")[:room]
+            room -= len(diffs[name])
+        return DraftView(files=change.files, added=change.added, deleted=change.deleted, ignored=change.ignored, diffs=diffs,
                          cut=len(change.diff) > MAX_DIFF, git=self.draft(session).kind is DraftKind.GIT_WORKTREE)
 
     async def drop(self, session: Session, files: list[str]) -> None:

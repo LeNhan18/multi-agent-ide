@@ -41,6 +41,8 @@ class OfficeState(TypedDict, total=False):
     work: str
     feedback: str
     checks: str         # what the check commands said about this version
+    checks_failed: bool
+    checks_unrun: bool
     rejections: int
     approved: str       # fingerprint of the version the reviewer approved
     answer: str
@@ -131,20 +133,20 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
     async def check(state: OfficeState) -> OfficeState:
         results = await verify() if verify else []
         if not results:
-            return {"checks": ""}
+            return {"checks": "", "checks_failed": False, "checks_unrun": False}
         report = "\n\n".join(f"$ {r.command}\n[{r.verdict}]\n{r.output}".rstrip() for r in results)
         failed = [r for r in results if r.verdict == "failed"]
         if not failed:
-            return {"checks": report}
+            return {"checks": report, "checks_failed": False, "checks_unrun": any(r.verdict == "unavailable" for r in results)}
         rejections = state.get("rejections", 0) + 1
         feedback = "Lệnh kiểm tra báo lỗi:\n\n" + "\n\n".join(f"$ {r.command}\n{r.output}" for r in failed)
         hand("review.rejected", REVIEWER, PRODUCER, "CHANGES_REQUESTED")
         if rejections >= MAX_REJECTIONS:
             hand("human.required", REVIEWER, AUDIT, "WAITING_FOR_HUMAN")
-            return {"checks": report, "feedback": feedback, "rejections": rejections, "outcome": "needs_human",
+            return {"checks": report, "checks_failed": True, "feedback": feedback, "rejections": rejections, "outcome": "needs_human",
                     "answer": f"{state['work']}\n\n**Lệnh kiểm tra vẫn báo lỗi sau {rejections} lần làm:**\n\n```\n{feedback[:4000]}\n```"}
         hand("work.retried", INTAKE, PRODUCER, "WORKING")
-        return {"checks": report, "feedback": feedback, "rejections": rejections}
+        return {"checks": report, "checks_failed": True, "feedback": feedback, "rejections": rejections}
 
     async def reviewer(state: OfficeState) -> OfficeState:
         diff, _ = await inspect()
@@ -189,7 +191,7 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
         same = digest(state["work"], version) == state["approved"]
         lines = ["Bản bàn giao đúng là bản đã duyệt." if same else "Tệp trong bản nháp đã đổi sau khi duyệt.", *checks()]
         if state.get("checks"):
-            lines.append("Lệnh kiểm tra trên bản đã duyệt: " + ("có lệnh không chạy được, xem nhật ký." if "[unavailable]" in state["checks"] else "đều đạt."))
+            lines.append("Lệnh kiểm tra trên bản đã duyệt: " + ("có lệnh không chạy được, xem nhật ký." if state.get("checks_unrun") else "đều đạt."))
         emit("done", AUDIT, detail="\n".join(lines))
         return {} if same else {"outcome": "needs_human",
                                 "answer": state["answer"] + "\n\n**Lưu ý:** bản nháp đã đổi sau khi duyệt. Hãy xem kỹ thay đổi."}
@@ -208,7 +210,7 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
     graph.add_conditional_edges("intake", lambda s: END if s.get("outcome") else "specialist", ["specialist", END])
     graph.add_edge("specialist", "producer")
     graph.add_edge("producer", "checks")
-    graph.add_conditional_edges("checks", lambda s: END if s.get("outcome") else "producer" if "\n[failed]" in s.get("checks", "")
+    graph.add_conditional_edges("checks", lambda s: END if s.get("outcome") else "producer" if s.get("checks_failed")
                                 else "reviewer", ["producer", "reviewer", END])
     graph.add_conditional_edges("reviewer", lambda s: END if s.get("outcome") else "delivery" if s.get("approved")
                                 else "producer", ["producer", "delivery", END])

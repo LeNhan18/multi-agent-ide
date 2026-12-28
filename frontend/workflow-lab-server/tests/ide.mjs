@@ -197,6 +197,12 @@ try {
   change = await get('changes');
   assert.ok(!change.staged && change.diff.includes('+chữ mới') && change.diff.includes('src/a.js') && !change.diff.includes('bimat') && !change.diff.includes('\0'));
   assert.deepEqual(change.hidden, ['.env.local']);
+  const secret = ['prod.env', '.aws/credentials', 'terraform.tfvars', 'secrets/db.yaml', 'serviceAccountKey.json', '.git-credentials', 'secrets.py'];
+  for (const name of secret) { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), 'bimat\n'); }
+  writeFileSync(path.join(root, 'moi.txt'), 'token = "ghp_' + 'a'.repeat(36) + '"\n');
+  change = await get('changes');
+  assert.ok(!change.diff.includes('bimat') && !change.diff.includes('ghp_') && change.diff.includes('[đã ẩn]') && secret.every(name => change.hidden.includes(name)));
+  for (const name of [...secret, '.aws', 'secrets']) rmSync(path.join(root, name), { recursive: true, force: true });
   writeFileSync(path.join(root, 'dai.txt'), 'x'.repeat(100_000));
   change = await get('changes');
   assert.ok(change.cut && change.diff.length <= 36_000);

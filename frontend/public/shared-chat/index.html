@@ -396,27 +396,19 @@ $('place-form').onsubmit=e=>{e.preventDefault();placeGuard(async()=>{
 $('place-clear').onclick=placeGuard(async()=>{await api('/sessions/'+current+'/workspace','DELETE');$('place').close();await refresh()});
 // Review
 const changeGuard=fn=>async(...a)=>{$('changes-status').textContent='';$('apply').disabled=$('discard').disabled=true;try{return await fn(...a)}catch(e){$('changes-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}finally{$('apply').disabled=!chosenFiles().length;$('discard').disabled=false}};
-// One block per file, so each can be read, chosen or dropped by itself
-function fileParts(d){
-  const parts=new Map(d.files.map(f=>[f,[]]));let now=null;
-  const names=[...d.files].sort((a,b)=>b.length-a.length);
-  for(const l of d.diff.split('\n')){
-    if(/^(diff --git |--- |Binary or large file )/.test(l)){const f=names.find(n=>l.endsWith(' b/'+n)||l.endsWith('a/'+n)||l==='Binary or large file '+n+' changed')||(l.startsWith('---')&&now&&!parts.get(now).some(x=>x.startsWith('@@'))?now:null);if(f)now=f}
-    const next=/^\+\+\+ b\/(.*)$/.exec(l);if(next&&parts.has(next[1])&&next[1]!==now){const moved=parts.get(now)?.pop();now=next[1];if(moved!==undefined)parts.get(now).push(moved)}
-    if(now)parts.get(now).push(l)}
-  return parts;
-}
+// One block per file, so each can be read, chosen or dropped by itself. Only the lines before the first @@ are headers.
+const diffLines=text=>{const l=text.replace(/\n$/,'').split('\n'),at=l.findIndex(x=>x.startsWith('@@'));return at<0?l.filter(x=>/^(Binary |old mode|new mode)/.test(x)):l.slice(at)};
 const picks=()=>[...$('diff').querySelectorAll('input[data-file]')],chosenFiles=()=>picks().filter(b=>b.checked).map(b=>b.dataset.file);
 function countFiles(){const n=chosenFiles().length,all=picks().length;$('apply').textContent=n===all?'Áp dụng vào thư mục':'Áp dụng '+n+' tệp đã chọn';$('apply').disabled=!n;$('pick-every').checked=n===all;$('pick-every').indeterminate=n>0&&n<all}
 $('pick-every').onchange=()=>{picks().forEach(b=>{b.checked=$('pick-every').checked});countFiles()};
 async function drawChanges(){
   const d=await api('/sessions/'+current+'/draft');if(!d){$('changes').close();await refresh();return}
   $('changes-note').textContent=d.files.length+' tệp thay đổi.'+(d.cut?' Phần xem trước đã cắt bớt vì quá dài.':'')+(d.git?' Áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':'');
-  const parts=fileParts(d);$('pick-files').hidden=d.files.length<2;
+  $('pick-files').hidden=d.files.length<2;
   $('diff').replaceChildren(...d.files.map(f=>{const box=el('input',{type:'checkbox',checked:true,onchange:countFiles,ariaLabel:'Chọn '+f});box.dataset.file=f;
     const drop=el('button',{type:'button',className:'del',textContent:'Bỏ tệp này',onclick:e=>{e.preventDefault();if(drop.textContent!=='Chắc chưa?'){drop.textContent='Chắc chưa?';setTimeout(()=>{drop.textContent='Bỏ tệp này'},3000);return}changeGuard(async()=>{await api('/sessions/'+current+'/draft/drop','POST',{files:[f]});await drawChanges()})()}});
     return el('details',{open:d.files.length<=12},el('summary',{},box,el('span',{className:'grow',textContent:f+(d.added.includes(f)?' (mới)':d.deleted.includes(f)?' (xóa)':d.ignored.includes(f)?' (.gitignore bỏ qua, chỉ chép vào thư mục)':'')}),drop),
-      el('div',{className:'lines'},...(parts.get(f)||[]).filter(l=>!/^(diff |index |--- |\+\+\+ |new file|deleted file)/.test(l)).map(l=>el('span',{textContent:l||' ',className:l.startsWith('@@')?'head':l[0]==='+'?'add':l[0]==='-'?'cut':''}))))}));
+      el('div',{className:'lines'},...diffLines(d.diffs[f]).map(l=>el('span',{textContent:l||' ',className:l.startsWith('@@')?'head':l[0]==='+'?'add':l[0]==='-'?'cut':''}))))}));
   sides={};$('sides').replaceChildren();$('changes-status').textContent='';$('discard').textContent='Bỏ bản nháp';countFiles();if(!$('changes').open)$('changes').showModal();
 }
 $('review-open').onclick=guard(drawChanges);

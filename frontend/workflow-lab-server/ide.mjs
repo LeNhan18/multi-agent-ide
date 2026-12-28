@@ -17,7 +17,14 @@ const GRANTS_FOR = 15_000;
 const SKIP = new Set(['.git', '.agent-worktrees', '.agent-drafts', 'node_modules', '.venv', 'venv', '__pycache__', '.next', '.mypy_cache', '.pytest_cache', '.ruff_cache']);
 const HIDDEN = new Set(['.git', '.agent-worktrees', '.agent-drafts']);
 const IMAGES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon' };
-const PRIVATE = /(?:^|\/)(?:\.env(?!\.(?:example|sample|template)$)[^/]*|\.npmrc|\.pypirc|\.netrc|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*(?:credential|secret)s?[^/]*\.(?:json|ya?ml|toml|ini|txt)|[^/]*\.(?:pem|key|p12|pfx|jks|keystore|kdbx))$/i, MAX_CHANGES = 36_000;
+const PRIVATE = new RegExp([
+  /(?:^|\/)\.env(?!\.(?:example|sample|template)$)[^/]*$/, /\.(?:env|pem|key|p12|pfx|jks|keystore|kdbx|ppk|tfvars|tfstate)(?:\.json)?$/,
+  /(?:^|\/)(?:\.npmrc|\.pypirc|[._]netrc|\.pgpass|\.git-credentials|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*)$/,
+  /(?:^|\/)(?:\.aws|\.ssh|\.gnupg|\.docker|\.kube|secrets?|credentials?)\//, /(?:^|\/)credentials?$/,
+  /(?:credential|secret|service[-_]?account|adminsdk)[^/]*\.(?:json|ya?ml|toml|ini|txt|cfg|conf|properties|py|js|ts|php|rb)$/].map(r => r.source).join('|'), 'i');
+// Keys that sit in ordinary files are blanked out one by one.
+const KEYS = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abeprs]-[\w-]{10,}|glpat-[\w-]{16,})/g;
+const MAX_CHANGES = 36_000;
 // This app's own secrets, which a shell or Git has no use for.
 const OWN_ENV = ['AI_OFFICE_SESSION_TOKEN', 'MCP_BRIDGE_TOKEN', 'MCP_OFFICE_TOKEN', 'NOTION_API_KEY', 'OUTLOOK_ACCESS_TOKEN'];
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -216,7 +223,7 @@ export function createIde(origin, {
   }
 
   // -------------------------------------------------------------------- git
-  function git(root, args, { input, ok = [0], timeout = 30_000, literal = '1' } = {}) {
+  function git(root, args, { input, ok = [0], timeout = 30_000, literal = '1', partial = false } = {}) {
     return new Promise((resolve, reject) => {
       const child = execFile('git', ['-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'core.fsmonitor=false', ...args], {
         cwd: root, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'buffer', windowsHide: true,
@@ -224,6 +231,7 @@ export function createIde(origin, {
       }, (error, out, err) => {
         const code = error ? error.code : 0;
         if (code === 'ENOENT') return reject(new Problem('Chưa cài Git trên máy.', 409, 'nogit'));
+        if (partial && code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return resolve(out);
         if (!ok.includes(code)) return reject(new Problem((err.toString().trim() || out.toString().trim() || 'Git không chạy được.').slice(-1500), 409, 'git'));
         resolve(out);
       });
@@ -233,7 +241,7 @@ export function createIde(origin, {
   }
   async function status(root) {
     let out;
-    try { out = (await git(root, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--', '.'])).toString(); }
+    try { out = (await git(root, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--find-renames', '--', '.'])).toString(); }
     catch (error) { if (error.code === 'nogit' || /not a git repository/i.test(error.message)) return { repo: false, git: error.code !== 'nogit' }; throw error; }
     const prefix = (await git(root, ['rev-parse', '--show-prefix'])).toString().trim();
     const local = name => prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
@@ -279,8 +287,8 @@ export function createIde(origin, {
     const open = all.filter(c => !hidden.includes(c)), tracked = open.filter(c => c.state !== 'U').flatMap(c => c.from ? [c.path, c.from] : [c.path]);
     const born = (await git(root, ['rev-parse', '--verify', '-q', 'HEAD'], { ok: [0, 1] })).length > 0;
     let diff = '', cut = false;
-    const add = text => { if (diff.length + text.length > MAX_CHANGES) { cut = true; text = text.slice(0, Math.max(0, MAX_CHANGES - diff.length)); } diff += text; };
-    for (let n = 0; n < tracked.length && !cut; n += 100) add((await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', ...(staged ? ['--cached'] : born ? ['HEAD'] : []), '--relative', '--', ...tracked.slice(n, n + 100)])).toString());
+    const add = raw => { let text = raw.replace(KEYS, '[đã ẩn]'); if (diff.length + text.length > MAX_CHANGES) { cut = true; text = text.slice(0, Math.max(0, MAX_CHANGES - diff.length)); } diff += text; };
+    for (let n = 0; n < tracked.length && !cut; n += 100) add((await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--find-renames', ...(staged ? ['--cached'] : born ? ['HEAD'] : []), '--relative', '--', ...tracked.slice(n, n + 100)], { partial: true })).toString());
     for (const c of open.filter(c => c.state === 'U')) {
       if (cut) break;
       const target = await locate(root, c.path), info = await lstat(target).catch(() => null);

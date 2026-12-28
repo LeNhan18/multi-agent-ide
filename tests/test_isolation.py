@@ -392,8 +392,6 @@ async def test_files_are_applied_and_dropped_one_by_one(request, kind):
     draft = Draft.model_validate_json(draft.model_dump_json())
     assert (await manager.changes(draft)).files == sorted(["b.txt", "c.txt", name])
     draft = await manager.drop(draft, ["b.txt"])
-    if kind == "repo":  # amended meanwhile: the applied commit is rewritten under the draft
-        git(root, "commit", "-q", "--amend", "-m", "reworded", "--allow-empty")
     (root / name).write_text("mine\n")
     if kind == "repo":
         git(root, "commit", "-qam", "mine")
@@ -416,3 +414,77 @@ async def test_dropping_restores_edits_and_deletions(repo):
     (Path(draft.path) / "app.py").unlink()
     draft = await manager.drop(draft, ["app.py"])
     assert (await manager.changes(draft)).is_empty
+
+
+async def test_single_files_are_refused_after_an_amend(repo):
+    manager, draft = await drafted(repo, a__txt="a\n", b__txt="b\n")
+    git(repo, "commit", "-q", "--amend", "-m", "reworded")
+    (repo / "app.py").write_text("mine, stashed\n")
+    git(repo, "stash")
+    with pytest.raises(DraftBlockedError):
+        await manager.promote(draft, APPROVED, only=["a.txt"])
+    assert (await manager.changes(draft)).files == ["a.txt", "b.txt"]
+    await manager.promote(draft, APPROVED)
+    assert (repo / "b.txt").exists() and "stash@{0}" in git(repo, "stash", "list")
+
+
+async def test_keeping_mine_in_a_part_never_loses_the_users_file(folder):
+    (folder / "s").mkdir()
+    (folder / "s" / "x.txt").write_text("old\n")
+    manager = DraftManager(folder)
+    draft = await manager.create("a", "t")
+    shutil.rmtree(Path(draft.path) / "s")
+    (Path(draft.path) / "b.txt").write_text("b\n")
+    (folder / "s" / "x.txt").write_text("mine\n")
+    await manager.promote(draft, APPROVED, choices={"s/x.txt": "mine"}, only=["s/x.txt"])
+    assert (await manager.changes(draft)).files == ["b.txt"]
+    await manager.promote(draft, APPROVED)
+    assert (folder / "s" / "x.txt").read_text() == "mine\n" and (folder / "b.txt").exists()
+
+
+async def test_a_part_keeps_files_that_gitignore_names_later(repo):
+    manager, draft = await drafted(repo, a__txt="a\n", run__log="log\n")
+    await manager.changes(draft)  # staged before the rule exists
+    (Path(draft.path) / ".gitignore").write_text("*.log\n")
+    await manager.promote(draft, APPROVED, only=["a.txt"])
+    assert (await manager.changes(draft)).files == [".gitignore", "run.log"]
+    await manager.promote(draft, APPROVED, only=["run.log"])
+    assert (repo / "run.log").exists()
+
+
+async def test_a_file_that_became_a_folder_is_one_choice(repo):
+    manager, draft = await drafted(repo, z__txt="z\n")
+    place = Path(draft.path) / "app.py"
+    place.unlink()
+    place.mkdir()
+    (place / "part.py").write_text("p\n")
+    kept = await manager.drop(draft, ["app.py"])
+    assert (await manager.changes(kept)).files == ["z.txt"] and place.is_file()
+    place.unlink()
+    place.mkdir()
+    (place / "part.py").write_text("p\n")
+    await manager.promote(draft, APPROVED, only=["app.py"])
+    assert (repo / "app.py" / "part.py").exists() and not (repo / "z.txt").exists()
+
+
+async def test_what_was_dropped_stays_out_of_the_history(repo):
+    manager, draft = await drafted(repo, key__txt="secret\n", a__txt="a\n")
+    git(Path(draft.path), "add", "-A")
+    git(Path(draft.path), "commit", "-qm", "by the AI")
+    draft = await manager.drop(draft, ["key.txt"])
+    await manager.promote(draft, APPROVED)
+    assert (repo / "a.txt").exists() and "key.txt" not in git(repo, "log", "--full-history", "-m", "--name-only", "--format=")
+
+
+@pytest.mark.parametrize("kind", ["repo", "folder"])
+async def test_the_diff_is_split_by_file(request, kind):
+    root = request.getfixturevalue(kind)
+    (root / "q.sql").write_text("-- keep\nselect 1")
+    if kind == "repo":
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "sql")
+    manager, draft = await drafted(root, b__txt="++ b/q.sql\nx\n")
+    (Path(draft.path) / "q.sql").write_text("select 2")
+    parts = (await manager.changes(draft)).parts
+    assert "--- keep" in parts["q.sql"] and parts["q.sql"].count("No newline") == 2 and "+select 2\n" in parts["q.sql"]
+    assert "+++ b/q.sql\n+x\n" in parts["b.txt"] and set(parts) == {"q.sql", "b.txt"}

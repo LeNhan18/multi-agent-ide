@@ -451,7 +451,7 @@ async def test_edits_wait_in_a_draft_until_applied(chat, clis, tmp_path, git):
     assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\n"
     session = chat.store.get_session(session.id)
     view = await chat.workspaces.view(session)
-    assert view.files == ["a.txt"] and "+sửa bởi claude" in view.diff and "+sửa bởi codex" in view.diff
+    assert view.files == ["a.txt"] and "+sửa bởi claude" in view.diffs["a.txt"] and "+sửa bởi codex" in view.diffs["a.txt"]
     with pytest.raises(WorkspaceError):
         chat.workspaces.set(session, None)
     assert await chat.workspaces.apply(session) == ["a.txt"]
@@ -798,7 +798,7 @@ async def test_squad_runs_the_users_checks_on_every_version(chat, clis, tmp_path
     chat.workspaces.grant(str(project))
     session = chat.store.create_session()
     # Passes once the producer has written twice; the second command does not exist.
-    good = f'"{sys.executable}" -c "import sys; sys.exit(open(\'a.txt\', encoding=\'utf-8\').read().count(\'claude\') < 2)"'
+    good = f'"{sys.executable}" -c "import sys; print(); print(\'[failed] 0\'); sys.exit(open(\'a.txt\', encoding=\'utf-8\').read().count(\'claude\') < 2)"'
     chat.workspaces.set(session, Workspace(path=str(project), access="run", checks=[good, "khong-co-lenh-nay"]))
     chat.send(session.id, "EDIT", ["claude", "gpt"], {}, squad="engineering")
     await chat.wait(session.id)
@@ -809,3 +809,15 @@ async def test_squad_runs_the_users_checks_on_every_version(chat, clis, tmp_path
     assert "đạt." in reply.note and "không chạy được" in reply.note
     review = next(c for c in clis("codex") if "End with exactly one line" in c["prompt"])
     assert "[passed]" in review["prompt"] and "[unavailable]" in review["prompt"]
+
+
+def test_a_missing_library_is_told_from_a_broken_import(tmp_path):
+    from backend.app.chat.hub import _cannot_run
+
+    (tmp_path / "app").mkdir()
+    assert _cannot_run(1, "ModuleNotFoundError: No module named 'numpy'", tmp_path)
+    assert _cannot_run(1, "Error: Cannot find module 'vite'", tmp_path)
+    assert _cannot_run(1, "'pytest' is not recognized as an internal or external command", tmp_path)
+    assert not _cannot_run(1, "ModuleNotFoundError: No module named 'app.utils'", tmp_path)
+    assert not _cannot_run(1, "Error: Cannot find module './parser'", tmp_path)
+    assert not _cannot_run(1, "1 failed", tmp_path)

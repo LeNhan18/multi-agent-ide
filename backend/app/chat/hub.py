@@ -72,7 +72,19 @@ Record = Callable[..., None]  # adds an event to the current run
 log = logging.getLogger(__name__)
 _FAILURES = (CLIError, WorkspaceError, DraftError, AttachmentError)
 MAX_REVIEW_DIFF = 60_000
-_MISSING = re.compile(r"is not recognized as an internal|command not found|No module named|Cannot find module|ERR_MODULE_NOT_FOUND")
+_NO_COMMAND = re.compile(r"is not recognized as an internal|command not found")
+_NO_MODULE = re.compile(r"No module named '?([\w.]+)|Cannot find (?:module|package) ['\"]([^'\"]+)")
+
+
+def _cannot_run(code: int, output: str, draft: Path) -> bool:
+    """A draft has no node_modules or .venv, so a missing tool or library says nothing about the work.
+
+    A missing module of the project itself is a real failure.
+    """
+    names = [a or b for a, b in _NO_MODULE.findall(output)]
+    own = any(n.startswith((".", "/")) and "node_modules" not in n or re.match(r"[A-Za-z]:[\\/](?!.*node_modules)", n)
+              or any((draft / n.split(".")[0].split("/")[0]).with_suffix(x).exists() for x in ("", ".py")) for n in names)
+    return code in (127, 9009) or not own and bool(names or _NO_COMMAND.search(output))
 
 TEAM = """# YOUR ROLE IN THE TEAM
 For this message you work as "{role}" in the squad "{squad}" of an AI office. Colleagues, who may be other AIs,
@@ -397,8 +409,7 @@ class ChatHub:
             for command in workspace.checks:
                 self.runs.add(run.id, "tool", REVIEWER, label="Chạy kiểm tra", detail=command)
                 code, output = await asyncio.to_thread(self.runner.command, command, draft.path, run.session_id)
-                # A draft has no node_modules or .venv, so a missing tool says nothing about the work.
-                verdict = "passed" if code == 0 else "unavailable" if code in (127, 9009) or _MISSING.search(output) else "failed"
+                verdict = "passed" if code == 0 else "unavailable" if _cannot_run(code, output, Path(draft.path)) else "failed"
                 results.append(CheckResult(command=command, verdict=verdict, output=output))
                 say = {"passed": "đạt", "failed": f"báo lỗi, mã {code}", "unavailable": "không chạy được trong bản nháp"}[verdict]
                 notes.append(f"Kiểm tra `{command}`: {say}.")

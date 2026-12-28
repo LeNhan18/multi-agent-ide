@@ -1,3 +1,6 @@
+import contextlib
+from concurrent.futures import CancelledError
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -13,14 +16,16 @@ def event(n: int) -> AgentEventPayload:
 
 
 def test_ws_replays_recent_and_streams_new_events():
-    with TestClient(main.app) as client:
+    received = None
+    # On Windows the test client sometimes cancels the server side while closing it, after all was received.
+    with TestClient(main.app) as client, contextlib.suppress(CancelledError):
         bus = main.app.state.bus
         client.portal.call(bus.publish, event(1))
         with client.websocket_connect(f"/ws/events?token={main.SESSION_TOKEN}", headers=ORIGIN) as ws:
             assert ws.receive_json()["payload"] == {"n": 1}
             client.portal.call(bus.publish, event(2))
             received = ws.receive_json()
-            assert received["payload"] == {"n": 2} and received["event_type"] == "AGENT_STATE_CHANGE"
+    assert received["payload"] == {"n": 2} and received["event_type"] == "AGENT_STATE_CHANGE"
 
 
 @pytest.mark.parametrize("query,headers", [
