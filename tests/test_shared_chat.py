@@ -12,11 +12,13 @@ from fastapi.testclient import TestClient
 
 from backend.app import main
 from backend.app.chat import hub as hub_module
-from backend.app.chat.cli import CLIError, CLIRunner, build_args, encode_prompt, parse_output
+from backend.app.chat.cli import CLIError, CLIRunner, build_args, encode_prompt, parse_output, read_activity
 from backend.app.chat.files import AttachmentError, Attachments
 from backend.app.chat.hub import ChatHub, build_prompt, split_memories
 from backend.app.chat.mcp_server import call_tool
+from backend.app.chat.runs import squads
 from backend.app.chat.store import MAX_PINNED, ChatStore, PinLimitError
+from backend.app.graphs.office import build_office_graph
 from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder
 
 HEADERS = {"X-AI-Office": "1"}
@@ -43,7 +45,7 @@ with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
 if "SLOW" in ask: time.sleep(30)
-if "EDIT" in ask:
+if "EDIT" in ask and (name == "agy" or "acceptEdits" in sys.argv or "workspace-write" in sys.argv):
     with open("a.txt", "a") as f: f.write("sửa bởi " + name + "\\n")
 fail = "LOGOUT" in ask and name == "codex"
 if prompt.startswith("Decide what"):
@@ -53,8 +55,17 @@ if "ECHO" in ask: text = ask.split("ECHO ", 1)[1].strip()
 if "RUN" in ask and "COMMAND RESULTS" not in prompt: text += "\\n<run>cat a.txt</run><run>rm -rf x</run>"
 if "NHỚ" in ask and name == "claude": text += "\\n<memory>Người dùng thích Python</memory>"
 if "matching this schema" in prompt: text = '```json\\n{{"title": "từ ' + name + '"}}\\n```'
+if "Output only this JSON" in ask:
+    text = json.dumps({{"question": "Màu gì?" if "HỎI" in ask else "", "scope": "phạm vi", "criteria": ["đủ ý"], "specialist": "tìm", "producer": "làm", "reviewer": "soát"}})
+elif "End with exactly one line" in ask:
+    text = "nhận xét <verdict>" + ("reject" if "MÃI" in ask or ("LẦN1" in ask and "bản 2" not in ask) else "approve") + "</verdict>"
+elif "FINDINGS FROM" in ask: text = "bản " + ("2" if "SENT IT BACK" in ask else "1")
+elif "APPROVED DELIVERABLE" in ask:
+    text = "bàn giao"
+    if "HỎNG" in ask and not os.path.exists(flag + "x"): open(flag + "x", "w").close(); print(json.dumps({{"type": "result", "is_error": True, "result": "hết lượt"}})); sys.exit(1)
 if name == "claude":
-    print(json.dumps({{"type": "result", "is_error": False, "result": text}}))
+    print(json.dumps({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "Read", "input": {{"file_path": "a.txt"}}}}]}}}}), flush=True)
+    print(json.dumps({{"type": "result", "usage": {{"input_tokens": 7, "output_tokens": 3}}, "is_error": False, "result": text}}))
 elif name == "codex":
     print(json.dumps({{"type": "thread.started"}}))
     if fail: print("Error: Not logged in.", file=sys.stderr); sys.exit(1)
@@ -570,3 +581,123 @@ def test_models_are_listed_per_cli(clis):
     assert found["gemini"] == [{"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash"},
                                {"id": "Claude Opus 4.6 (Thinking)", "name": "Claude Opus 4.6 (Thinking)"}]
     assert "opus" in [m["id"] for m in found["claude"]]
+
+
+def trail(chat, session):
+    run = chat.runs.latest(session.id)
+    return run, chat.runs.events(run.id)
+
+
+async def squad(chat, session, text, *targets, name="engineering"):
+    chat.send(session.id, text, list(targets), {}, squad=name)
+    await chat.wait(session.id)
+    return chat.store.messages(session.id)
+
+
+async def test_squad_divides_reviews_and_delivers(chat, clis, tmp_path):
+    folder = project(tmp_path, git=True)
+    session = opened(chat, folder)
+    published = []
+    chat.runs.publish = published.append
+    messages = await squad(chat, session, "EDIT LẦN1", "claude", "gpt")
+    assert [m.author for m in messages] == ["user", "claude"] and messages[-1].text == "bàn giao"
+    assert "trả lại 1 lần" in messages[-1].note and "chờ bạn duyệt" in messages[-1].note
+    run, events = trail(chat, session)
+    assert run.status == "done" and run.agents == ["claude", "gpt", "claude", "", "claude", "claude"]
+    assert [e.label for e in events if e.kind == "pass"] == [
+        "task.scoped", "inputs.prepared", "work.started", "review.requested", "review.rejected", "work.retried",
+        "review.requested", "review.approved", "delivery.started", "delivery.completed"]
+    tool = next(e for e in events if e.kind == "tool")
+    assert (tool.label, tool.detail, tool.provider) == ("Đọc tệp", "a.txt", "claude")
+    assert sum(e.tokens for e in events) > 0 and "đúng là bản đã duyệt" in events[-2].detail
+    assert published and published[-1].payload["status"] == "done"
+    review = clis("codex")[-1]
+    assert "+sửa bởi claude" in review["prompt"] and "read-only" in review["args"] and review["cwd"] != str(folder)
+    # Only the producer may edit; every other role reads.
+    editors = [c for c in clis("claude") if "acceptEdits" in c["args"]]
+    assert len(editors) == 2 and all("FINDINGS FROM" in c["prompt"] for c in editors)
+    assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\n"
+
+
+async def test_squad_stops_for_a_person(chat, clis):
+    session = chat.store.create_session()
+    asked = await squad(chat, session, "HỎI", "claude")
+    assert asked[-1].text == "Màu gì?" and len(clis("claude")) == 1
+    stuck = await squad(chat, session, "MÃI", "claude")
+    run, events = trail(chat, session)
+    assert run.status == "needs_human" and sum(e.label == "review.rejected" for e in events) == 3
+    assert "chưa đồng ý sau 3 lần" in stuck[-1].text
+
+
+async def test_failed_squad_continues_from_the_failed_step(chat, clis):
+    session = chat.store.create_session()
+    failed = await squad(chat, session, "HỎNG", "claude")
+    assert failed[-1].error and trail(chat, session)[0].status == "failed"
+    before = len(clis("claude"))
+    chat.resume(session.id)
+    await chat.wait(session.id)
+    assert len(clis("claude")) == before + 1 and chat.store.messages(session.id)[-1].text == "bàn giao"
+    assert trail(chat, session)[0].status == "done"
+    with pytest.raises(WorkspaceError):
+        chat.resume(session.id)
+
+
+async def test_direct_answers_are_logged_and_cancel_marks_the_run(chat, clis):
+    session = chat.store.create_session()
+    await ask(chat, session, "chào", "claude", "gpt")
+    run, events = trail(chat, session)
+    assert run.status == "done" and not run.squad and {e.provider for e in events if e.kind == "done"} >= {"claude", "gpt"}
+    chat.send(session.id, "SLOW", ["claude"], {}, squad="general")
+    await asyncio.sleep(0.5)
+    await chat.cancel(session.id)
+    await chat.wait(session.id)
+    assert trail(chat, session)[0].status == "stopped"
+    chat.runs.restart(run.id)
+    assert ChatHub(chat.store, chat.runner).runs.get(run.id).status == "stopped"
+
+
+def test_run_api_and_squad_names(clis):
+    assert len(squads()) == 10 and all(len(s.roles) == 6 for s in squads().values())
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        path = f"/api/chat/sessions/{client.post('/api/chat/sessions').json()['id']}"
+        assert client.post(path + "/messages", json={"text": "x", "targets": ["claude"], "squad": "zz"}).status_code == 422
+        client.post(path + "/messages", json={"text": "làm đi", "targets": ["claude"], "squad": "legal"})
+        for _ in range(200):
+            view = client.get(path).json()
+            if view["run"]["status"] != "running":
+                break
+            time.sleep(0.05)
+        run = client.get("/api/chat/runs").json()[0]
+        assert run["status"] == "done" and run["squad"] == "legal"
+        events = client.get(f"/api/chat/runs/{run['id']}").json()["events"]
+        assert client.get(f"/api/chat/runs/{run['id']}", params={"after": events[-2]["id"]}).json()["events"] == events[-1:]
+        assert client.get("/api/chat/runs/none").status_code == 404
+        assert client.post(path + "/resume").status_code == 409
+        assert client.delete(path).status_code == 204 and client.get("/api/chat/runs").json() == []
+
+
+def test_activity_of_each_cli():
+    codex = {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}}
+    changed = {"type": "item.completed", "item": {"type": "file_change", "changes": [{"path": "a.py"}, {"path": "b.py"}]}}
+    agy = {"event": "step_update", "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "run_command",
+                                                   "tool_info": {"parameters": {"CommandLine": "npm test"}}}}
+    assert read_activity("gpt", json.dumps(codex))[0].detail == "ls"
+    assert [a.detail for a in read_activity("gpt", json.dumps(changed))] == ["a.py", "b.py"]
+    assert read_activity("gemini", json.dumps(agy))[0].model_dump() == {"label": "Chạy lệnh", "detail": "npm test"}
+    for broken in ("x", "[]", '{"type":"assistant","message":null}', '{"step_update":3}', '{"item":[1]}'):
+        assert not any(read_activity(p, broken) for p in ("claude", "gpt", "gemini"))
+
+
+async def test_audit_notices_a_change_after_approval():
+    seen = []
+
+    async def reply(role, task, instructions):
+        return "<verdict>approve</verdict>" if role == 1 else "x"
+
+    async def inspect():
+        seen.append(1)
+        return "", "v1" if len(seen) < 3 else "v2"
+
+    graph = build_office_graph(reply, lambda *a, **k: None, inspect, lambda: []).compile()
+    state = await graph.ainvoke({"request": "r"})
+    assert state["outcome"] == "needs_human" and "đã đổi sau khi duyệt" in state["answer"]

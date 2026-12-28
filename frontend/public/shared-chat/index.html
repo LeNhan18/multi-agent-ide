@@ -68,13 +68,15 @@ form#send>.files{margin-bottom:8px}.msg .files{margin-top:8px}
 #slash div{padding:7px 12px;cursor:pointer;display:flex;gap:8px;justify-content:space-between}#slash div[aria-selected=true]{background:var(--me)}
 #slash p{margin:0;padding:8px 12px 2px;font-size:13px;font-weight:600}#slash small{margin:0}.pick small{margin:0;display:inline}
 form#send.drop{outline:2px dashed var(--action);outline-offset:-6px}
-#review{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:14px}
+form#send>#doing[hidden],form#send>#review[hidden]{display:none}
+#doing-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+form#send>#doing,form#send>#review{margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:14px}
 #folder{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #place-list{max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:6px}#place-list button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:7px 12px}
 #place-list button:hover{background:var(--me)}.dlg label.opt{display:flex;gap:8px;align-items:start}.opt small{display:block}
 #diff{font:13px/1.5 Consolas,ui-monospace,monospace;overflow:auto;max-height:50vh;border:1px solid var(--line);border-radius:6px;padding:10px;margin:0}
 #diff span{display:block;white-space:pre}.add{color:var(--gpt)}.cut{color:var(--bad)}.head{color:var(--muted);font-weight:600}
-#skill{max-width:210px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:14px}
+#skill,#squad{max-width:210px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:14px}
 dialog{width:min(760px,calc(100vw - 24px));max-height:min(86vh,820px);border:1px solid var(--line);border-radius:10px;padding:0;background:var(--panel);color:var(--fg);overflow:auto}
 dialog::backdrop{background:#0008}
 .dlg{padding:20px;display:grid;gap:14px}
@@ -103,6 +105,7 @@ dialog::backdrop{background:#0008}
 <main>
   <div id="log" aria-live="polite"></div>
   <form id="send">
+    <div id="doing" role="status" hidden><span class="grow" id="doing-text"></span><button type="button" id="resume" hidden>Chạy tiếp</button><button type="button" id="to-network" hidden>Xem mạng agent</button></div>
     <div id="review" hidden><span class="grow">AI đã sửa trong bản nháp, chưa đụng vào thư mục của bạn.</span><button type="button" class="primary" id="review-open">Xem thay đổi</button></div>
     <div id="slash" role="listbox" aria-label="Chọn model hoặc lệnh" hidden></div>
     <div class="files" id="pending"></div>
@@ -113,6 +116,7 @@ dialog::backdrop{background:#0008}
       <button type="button" id="folder">Chọn thư mục</button>
       <span id="picks" class="row" style="padding:0" role="group" aria-label="AI trả lời"></span>
       <span class="grow"></span>
+      <select id="squad" aria-label="Cách làm"><option value="">Trả lời trực tiếp</option></select>
       <select id="skill" aria-label="Kỹ năng"></select>
       <button type="button" class="toggle" id="toggle">Bộ nhớ</button>
       <button type="button" id="stop" hidden>Dừng</button>
@@ -222,7 +226,7 @@ const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textCont
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
 function draw(view){
   const key=JSON.stringify([view.session.id,view.messages.map(m=>[m.id,m.note]),view.waiting]);
-  busy=view.waiting.length>0;$('stop').hidden=!busy;$('go').disabled=busy;
+  busy=view.waiting.length>0||view.run?.status==='running';$('stop').hidden=!busy;$('go').disabled=busy;drawDoing(view);
   workspace=view.workspace;$('review').hidden=!view.draft||busy;$('folder').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn thư mục';$('folder').title=workspace?.path||'';
   if(key===drawn)return;drawn=key;
   const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
@@ -359,6 +363,19 @@ $('changes-close').onclick=()=>$('changes').close();
 $('apply').onclick=changeGuard(async()=>{const r=await api('/sessions/'+current+'/draft/apply','POST');$('changes').close();await refresh();$('status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'});
 $('discard').onclick=async()=>{if($('discard').textContent!=='Bỏ hết thay đổi?'){$('discard').textContent='Bỏ hết thay đổi?';return}
   await changeGuard(async()=>{await api('/sessions/'+current+'/draft','DELETE');$('changes').close();await refresh()})()};
+const inOffice=window.parent!==window;$('to-network').hidden=!inOffice;
+$('to-network').onclick=()=>window.parent.postMessage('ai-office:network','*');
+$('resume').onclick=guard(async()=>{await api('/sessions/'+current+'/resume','POST');await refresh()});
+$('squad').onchange=()=>keep('squad',$('squad').value);
+let squads=[];
+function drawDoing(view){
+  const run=view.run,e=view.doing,squad=squads.find(s=>s.id===run?.squad),going=run?.status==='running';
+  const again=Boolean(run?.squad)&&['failed','stopped'].includes(run.status);
+  $('doing').hidden=!going&&!again;$('resume').hidden=!again;if($('doing').hidden)return;
+  const role=squad&&e?squad.roles[e.kind==='pass'?e.to_role:e.role]:'',ai=NAMES[e?.provider]||'';
+  $('doing-text').textContent=again?'Đội '+(squad?.name||'')+' đang dừng giữa chừng. Các bước đã xong được giữ lại.':
+    [role&&role+(ai?' ('+ai+')':'')||ai,!e||e.kind==='pass'?'đang nhận việc':e.kind==='start'?e.detail:e.kind==='tool'?e.label+(e.detail?' '+e.detail:''):'vừa xong phần việc'].filter(Boolean).join(': ');
+}
 $('find').oninput=guard(listSessions);
 $('new').onclick=create;
 $('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
@@ -394,7 +411,7 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   const text=$('text').value.trim();if(busy)return;if(uploading)throw Error('Chờ tải tệp xong rồi gửi.');if(!text&&!pending.length)return;
   if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
   busy=true;$('go').disabled=true;
-  try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,skill:$('skill').value||'auto',models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
+  try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,squad:$('squad').value,skill:$('skill').value||'auto',models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
   catch(err){busy=false;$('go').disabled=false;throw err}
   $('text').value='';pending=[];drawPending();await refresh();
 })()};
@@ -411,6 +428,7 @@ guard(async()=>{
     $('models').append(el('label',{className:p.id},NAMES[p.id],input,el('datalist',{id:'list-'+p.id})));
   }
   showModels();loadModels();
+  squads=await api('/squads');$('squad').append(...squads.map(s=>el('option',{value:s.id,textContent:'Cả đội: '+s.name})));$('squad').value=saved('squad')||'';if($('squad').selectedIndex<0)$('squad').value='';
   showLibrary(await api('/skills'));
   const {sources,starter}=await api('/skills/sources');
   $('sources').append(...sources.map(s=>el('option',{value:s.repo,textContent:s.about})));

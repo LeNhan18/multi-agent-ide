@@ -10,7 +10,7 @@ const pages = {
  board: ['Bảng công việc', 'Kế hoạch, tiến độ và bằng chứng kiểm chứng'],
  handoffs: ['Bàn giao agent', 'Giao việc cho agent trên máy, mỗi việc một worktree riêng'],
  agents: ['Đội agent', 'Model, kỹ năng, công cụ và nhật ký của từng agent'],
- network: ['Mạng agent', 'Xem các agent phối hợp và chọn công cụ'],
+ network: ['Mạng agent', 'Xem các agent đang làm gì và chia việc ra sao'],
  settings: ['Kết nối', 'Tài khoản và API key dùng cho các trợ lý'],
 };
 function showPane(name) {

@@ -362,8 +362,9 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .handoff-task h2{font-size:17px}
 .handoff-task pre,#handoff-journal li{white-space:pre-wrap;overflow-wrap:anywhere}
 #handoff-status:empty{display:none}
-/* Agent network replay */
-#network{color:var(--text-main)}
+/* Agent network */
+#chat-pane #network{padding:24px clamp(16px,2.4vw,32px) 40px}
+#network{color:var(--text-main);scroll-margin-top:69px}
 .net-head{display:flex;justify-content:space-between;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:14px}
 .net-head p{margin:0;color:var(--text-muted)}
 .net-controls{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
@@ -380,6 +381,10 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-product{right:22px;max-width:36%;text-align:right;font-size:13.5px;color:var(--text-muted)}
 .net-product strong{font-size:15px;color:var(--text-main);font-variant-numeric:tabular-nums}
 .net-score{--name:176px;background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border);border-radius:0 0 var(--radius-lg) var(--radius-lg);padding:12px 22px 16px}
+.net-work{background:var(--bg-surface);border:1px solid var(--border);border-bottom:0;padding:14px 22px}
+.net-work h2{margin:0;font-size:16px}.net-work p{margin:4px 0 0;color:var(--text-muted);overflow-wrap:anywhere}
+#net-work-tools{list-style:none;margin:8px 0 0;padding:0;font:13px/1.6 Consolas,ui-monospace,monospace;overflow-wrap:anywhere}#net-work-tools:empty{display:none}
+#net-work-text{margin:10px 0 0;padding:10px 12px;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 inherit;font-family:inherit;background:var(--bg-subtle);border-radius:6px}
 .net-panels{display:grid;grid-template-columns:1.25fr 1.15fr 1fr 1fr;background:var(--bg-surface);border:1px solid var(--border);border-bottom:0}
 .net-panels section{min-width:0;padding:14px 16px}
 .net-panels section+section{border-left:1px solid var(--border)}
@@ -419,7 +424,6 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-lane>div{position:relative;height:100%;cursor:pointer;background:linear-gradient(#14231d1f,#14231d1f) center/100% 1px no-repeat}
 .net-lane i{position:absolute;top:9px;height:12px;border-radius:3px;background:var(--c);opacity:.62}
 .net-lane.on i{opacity:1}
-.net-lane i.pick{background:repeating-linear-gradient(115deg,var(--c) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--c)}
 .net-lane i.event{top:5px;height:20px}
 .net-lane i.bad{background:#d92d20;opacity:1}
 .net-over{position:absolute;inset:0 0 0 var(--name);pointer-events:none}
@@ -698,5 +702,5 @@ $('file').onchange=async()=>{
  catch{$('notice').textContent='Tệp JSON không hợp lệ. Hãy chọn bản xuất từ AI Office.';}
 };
 render();
-</script><script src="./icons.js" defer></script><script src="./squads.js" defer></script><script src="./policies.js" defer></script><script src="./toolkits.js" defer></script><script src="./workflow.js?v=6" defer></script><script src="./agents.js" defer></script><script src="./network.js" defer></script><script src="./agent-terminal.js" defer></script><script src="./api-settings.js?v=3" defer></script><script src="./agent-models.js?v=3" defer></script><script src="./mcp-settings.js" defer></script><script src="./ide.js?v=7" defer></script><script src="./handoffs.js" defer></script><script src="./chatgpt-accounts.js" defer></script><script src="./mascots.js" defer></script><script src="./overview.js" defer></script></html>
+</script><script src="./icons.js" defer></script><script src="./squads.js" defer></script><script src="./policies.js" defer></script><script src="./agents.js" defer></script><script src="./network.js?v=2" defer></script><script src="./agent-terminal.js" defer></script><script src="./api-settings.js?v=3" defer></script><script src="./agent-models.js?v=3" defer></script><script src="./mcp-settings.js" defer></script><script src="./ide.js?v=7" defer></script><script src="./handoffs.js" defer></script><script src="./chatgpt-accounts.js" defer></script><script src="./mascots.js" defer></script><script src="./overview.js" defer></script></html>
 

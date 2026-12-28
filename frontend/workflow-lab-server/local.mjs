@@ -3,15 +3,15 @@ import handler from './handler.mjs';
 import { createChatGPTAccounts } from './chatgpt-accounts.mjs';
 import { createCliAccounts } from './cli-accounts.mjs';
 import { createHandoffs } from './handoffs.mjs';
-import { createLogos } from './logos.mjs';
+import { createRuns } from './runs.mjs';
 import { createStatus } from './status.mjs';
 
 const host = '127.0.0.1';
 const port = Number(process.env.WORKFLOW_LAB_PORT || 8080);
 const origin = 'http://' + host + ':' + port;
 const handoffs = createHandoffs(origin);
-const logos = createLogos();
 const status = createStatus();
+const runs = createRuns();
 const cli = createCliAccounts(origin);
 // One entry point for the planner: CLI sign-ins and ChatGPT accounts share the accountId field.
 const signedIn = {
@@ -61,8 +61,8 @@ const server = createServer(async (incoming, outgoing) => {
     const request = new Request(url, options);
     const response = request.method === 'GET' && url.pathname === '/api/local/status'
       ? await status()
-      : request.method === 'GET' && url.pathname.startsWith('/logos/')
-      ? await logos(url.pathname.slice('/logos/'.length))
+      : request.method === 'GET' && /^\/api\/local\/runs(\/|$)/.test(url.pathname)
+      ? await runs(url)
       : url.pathname === '/api/local/handoffs'
       ? await handoffs(request, url)
       : url.pathname.startsWith('/api/local/cli/')
