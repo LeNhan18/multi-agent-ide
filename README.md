@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-name-dark.svg">
+  <img src="docs/images/logo-name.svg" alt="Lê Thành Nhân, AI Office" height="64">
+</picture>
+
 # AI Office
 
 **Claude, GPT and Gemini working together on your own computer.** They share one conversation and one memory, divide work among themselves, check each other, and edit your real projects in drafts that you approve. An editor with files, search, Git and terminals is built in.
