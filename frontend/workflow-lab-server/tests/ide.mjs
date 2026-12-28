@@ -248,5 +248,5 @@ try {
   console.log('ide ok');
 } finally {
   ide.close();
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
