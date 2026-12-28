@@ -32,6 +32,7 @@ from backend.app.graphs.office import (
     CheckResult,
     build_office_graph,
     digest,
+    read_plan,
     without_verdict,
 )
 from backend.app.tools.isolation import DraftError
@@ -387,7 +388,9 @@ class ChatHub:
                                       TEAM.format(role=squad.roles[role], squad=squad.name, instructions=instructions))
             notes.extend(reply.notes)
             text = reply.text or "Đã sửa tệp trong bản nháp."
-            record("done", detail=without_verdict(text), tokens=reply.tokens)
+            # The plan has its own event; its raw JSON is not for reading.
+            shown = read_plan(text, run.request).scope if role == INTAKE else without_verdict(text)
+            record("done", detail=shown, tokens=reply.tokens)
             return text
 
         def emit(kind: str, role: int, **fields: object) -> None:
