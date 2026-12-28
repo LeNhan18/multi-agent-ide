@@ -1,0 +1,300 @@
+(() => {
+'use strict';
+// Agent network: replays an ai-office/2 scenario on a 3D mesh. Agents are hubs in the mesh, their
+// signals spread edge by edge, and a handoff walks the shortest path between two hubs.
+// The mesh is woven as the deliverable takes shape and tears when a review rejects it.
+// Every state is a function of the replay time, so the timeline can be scrubbed both ways.
+const {profiles}=window.officeSquads;
+const COLORS=['#53e2a6','#79afff','#f6bf74','#cf9cf5','#6ce4ed','#f18eab']; // same as the 3D office
+const SEAL='#bef264',ALERT='#ff7a62';
+const GLYPHS=['M5 19l1-4L16 5l3 3L9 18z','M5 12l5 5L19 7','M4 12h15M13 6l6 6-6 6','M10.5 4.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12M15 15l5 5','M12 4v9M8 9l4 4 4-4M4 14v5h16v-5','M6 19v-7M12 19V5M18 19V9'];
+const FLOW=[4,5,0,1,2,3];
+// File tools from backend/app/tools/files.py. Only roles that may edit a draft get write tools.
+const READ='read_file_lines',LIST='list_directory',GREP='grep_search',WRITE='write_file',PATCH='apply_search_replace_diff';
+const TOOLS=[[READ,WRITE,PATCH],[READ,GREP],[LIST,READ],[READ,GREP],[LIST,READ],[LIST,GREP,READ]];
+const SAY={
+ [READ]:'Đọc tệp',[LIST]:'Xem thư mục',[GREP]:'Tìm trong tệp',[WRITE]:'Viết bản nháp',[PATCH]:'Sửa từng phần',
+ 'task.scoped':'Chốt phạm vi','inputs.prepared':'Đầu vào đã sẵn sàng','work.started':'Giao việc','review.requested':'Gửi duyệt',
+ 'review.approved':'Duyệt','review.rejected':'Trả lại','work.retried':'Giao làm lại','delivery.started':'Cho phép bàn giao',
+ 'delivery.completed':'Bàn giao xong','human.required':'Cần người quyết định'
+};
+// How much of the mesh is woven when a status is reached.
+const FORMED={SCOPING:.15,READY:.38,WORKING:.4,IN_REVIEW:.8,CHANGES_REQUESTED:.46,APPROVED:.9,DELIVERING:.92,DELIVERED:1,WAITING_FOR_HUMAN:.46};
+const host=document.getElementById('network');
+host.innerHTML=`<div class="net-head"><div><h1>Mạng agent</h1><p>Phát lại quy trình mô phỏng, không phải phiên chạy thật.</p></div>
+<div class="net-controls"><label>Đội <select id="net-squad"></select></label><label>Kịch bản <select id="net-scenario"><option value="approve">Duyệt, rồi bàn giao</option><option value="reject">Trả lại 3 lần, chờ người</option></select></label></div></div>
+<div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent, công cụ và luồng bàn giao"></canvas>
+<div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>
+<div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
+<div class="net-score"><div class="net-transport"><button type="button" class="primary" id="net-play">Phát</button><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
+<div class="net-lanes" id="net-lanes"></div>
+<input type="range" id="net-seek" min="0" max="1000" value="0" aria-label="Tua quy trình"></div>`;
+const by=id=>document.getElementById(id);
+const canvas=by('net-canvas'),ctx=canvas.getContext('2d');
+const squad=by('net-squad'),scenario=by('net-scenario'),speed=by('net-speed'),play=by('net-play'),seek=by('net-seek'),lanes=by('net-lanes');
+for(const [key,[label]] of Object.entries(profiles))squad.add(new Option(label,key));
+const icons=GLYPHS.map(d=>new Path2D(d));
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const TAU=Math.PI*2,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),ease=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
+const rgba=(hex,a)=>{const v=parseInt(hex.slice(1),16);return `rgba(${v>>16},${v>>8&255},${v&255},${a})`;};
+
+/* ---------- Timeline ---------- */
+const INTRO=1.6,PASS=1.1,OUTRO=2.2;
+let roles=[],ops=[],passes=[],total=0,end=0;
+function buildTimeline(){
+ roles=profiles[squad.value][2];ops=[];passes=[];
+ const used=roles.map(()=>0);let t=INTRO,formed=0;
+ const push=(op,dur)=>{ops.push({...op,start:t,end:t+dur});t+=dur;};
+ const work=(role,n)=>{for(let k=0;k<n;k++)push({role,label:TOOLS[role][used[role]++%TOOLS[role].length]},.68+.12*((used[role]*7+role*3)%4));};
+ for(const e of window.officeWorkflow.script(scenario.value)){
+  const start=t;
+  work(e.from,/started|retried|human/.test(e.type)?1:3);
+  push({role:e.from,label:e.type,event:true,bad:e.type==='review.rejected'||e.type==='human.required'},.55);
+  passes.push({from:e.from,to:e.to,type:e.type,status:e.status,begin:start,start:t,end:t+PASS,was:formed,now:FORMED[e.status]});
+  formed=FORMED[e.status];t+=PASS;
+ }
+ work(3,3);end=t;total=t+OUTRO;
+}
+const opAt=t=>{let found=null;for(const o of ops)if(o.start<=t)found=o;return found;};
+const passAt=t=>passes.find(p=>t>=p.start&&t<p.end);
+function formedAt(t){
+ let value=0;
+ for(const p of passes){
+  if(t<p.begin)break;
+  value=p.now>=p.was?mix(p.was,p.now,clamp((t-p.begin)/(p.start-p.begin))):mix(p.was,p.now,ease(clamp((t-p.start+.35)/.7)));
+ }
+ return value;
+}
+
+/* ---------- Mesh ---------- */
+const HUB=[[-.15,.3,.75],[1.75,-1.35,.35],[3.75,.15,-.1],[1.95,1.65,-.55],[-3.7,.55,.1],[-2.05,-1.25,.35]];
+const COUNT=560;
+let seed=1;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const X=[],Y=[],Z=[],edges=[],near=[];           // vertices 0-5 are the hubs
+const reach=[],back=[];                          // per hub: distance to, and previous vertex on the way to, each vertex
+let owner=[],weave=[],leaves=[];
+const gap=(a,b)=>Math.hypot(X[a]-X[b],Y[a]-Y[b],Z[a]-Z[b]);
+(function buildMesh(){
+ seed=4321;
+ const add=(x,y,z)=>X.push(x)&&Y.push(y)&&Z.push(z)-1;
+ HUB.forEach(h=>add(...h));
+ // Best of several candidates keeps the mesh even, with denser patches around the hubs.
+ while(X.length<COUNT){
+  let best=null,far=-1;
+  for(let k=0;k<7;k++){
+   const a=rnd()*TAU,r=Math.sqrt(rnd()),p=[Math.cos(a)*r*5.1,Math.sin(a)*r*2.65,(rnd()-.5)*3*Math.sqrt(1-r*r*.8)];
+   let d=9,h=9;
+   for(let j=0;j<X.length;j++){const g=Math.hypot(p[0]-X[j],p[1]-Y[j],p[2]-Z[j]);d=Math.min(d,g);if(j<6)h=Math.min(h,g);}
+   const score=d*(1+.9*Math.exp(-h*1.3));if(score>far){far=score;best=p;}
+  }
+  add(...best);
+ }
+ const links=X.map(()=>new Map());
+ const join=(a,b)=>{if(a===b||links[a].has(b))return;const d=gap(a,b);links[a].set(b,d);links[b].set(a,d);edges.push([a,b]);};
+ X.forEach((_,i)=>X.map((_,j)=>j).filter(j=>j!==i&&(i<6||j>5)).sort((a,b)=>gap(i,a)-gap(i,b)).slice(0,i<6?13:3).forEach(j=>join(i,j)));
+ const walk=from=>{
+  const dist=X.map(()=>Infinity),prev=X.map(()=>-1),open=new Set([from]);dist[from]=0;
+  while(open.size){let n=-1;for(const v of open)if(n<0||dist[v]<dist[n])n=v;open.delete(n);
+   for(const [m,d] of links[n])if(dist[n]+d<dist[m]){dist[m]=dist[n]+d;prev[m]=n;open.add(m);}}
+  return [dist,prev];
+ };
+ // Tie any separate island to the main mesh
+ for(;;){const [dist]=walk(0),out=dist.findIndex(d=>d===Infinity);if(out<0)break;
+  let to=0;dist.forEach((d,j)=>{if(d<Infinity&&gap(out,j)<gap(out,to))to=j;});join(out,to);}
+ for(let i=0;i<6;i++)[reach[i],back[i]]=walk(i);
+ owner=X.map((_,n)=>{let o=0;for(let i=1;i<6;i++)if(reach[i][n]<reach[o][n])o=i;return o;});
+ // The mesh is woven outward from the intake hub
+ const rank=X.map((_,n)=>n).sort((a,b)=>reach[4][a]-reach[4][b]);rank.forEach((n,k)=>{weave[n]=k/(X.length-1);});
+ edges.forEach(e=>e.push(Math.max(weave[e[0]],weave[e[1]]),rnd()));
+})();
+const MESH=X.length;
+function route(from,to){const list=[to];while(list.at(-1)!==from)list.push(back[from][list.at(-1)]);return list.reverse();}
+function buildLeaves(){
+ X.length=Y.length=Z.length=MESH;leaves=[];
+ for(let i=0;i<6;i++){
+  const policy=window.officePolicies[squad.value][i],names=[...new Set([...TOOLS[i],...policy.events,...policy.skills.split(' · ')])].slice(0,7);
+  names.forEach((name,k)=>{
+   // Fan out on the side that has room, away from the centre of the mesh
+   const side=HUB[i][0]<-1?-1:1,a=(names.length>1?k/(names.length-1)-.5:0)*2.35,r=1.12+(k%2)*.2;
+   X.push(HUB[i][0]+side*Math.cos(a)*r);Y.push(HUB[i][1]+Math.sin(a)*r*.95);Z.push(HUB[i][2]+.45);
+   leaves.push({n:X.length-1,i,name,side});
+  });
+ }
+}
+
+/* ---------- Camera ---------- */
+const HOME={x:.05,y:.12,z:0,yaw:0,pitch:.1,zoom:1},cam={...HOME};
+let W=0,H=0,dragYaw=0,dragPitch=0,zoom=1,quality=1,sx=[],sy=[],sp=[];
+function setView(target,dt,clock){
+ let goal=HOME;
+ if(target>=0){const h=HUB[target];goal={x:h[0]*.88+(h[0]<-1?-.25:.3),y:h[1]*.82+.1,z:h[2],yaw:-h[0]*.075,pitch:.1+h[1]*.05,zoom:W<620?1.7:1.72};}
+ const k=reduced.matches?1:1-Math.exp(-dt*2.2);
+ for(const key in HOME)cam[key]+=(goal[key]-cam[key])*k;
+ const yaw=cam.yaw+dragYaw+(reduced.matches?0:Math.sin(clock*.21)*.11),pitch=clamp(cam.pitch+dragPitch,-1.1,1.1);
+ const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sn=Math.sin(pitch),scale=Math.min(W/11.4,H/6.3)*cam.zoom*zoom;
+ for(let i=0;i<X.length;i++){
+  const x=X[i]-cam.x,y=Y[i]-cam.y,z=Z[i]-cam.z,u=x*c+z*s,v=z*c-x*s,f=9/Math.max(2,9-(v*cp+y*sn));
+  sx[i]=W/2+u*scale*f;sy[i]=H/2+8-(y*cp-v*sn)*scale*f;sp[i]=f;
+ }
+}
+
+/* ---------- Drawing ---------- */
+const halo=[...COLORS,SEAL,ALERT].map(c=>{const s=document.createElement('canvas');s.width=s.height=128;const g=s.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);
+ r.addColorStop(0,rgba(c,.5));r.addColorStop(.4,rgba(c,.15));r.addColorStop(1,rgba(c,0));g.fillStyle=r;g.fillRect(0,0,128,128);return s;});
+const glow=(i,x,y,r,a)=>{ctx.globalAlpha=a;ctx.drawImage(halo[i],x-r,y-r,r*2,r*2);ctx.globalAlpha=1;};
+const seen=(x,y,m=30)=>x>-m&&x<W+m&&y>-m&&y<H+m;
+const MONO='ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+function hexagon(x,y,r){ctx.beginPath();for(let k=0;k<6;k++){const a=k*TAU/6+TAU/12;ctx.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}ctx.closePath();}
+let hits=[];
+function draw(time,clock,active){
+ const dpr=Math.min(devicePixelRatio||1,2)*quality;ctx.setTransform(dpr,0,0,dpr,0,0);
+ const pass=passAt(time),op=opAt(time),formed=formedAt(time),over=time>=end;
+ const bad=pass?.type==='review.rejected'||pass?.type==='human.required'||(over&&scenario.value==='reject');
+ const lit=focus??(over||!op?-1:op.role),reading=lit===1||lit===3;
+ ctx.fillStyle='#0b1226';ctx.fillRect(0,0,W,H);
+ for(const [x,y,r,c] of [[.2,.1,.75,'76,63,190'],[.85,.25,.6,'24,98,160'],[.55,1.05,.7,'18,120,140']]){
+  const R=Math.max(W,H)*r,g=ctx.createRadialGradient(W*x,H*y,0,W*x,H*y,R);g.addColorStop(0,`rgba(${c},.34)`);g.addColorStop(1,`rgba(${c},0)`);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ }
+ for(let i=0;i<6;i++)glow(i,sx[i],sy[i],(i===lit?210:120)*sp[i]*Math.sqrt(cam.zoom*zoom),i===lit?.85:.32);
+ if(over)glow(bad?7:6,W/2,H/2,Math.max(W,H)*.6,.45);
+ // Edges, batched by colour. Signals leave a working hub, and run toward one that is reading.
+ const batches=new Map(),put=(color,width,a,b,c,d)=>{const key=color+width;let l=batches.get(key);if(!l)batches.set(key,l={color,width,p:[]});l.p.push(a,b,c,d);};
+ for(const [a,b,at] of edges){
+  if(!seen(sx[a],sy[a])&&!seen(sx[b],sy[b]))continue;
+  const woven=formed>=at,depth=sp[a]+sp[b]>1.97;
+  const torn=bad&&pass&&!woven&&at<pass.was+.02;
+  put(torn?rgba(ALERT,.75*(1-clamp((time-pass.start)/PASS))+.1):woven?rgba(over?(bad?ALERT:SEAL):COLORS[owner[a]],depth?.5:.3):depth?'rgba(205,216,245,.17)':'rgba(205,216,245,.09)',woven?1.1:.8,sx[a],sy[a],sx[b],sy[b]);
+  if(lit<0||(pass&&focus===null))continue;
+  const D=reach[lit],fade=Math.exp(-Math.min(D[a],D[b])*.62);if(fade<.06)continue;
+  put(rgba(COLORS[lit],Math.ceil(fade*5)/6),1.2,sx[a],sy[a],sx[b],sy[b]);
+  if(reduced.matches)continue;
+  // The bright part of a wave passes along the edge from its near end to its far end
+  const n=D[a]<D[b]?a:b,f=n===a?b:a,wave=.85,span=Math.max(.01,D[f]-D[n]);
+  const head=((clock*1.15-(reading?-1:1)*D[n])%wave+wave)%wave,t=(reading?wave-head:head)/span;
+  if(t>=0&&t<=1){const t0=clamp(t-(reading?-1:1)*.45);put(rgba(COLORS[lit],1),2.4,mix(sx[n],sx[f],t0),mix(sy[n],sy[f],t0),mix(sx[n],sx[f],t),mix(sy[n],sy[f],t));}
+ }
+ for(const {color,width,p} of batches.values()){ctx.beginPath();for(let j=0;j<p.length;j+=4){ctx.moveTo(p[j],p[j+1]);ctx.lineTo(p[j+2],p[j+3]);}ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
+ // Vertices
+ for(let i=0;i<6;i++)for(const on of [false,true]){
+  ctx.beginPath();
+  for(let n=6;n<MESH;n++){if(owner[n]!==i||(formed>=weave[n])!==on||!seen(sx[n],sy[n]))continue;const r=(on?2:1.3)*sp[n]*(n%9?1:1.9);ctx.moveTo(sx[n]+r,sy[n]);ctx.arc(sx[n],sy[n],r,0,TAU);}
+  ctx.fillStyle=on?(over?(bad?ALERT:SEAL):COLORS[i]):'rgba(205,216,245,.4)';ctx.fill();
+ }
+ // A handoff walks the shortest path through the mesh
+ if(pass){
+  const list=route(pass.from,pass.to),c=bad?ALERT:SEAL,steps=[0];
+  for(let k=1;k<list.length;k++)steps.push(steps[k-1]+gap(list[k-1],list[k]));
+  const all=steps.at(-1),done=ease((time-pass.start)/PASS)*all;let x=sx[pass.from],y=sy[pass.from];
+  ctx.lineCap=ctx.lineJoin='round';
+  for(const [w,a] of [[11,.16],[5,.4],[2.2,1]]){
+   ctx.beginPath();ctx.moveTo(sx[list[0]],sy[list[0]]);
+   for(let k=1;k<list.length;k++){const t=clamp((done-steps[k-1])/(steps[k]-steps[k-1]));if(t<=0)break;x=mix(sx[list[k-1]],sx[list[k]],t);y=mix(sy[list[k-1]],sy[list[k]],t);ctx.lineTo(x,y);}
+   ctx.strokeStyle=rgba(c,a);ctx.lineWidth=w;ctx.stroke();
+  }
+  ctx.lineCap='butt';
+  list.forEach((n,k)=>{if(steps[k]<=done){ctx.beginPath();ctx.arc(sx[n],sy[n],3.4,0,TAU);ctx.fillStyle=c;ctx.fill();}});
+  glow(bad?7:6,x,y,44,1);ctx.beginPath();ctx.arc(x,y,5.5,0,TAU);ctx.fillStyle='#fff';ctx.fill();
+ }
+ // Quiet corners behind the captions
+ for(const [x,y,rx,ry] of W<620?[[0,0,300,130],[W,H,330,90]]:[[0,0,400,170],[W,0,380,110]]){
+  ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba(14,19,44,.96)');g.addColorStop(.65,'rgba(14,19,44,.86)');g.addColorStop(1,'rgba(14,19,44,0)');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+ }
+ // Names reserve their space first; tool labels take what is left
+ const boxes=[[0,0,Math.min(W*.6,330),104],[W-250,0,250,66]];hits=[];
+ const free=(x,y,w,h)=>!boxes.some(b=>x<b[0]+b[2]&&x+w>b[0]&&y<b[1]+b[3]&&y+h>b[1]);
+ for(const i of [...FLOW].sort((a,b)=>(b===active)-(a===active))){
+  if(!seen(sx[i],sy[i],0))continue;
+  const big=i===active,size=big?17:13.5,r=(big?21:14)*clamp(sp[i],.85,1.2);
+  ctx.font=`${big?700:600} ${size}px system-ui,sans-serif`;
+  const w=ctx.measureText(roles[i]).width;
+  const tx=clamp(sx[i],w/2+8,Math.max(w/2+8,W-w/2-8)),named=big||free(tx-w/2,sy[i]+r,w,size+6);
+  hits.push({i,big,size,r,w,named,x:tx,y:sy[i]+r+size*.95});
+  if(!named)continue;
+  boxes.push([sx[i]-r-3,sy[i]-r-3,r*2+6,r*2+6],[tx-w/2-4,sy[i]+r,w+8,size+9]);
+ }
+ ctx.textBaseline='middle';
+ for(const l of [...leaves].sort((a,b)=>(b.i===lit)-(a.i===lit))){
+  const mine=l.i===lit,x=sx[l.n],y=sy[l.n],c=COLORS[l.i];
+  if(!seen(x,y,0)||(!mine&&W<900))continue;
+  const now=mine&&op&&!over&&!pass&&op.role===l.i&&op.label===l.name;
+  ctx.font=`${now?700:mine?600:400} ${mine?12.5:11}px ${MONO}`;
+  const w=ctx.measureText(l.name).width,left=l.side<0?x-w>10:x+w+14>W,tx=left?x-9-w:x+9;
+  if(tx<4||tx+w>W-4||!free(tx-3,y-9,w+6,18))continue;
+  boxes.push([tx-3,y-9,w+6,18]);
+  ctx.beginPath();ctx.moveTo(sx[l.i],sy[l.i]);ctx.lineTo(x,y);ctx.strokeStyle=rgba(c,now?1:mine?.55:.2);ctx.lineWidth=now?2:1;ctx.setLineDash(now?[]:[3,4]);ctx.stroke();ctx.setLineDash([]);
+  if(now)glow(l.i,x,y,30,1);
+  hexagon(x,y,now?6:mine?4.5:3);ctx.fillStyle=mine?c:'#0b1226';ctx.fill();ctx.strokeStyle=rgba(c,mine?1:.6);ctx.lineWidth=1.2;ctx.stroke();
+  ctx.textAlign='left';ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle='rgba(14,19,44,.85)';ctx.strokeText(l.name,tx,y);
+  ctx.fillStyle=mine?(now?'#fff':c):'rgba(205,216,245,.62)';ctx.fillText(l.name,tx,y);
+ }
+ for(const t of hits.toReversed?.()??[...hits].reverse()){
+  const {i}=t,c=COLORS[i],x=sx[i],y=sy[i];
+  if(t.big&&!reduced.matches)for(let k=0;k<2;k++){const f=(clock*.5+k*.5)%1;hexagon(x,y,t.r+f*44);ctx.strokeStyle=rgba(c,.55*(1-f));ctx.lineWidth=1.5;ctx.stroke();}
+  hexagon(x,y,t.r+3);ctx.fillStyle='#0b1226';ctx.fill();hexagon(x,y,t.r);ctx.fillStyle=t.big?c:'#17213f';ctx.fill();ctx.strokeStyle=c;ctx.lineWidth=2;ctx.stroke();
+  ctx.save();ctx.translate(x,y);ctx.scale(t.r/19,t.r/19);ctx.translate(-12,-12);ctx.strokeStyle=t.big?'#0b1226':c;ctx.lineWidth=2.4;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[i]);ctx.restore();
+  if(!t.named)continue;
+  ctx.font=`${t.big?700:600} ${t.size}px system-ui,sans-serif`;ctx.textAlign='center';ctx.lineWidth=5;ctx.lineJoin='round';ctx.strokeStyle='#0b1226';ctx.strokeText(roles[i],t.x,t.y);
+  ctx.fillStyle=t.big?c:'#e8edfb';ctx.fillText(roles[i],t.x,t.y);
+ }
+}
+
+/* ---------- Caption and timeline ---------- */
+let focus=null,shown='',seeking=false;
+function caption(time){
+ const op=opAt(time),pass=passAt(time),over=time>=end,waiting=over&&scenario.value==='reject';
+ const formed=Math.round(formedAt(time)*100);
+ by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Đã dệt '+formed+'%';
+ lanes.style.setProperty('--t',time/total);if(!seeking)seek.value=time/total*1000;
+ const key=[ops.indexOf(op),!!pass,over,focus].join();if(key===shown)return;shown=key;
+ const who=focus??(over||!op?-1:op.role),policy=focus===null?null:window.officePolicies[squad.value][focus];
+ by('net-role').textContent=who<0?(over?'Kết thúc':'Chuẩn bị'):roles[who];
+ by('net-role').style.color=who<0?SEAL:COLORS[who];
+ by('net-action').textContent=policy?policy.specialty:over?(waiting?'Cần người quyết định':'Sản phẩm đã bàn giao'):!op?'Yêu cầu vừa đến':SAY[op.label];
+ by('net-detail').textContent=policy?policy.output:over?(waiting?'Bản nháp bị trả lại 3 lần nên quy trình dừng.':'Nhật ký đã được đối chiếu.'):!op?'Chưa có gì được tạo.':pass?'Chuyển sang '+roles[pass.to]:op.label;
+ seek.setAttribute('aria-valuetext',by('net-role').textContent+': '+by('net-action').textContent);
+ lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.classList.toggle('on',i===who);l.firstChild.setAttribute('aria-pressed',focus===i);});
+}
+function setup(){
+ buildTimeline();buildLeaves();shown='';by('net-product').textContent='Sản phẩm: '+profiles[squad.value][1];
+ const pc=t=>(t/total*100).toFixed(3);
+ lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':''}${o.bad?' bad':''}" title="${SAY[o.label]}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
+ +`<div class="net-over"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">${passes.map(p=>{const a=FLOW.indexOf(p.from)+.5,b=FLOW.indexOf(p.to)+.5,x0=pc(p.start),x1=pc(p.end),m=(+x0+ +x1)/2;return `<path class="${p.type==='review.rejected'||p.type==='human.required'?'bad':''}" d="M${x0} ${a}C${m} ${a} ${m} ${b} ${x1} ${b}"/>`;}).join('')}</svg><b></b></div>`;
+ lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.querySelector('span').textContent=roles[i];l.firstChild.title=roles[i];l.firstChild.onclick=()=>{focus=focus===i?null:i;dragYaw=dragPitch=0;wake();};
+  l.lastChild.onclick=e=>{const r=l.lastChild.getBoundingClientRect();jump((e.clientX-r.left)/r.width*total);};});
+}
+
+/* ---------- Loop ---------- */
+let time=0,clock=0,playing=false,last=0,frame=0,visible=false,started=false,slow=0;
+const label=()=>{play.textContent=playing?'Tạm dừng':time>=total?'Phát lại':time>0?'Tiếp tục':'Phát';};
+function jump(t){time=clamp(t,0,total);focus=null;label();wake();}
+function tick(now){
+ frame=0;if(!visible||document.hidden){last=0;return;}
+ const raw=last?(now-last)/1000:0,dt=Math.min(.05,raw);last=now;if(!reduced.matches)clock+=dt;
+ if(playing&&!seeking){time=Math.min(total,time+dt*+speed.value);if(time>=total){playing=false;label();}}
+ // Lower the canvas resolution on slow machines instead of dropping frames
+ slow=raw>.03?slow+1:Math.max(0,slow-1);if(slow>30&&quality>.5){quality-=.25;slow=0;resize();}
+ const op=opAt(time),pass=passAt(time),active=focus??(time>=end||!op?-1:pass&&time>pass.start+PASS*.5?pass.to:op.role);
+ setView(active,dt,clock);draw(time,clock,active);caption(time);
+ if(!reduced.matches||playing)frame=requestAnimationFrame(tick);else last=0;
+}
+function wake(){if(!frame&&visible&&!document.hidden)frame=requestAnimationFrame(tick);}
+function resize(){W=canvas.clientWidth;H=canvas.clientHeight;const d=Math.min(devicePixelRatio||1,2)*quality;canvas.width=Math.round(W*d);canvas.height=Math.round(H*d);}
+new ResizeObserver(()=>{resize();wake();}).observe(canvas);
+new IntersectionObserver(([e])=>{visible=e.isIntersecting&&canvas.clientWidth>0;if(visible&&!started){started=true;playing=!reduced.matches;label();}wake();}).observe(host);
+document.addEventListener('visibilitychange',wake);reduced.addEventListener('change',wake);
+play.onclick=()=>{if(time>=total)time=0;focus=null;playing=!playing;label();wake();};
+seek.oninput=()=>jump(seek.value/1000*total);
+seek.onpointerdown=()=>{seeking=true;};
+for(const type of ['pointerup','pointercancel'])addEventListener(type,()=>{seeking=false;});
+squad.onchange=scenario.onchange=()=>{time=0;focus=null;playing=!reduced.matches;setup();label();wake();};
+let drag=null;
+canvas.onpointerdown=e=>{if(e.button)return;drag={x:e.clientX,y:e.clientY,yaw:dragYaw,pitch:dragPitch};canvas.setPointerCapture(e.pointerId);};
+canvas.onpointermove=e=>{if(!drag)return;dragYaw=drag.yaw+(e.clientX-drag.x)*.007;dragPitch=clamp(drag.pitch+(e.clientY-drag.y)*.005,-.32,.75);wake();};
+canvas.onpointerup=e=>{if(!drag)return;
+ if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,hit=hits.findLast(t=>Math.abs(x-t.x)<t.w/2+26&&y>t.y-t.r*2-24&&y<t.y+14);focus=hit&&hit.i!==focus?hit.i:null;dragYaw=dragPitch=0;}
+ drag=null;wake();};
+canvas.onpointercancel=()=>{drag=null;};
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.7,1.9);wake();},{passive:false});
+const current=window.officeActiveAgent;if(current&&profiles[current.squad])squad.value=current.squad;
+setup();label();
+})();

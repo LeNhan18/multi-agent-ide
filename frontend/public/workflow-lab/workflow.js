@@ -80,6 +80,8 @@ function event(type){
  for(const role of new Set([sender,to]))window.officeTerminal?.append({squad:model.squad,role},'simulation',JSON.stringify(entry,null,2),model.id);
 }
 window.officeWorkflow={
+ // Read-only event list of a scenario, for views that replay it without a checkpoint.
+ script:scenario=>scenarios[scenario].flat().map(type=>{const [,status,from,to,channel]=rules[type];return {type,status,from,to,channel};}),
  pending:()=>mode==='paused'?{scenario:model.scenario,step:model.step,squad:model.squad}:null,
  begin(scenario,squad){
   if(mode!=='paused'||model.scenario!==scenario||model.squad!==squad)model={...empty(),id:crypto.randomUUID(),scenario,squad};

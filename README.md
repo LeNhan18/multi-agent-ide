@@ -83,6 +83,10 @@ The short task form works without credentials. To enable AI planning, provide `O
 
 Add industry profiles in `frontend/public/workflow-lab/squads.js` and corresponding role policies in `policies.js`. The simulated workflow uses browser storage and does not call the main runtime or GitHub.
 
+### Agent network
+
+**Mạng agent** replays a workflow scenario on a 3D mesh: the camera follows the working agent, its signals spread edge by edge, and a handoff walks the shortest path to the next agent. The mesh is woven as the deliverable takes shape and tears when a review rejects it. Roles, skills and events come from `squads.js`, `policies.js` and `workflow.js`. It is a simulation, writes no checkpoint and does not read the runtime event stream. Scrub the timeline to replay any step, drag to orbit, scroll to zoom, and select an agent to see its output. With reduced motion enabled, the replay starts paused and the camera cuts instead of moving.
+
 ### Handoff board for local agents
 
 Open **Bàn giao agent** in the local Workflow Lab and select a Git project. Enter one instruction, choose an agent, and assign a repository-relative file or directory. AI Office creates a detached worktree from the project's current commit and prevents overlapping assignments while a task is active, including during review. Commit the baseline to Git first if agents need to see changes from the primary worktree.
