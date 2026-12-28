@@ -7,12 +7,14 @@
 const {profiles}=window.officeSquads;
 const COLORS=['#53e2a6','#79afff','#f6bf74','#cf9cf5','#6ce4ed','#f18eab']; // same as the 3D office
 const SEAL='#bef264',ALERT='#ff7a62';
-const GLYPHS=['M5 19l1-4L16 5l3 3L9 18z','M5 12l5 5L19 7','M4 12h15M13 6l6 6-6 6','M10.5 4.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12M15 15l5 5','M12 4v9M8 9l4 4 4-4M4 14v5h16v-5','M6 19v-7M12 19V5M18 19V9'];
+const GLYPHS=window.officeIcons.roles;
 const FLOW=[4,5,0,1,2,3];
 // File tools from backend/app/tools/files.py. Only roles that may edit a draft get write tools.
 const READ='read_file_lines',LIST='list_directory',GREP='grep_search',WRITE='write_file',PATCH='apply_search_replace_diff';
 const TOOLS=[[READ,WRITE,PATCH],[READ,GREP],[LIST,READ],[READ,GREP],[LIST,READ],[LIST,GREP,READ]];
 const SAY={
+ outlook_list:'Xem thư đến',outlook_create_draft:'Tạo thư nháp',word_read:'Đọc tệp Word',word_create_draft:'Tạo bản nháp Word',
+ notion_read:'Đọc trang Notion',docling_convert:'Trích nội dung tài liệu',browser_get_text:'Đọc trang web',run_in_sandbox:'Chạy thử trong sandbox',
  [READ]:'Đọc tệp',[LIST]:'Xem thư mục',[GREP]:'Tìm trong tệp',[WRITE]:'Viết bản nháp',[PATCH]:'Sửa từng phần',
  'task.scoped':'Chốt phạm vi','inputs.prepared':'Đầu vào đã sẵn sàng','work.started':'Giao việc','review.requested':'Gửi duyệt',
  'review.approved':'Duyệt','review.rejected':'Trả lại','work.retried':'Giao làm lại','delivery.started':'Cho phép bàn giao',
@@ -25,7 +27,7 @@ host.innerHTML=`<div class="net-head"><div><h1>Mạng agent</h1><p>Phát lại q
 <div class="net-controls"><label>Đội <select id="net-squad"></select></label><label>Kịch bản <select id="net-scenario"><option value="approve">Duyệt, rồi bàn giao</option><option value="reject">Trả lại 3 lần, chờ người</option></select></label></div></div>
 <div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent, công cụ và luồng bàn giao"></canvas>
 <div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>
-<div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
+<dl class="net-kit" id="net-kit"></dl><div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
 <div class="net-score"><div class="net-transport"><button type="button" class="primary" id="net-play">Phát</button><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
 <div class="net-lanes" id="net-lanes"></div>
 <input type="range" id="net-seek" min="0" max="1000" value="0" aria-label="Tua quy trình"></div>`;
@@ -39,13 +41,20 @@ const TAU=Math.PI*2,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),ease=t=>t*t*(3-
 const rgba=(hex,a)=>{const v=parseInt(hex.slice(1),16);return `rgba(${v>>16},${v>>8&255},${v&255},${a})`;};
 
 /* ---------- Timeline ---------- */
-const INTRO=1.6,PASS=1.1,OUTRO=2.2;
-let roles=[],ops=[],passes=[],total=0,end=0;
+const INTRO=1.6,PASS=1.1,OUTRO=2.2,PICK=.95;
+const PICKS={skill:'Kỹ năng',plugin:'Plugin',mcp:'MCP'};
+let kits=[],picked=[],roles=[],ops=[],passes=[],total=0,end=0;
 function buildTimeline(){
  roles=profiles[squad.value][2];ops=[];passes=[];
+ kits=roles.map((_,i)=>window.officeToolkits.for(squad.value,i));picked=roles.map(()=>null);
  const used=roles.map(()=>0);let t=INTRO,formed=0;
  const push=(op,dur)=>{ops.push({...op,start:t,end:t+dur});t+=dur;};
- const work=(role,n)=>{for(let k=0;k<n;k++)push({role,label:TOOLS[role][used[role]++%TOOLS[role].length]},.68+.12*((used[role]*7+role*3)%4));};
+ const work=(role,n)=>{
+  // The first time a role works, it chooses its skill, plugin and MCP server
+  if(!picked[role]){picked[role]={};for(const kind in PICKS){push({role,label:PICKS[kind],pick:kind},PICK);picked[role][kind]=t-PICK*.4;}}
+  const tools=[kits[role].tool,...TOOLS[role]];
+  for(let k=0;k<n;k++)push({role,label:tools[used[role]++%tools.length]},.68+.12*((used[role]*7+role*3)%4));
+ };
  for(const e of window.officeWorkflow.script(scenario.value)){
   const start=t;
   work(e.from,/started|retried|human/.test(e.type)?1:3);
@@ -109,15 +118,18 @@ const gap=(a,b)=>Math.hypot(X[a]-X[b],Y[a]-Y[b],Z[a]-Z[b]);
 })();
 const MESH=X.length;
 function route(from,to){const list=[to];while(list.at(-1)!==from)list.push(back[from][list.at(-1)]);return list.reverse();}
+const choice=(role,kind)=>kits[role][kind].from.find(c=>c.id===kits[role][kind].pick);
 function buildLeaves(){
  X.length=Y.length=Z.length=MESH;leaves=[];
  for(let i=0;i<6;i++){
-  const policy=window.officePolicies[squad.value][i],names=[...new Set([...TOOLS[i],...policy.events,...policy.skills.split(' · ')])].slice(0,7);
-  names.forEach((name,k)=>{
+  const other=[...new Set([...TOOLS[i],...window.officePolicies[squad.value][i].events])].slice(0,5).map(n=>['',n]);
+  // Chosen items sit apart from each other, with the plain tools between them
+  const names=[['skill',choice(i,'skill').name],...other.splice(0,1),['mcp',kits[i].tool],...other.splice(0,1),['plugin',choice(i,'plugin').name],...other];
+  names.forEach(([kind,name],k)=>{
    // Fan out on the side that has room, away from the centre of the mesh
    const side=HUB[i][0]<-1?-1:1,a=(names.length>1?k/(names.length-1)-.5:0)*2.35,r=1.12+(k%2)*.2;
    X.push(HUB[i][0]+side*Math.cos(a)*r);Y.push(HUB[i][1]+Math.sin(a)*r*.95);Z.push(HUB[i][2]+.45);
-   leaves.push({n:X.length-1,i,name,side});
+   leaves.push({n:X.length-1,i,name,side,kind});
   });
  }
 }
@@ -145,6 +157,34 @@ const glow=(i,x,y,r,a)=>{ctx.globalAlpha=a;ctx.drawImage(halo[i],x-r,y-r,r*2,r*2
 const seen=(x,y,m=30)=>x>-m&&x<W+m&&y>-m&&y<H+m;
 const MONO='ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
 function hexagon(x,y,r){ctx.beginPath();for(let k=0;k<6;k++){const a=k*TAU/6+TAU/12;ctx.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}ctx.closePath();}
+// Logos load from the vendor's own file through the local server; until then, or offline, a neutral icon shows.
+const kindIcons=Object.fromEntries(Object.keys(PICKS).map(k=>[k,new Path2D(window.officeIcons.path(k))]));
+const logos={};
+if(window.officeLogos!==false)for(const id in window.officeToolkits.mcp){const img=new Image();img.onload=()=>{logos[id]=img;shown='';wake();};img.src='./logos/'+id;}
+function tile(kind,id,x,y,size,color){
+ const logo=kind==='mcp'&&logos[id],r=size/2;
+ ctx.beginPath();ctx.roundRect(x-r,y-r,size,size,size*.26);ctx.fillStyle=logo?'#fff':'#17213f';ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
+ if(logo){const box=size*.74,w=logo.naturalWidth||1,h=logo.naturalHeight||1,s=box/Math.max(w,h);ctx.drawImage(logo,x-w*s/2,y-h*s/2,w*s,h*s);return;}
+ const s=size/34;ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.translate(-12,-12);ctx.strokeStyle=color;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(kindIcons[kind]);ctx.restore();
+}
+// Candidates circle the agent; the highlight passes over them and settles on the one that fits.
+function choosing(op,time){
+ const {role,pick}=op,{from,pick:best}=kits[role][pick],n=from.length,t=clamp((time-op.start)/(op.end-op.start)),c=COLORS[role];
+ const win=from.findIndex(f=>f.id===best),settled=t>.6,at=settled?win:Math.floor(t/.6*(n+win))%n,R=Math.min(W*.33,H*.31,175),grow=ease(clamp(t/.15)),out=ease(clamp((t-.88)/.12));
+ ctx.fillStyle=`rgba(11,18,38,${.62*grow*(1-out)})`;ctx.fillRect(0,0,W,H);
+ from.forEach((f,k)=>{
+  const a=-Math.PI/2+k/n*TAU,r=R*grow*(k===win?1-out:1),x=sx[role]+Math.cos(a)*r*1.2,y=sy[role]+Math.sin(a)*r*.88,on=k===at;
+  ctx.globalAlpha=(settled&&k!==win?.28:1)*grow*(k===win?1-out*.6:1-out);
+  ctx.beginPath();ctx.moveTo(sx[role],sy[role]);ctx.lineTo(x,y);ctx.strokeStyle=on?(settled?SEAL:c):rgba(c,.3);ctx.lineWidth=on?2.4:1;ctx.stroke();
+  tile(pick,f.id,x,y,on?48:38,on?(settled?SEAL:c):rgba(c,.6));
+  ctx.font=`${on?700:500} ${W<620?11:13}px system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+  let label=f.name;const max=W<620?96:190;while(label.length>4&&ctx.measureText(label).width>max)label=label.slice(0,-2).trimEnd()+'…';
+  const half=ctx.measureText(label).width/2+6,lx=clamp(x,half,W-half);
+  ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle='#0b1226';ctx.strokeText(label,lx,y+36);ctx.fillStyle=on?(settled?SEAL:'#fff'):'#c3cdec';ctx.fillText(label,lx,y+36);
+  if(settled&&k===win){ctx.beginPath();ctx.arc(x+21,y-21,9,0,TAU);ctx.fillStyle=SEAL;ctx.fill();ctx.beginPath();ctx.moveTo(x+17,y-21);ctx.lineTo(x+20,y-18);ctx.lineTo(x+25.5,y-24);ctx.strokeStyle='#0b1226';ctx.lineWidth=2.2;ctx.stroke();}
+ });
+ ctx.globalAlpha=1;
+}
 let hits=[];
 function draw(time,clock,active){
  const dpr=Math.min(devicePixelRatio||1,2)*quality;ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -201,10 +241,11 @@ function draw(time,clock,active){
  }
  // Names reserve their space first; tool labels take what is left
  const boxes=[[0,0,Math.min(W*.6,330),104],[W-250,0,250,66]];hits=[];
+ if(W>=620)boxes.push([0,H-142,360,142]);
  const free=(x,y,w,h)=>!boxes.some(b=>x<b[0]+b[2]&&x+w>b[0]&&y<b[1]+b[3]&&y+h>b[1]);
  for(const i of [...FLOW].sort((a,b)=>(b===active)-(a===active))){
   if(!seen(sx[i],sy[i],0))continue;
-  const big=i===active,size=big?17:13.5,r=(big?21:14)*clamp(sp[i],.85,1.2);
+  const big=i===active,size=big?17:13.5,r=(big?23:16)*clamp(sp[i],.85,1.2);
   ctx.font=`${big?700:600} ${size}px system-ui,sans-serif`;
   const w=ctx.measureText(roles[i]).width;
   const tx=clamp(sx[i],w/2+8,Math.max(w/2+8,W-w/2-8)),named=big||free(tx-w/2,sy[i]+r,w,size+6);
@@ -212,26 +253,30 @@ function draw(time,clock,active){
   if(!named)continue;
   boxes.push([sx[i]-r-3,sy[i]-r-3,r*2+6,r*2+6],[tx-w/2-4,sy[i]+r,w+8,size+9]);
  }
+ const picking=focus===null&&op?.pick&&!pass&&!over;
  ctx.textBaseline='middle';
- for(const l of [...leaves].sort((a,b)=>(b.i===lit)-(a.i===lit))){
+ for(const l of picking?[]:[...leaves].sort((a,b)=>(b.i===lit)-(a.i===lit)||!!b.kind-!!a.kind)){
   const mine=l.i===lit,x=sx[l.n],y=sy[l.n],c=COLORS[l.i];
-  if(!seen(x,y,0)||(!mine&&W<900))continue;
+  if(!seen(x,y,0)||(!mine&&(W<900||l.kind))||(l.kind&&!(time>=picked[l.i]?.[l.kind])))continue;
   const now=mine&&op&&!over&&!pass&&op.role===l.i&&op.label===l.name;
   ctx.font=`${now?700:mine?600:400} ${mine?12.5:11}px ${MONO}`;
-  const w=ctx.measureText(l.name).width,left=l.side<0?x-w>10:x+w+14>W,tx=left?x-9-w:x+9;
+  const pad=l.kind?19:9,w=ctx.measureText(l.name).width,left=l.side<0?x-w>10:x+w+14>W,tx=left?x-pad-w:x+pad;
   if(tx<4||tx+w>W-4||!free(tx-3,y-9,w+6,18))continue;
   boxes.push([tx-3,y-9,w+6,18]);
   ctx.beginPath();ctx.moveTo(sx[l.i],sy[l.i]);ctx.lineTo(x,y);ctx.strokeStyle=rgba(c,now?1:mine?.55:.2);ctx.lineWidth=now?2:1;ctx.setLineDash(now?[]:[3,4]);ctx.stroke();ctx.setLineDash([]);
   if(now)glow(l.i,x,y,30,1);
-  hexagon(x,y,now?6:mine?4.5:3);ctx.fillStyle=mine?c:'#0b1226';ctx.fill();ctx.strokeStyle=rgba(c,mine?1:.6);ctx.lineWidth=1.2;ctx.stroke();
+  if(l.kind)tile(l.kind,kits[l.i].server,x,y,28,c);
+  else{hexagon(x,y,now?6:mine?4.5:3);ctx.fillStyle=mine?c:'#0b1226';ctx.fill();ctx.strokeStyle=rgba(c,mine?1:.6);ctx.lineWidth=1.2;ctx.stroke();}
   ctx.textAlign='left';ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle='rgba(14,19,44,.85)';ctx.strokeText(l.name,tx,y);
   ctx.fillStyle=mine?(now?'#fff':c):'rgba(205,216,245,.62)';ctx.fillText(l.name,tx,y);
  }
+ if(picking)choosing(op,time);
  for(const t of hits.toReversed?.()??[...hits].reverse()){
   const {i}=t,c=COLORS[i],x=sx[i],y=sy[i];
+  if(picking&&!t.big)continue;
   if(t.big&&!reduced.matches)for(let k=0;k<2;k++){const f=(clock*.5+k*.5)%1;hexagon(x,y,t.r+f*44);ctx.strokeStyle=rgba(c,.55*(1-f));ctx.lineWidth=1.5;ctx.stroke();}
   hexagon(x,y,t.r+3);ctx.fillStyle='#0b1226';ctx.fill();hexagon(x,y,t.r);ctx.fillStyle=t.big?c:'#17213f';ctx.fill();ctx.strokeStyle=c;ctx.lineWidth=2;ctx.stroke();
-  ctx.save();ctx.translate(x,y);ctx.scale(t.r/19,t.r/19);ctx.translate(-12,-12);ctx.strokeStyle=t.big?'#0b1226':c;ctx.lineWidth=2.4;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[i]);ctx.restore();
+  ctx.save();ctx.translate(x,y);ctx.scale(t.r/21,t.r/21);ctx.translate(-12,-12);ctx.strokeStyle=t.big?'#0b1226':c;ctx.lineWidth=t.big?1.9:2;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[i]);ctx.restore();
   if(!t.named)continue;
   ctx.font=`${t.big?700:600} ${t.size}px system-ui,sans-serif`;ctx.textAlign='center';ctx.lineWidth=5;ctx.lineJoin='round';ctx.strokeStyle='#0b1226';ctx.strokeText(roles[i],t.x,t.y);
   ctx.fillStyle=t.big?c:'#e8edfb';ctx.fillText(roles[i],t.x,t.y);
@@ -240,24 +285,33 @@ function draw(time,clock,active){
 
 /* ---------- Caption and timeline ---------- */
 let focus=null,shown='',seeking=false;
+function kit(who,time){
+ by('net-kit').replaceChildren(...(who<0?[]:Object.keys(PICKS)).map(kind=>{
+  const done=time>=picked[who]?.[kind],c=choice(who,kind),row=document.createElement('div'),dt=document.createElement('dt'),box=document.createElement('dd'),name=document.createElement('dd');
+  dt.textContent=PICKS[kind];box.className='net-tile';
+  const logo=done&&kind==='mcp'&&logos[c.id];
+  if(logo){const img=new Image();img.src=logo.src;img.alt='';box.classList.add('logo');box.append(img);}else box.innerHTML=window.officeIcons.svg(kind);
+  name.textContent=done?c.name:'Chưa chọn';if(!done)name.className='wait';row.append(dt,box,name);return row;}));
+}
 function caption(time){
  const op=opAt(time),pass=passAt(time),over=time>=end,waiting=over&&scenario.value==='reject';
  const formed=Math.round(formedAt(time)*100);
  by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Đã dệt '+formed+'%';
  lanes.style.setProperty('--t',time/total);if(!seeking)seek.value=time/total*1000;
- const key=[ops.indexOf(op),!!pass,over,focus].join();if(key===shown)return;shown=key;
+ const key=[ops.indexOf(op),!!pass,over,focus,op?.pick&&time>=picked[op.role][op.pick]].join();if(key===shown)return;shown=key;
  const who=focus??(over||!op?-1:op.role),policy=focus===null?null:window.officePolicies[squad.value][focus];
  by('net-role').textContent=who<0?(over?'Kết thúc':'Chuẩn bị'):roles[who];
  by('net-role').style.color=who<0?SEAL:COLORS[who];
- by('net-action').textContent=policy?policy.specialty:over?(waiting?'Cần người quyết định':'Sản phẩm đã bàn giao'):!op?'Yêu cầu vừa đến':SAY[op.label];
- by('net-detail').textContent=policy?policy.output:over?(waiting?'Bản nháp bị trả lại 3 lần nên quy trình dừng.':'Nhật ký đã được đối chiếu.'):!op?'Chưa có gì được tạo.':pass?'Chuyển sang '+roles[pass.to]:op.label;
+ by('net-action').textContent=policy?policy.specialty:over?(waiting?'Cần người quyết định':'Sản phẩm đã bàn giao'):!op?'Yêu cầu vừa đến':op.pick?'Chọn '+(op.pick==='skill'?'kỹ năng':op.label):SAY[op.label];
+ by('net-detail').textContent=policy?policy.output:over?(waiting?'Bản nháp bị trả lại 3 lần nên quy trình dừng.':'Nhật ký đã được đối chiếu.'):!op?'Chưa có gì được tạo.':pass?'Chuyển sang '+roles[pass.to]:!op.pick?op.label:time>=picked[op.role][op.pick]?choice(op.role,op.pick).name:'Đang so các lựa chọn';
+ kit(who,time);
  seek.setAttribute('aria-valuetext',by('net-role').textContent+': '+by('net-action').textContent);
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.classList.toggle('on',i===who);l.firstChild.setAttribute('aria-pressed',focus===i);});
 }
 function setup(){
  buildTimeline();buildLeaves();shown='';by('net-product').textContent='Sản phẩm: '+profiles[squad.value][1];
  const pc=t=>(t/total*100).toFixed(3);
- lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':''}${o.bad?' bad':''}" title="${SAY[o.label]}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
+ lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':o.pick?'pick':''}${o.bad?' bad':''}" title="${o.pick?'Chọn '+o.label:SAY[o.label]}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
  +`<div class="net-over"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">${passes.map(p=>{const a=FLOW.indexOf(p.from)+.5,b=FLOW.indexOf(p.to)+.5,x0=pc(p.start),x1=pc(p.end),m=(+x0+ +x1)/2;return `<path class="${p.type==='review.rejected'||p.type==='human.required'?'bad':''}" d="M${x0} ${a}C${m} ${a} ${m} ${b} ${x1} ${b}"/>`;}).join('')}</svg><b></b></div>`;
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.querySelector('span').textContent=roles[i];l.firstChild.title=roles[i];l.firstChild.onclick=()=>{focus=focus===i?null:i;dragYaw=dragPitch=0;wake();};
   l.lastChild.onclick=e=>{const r=l.lastChild.getBoundingClientRect();jump((e.clientX-r.left)/r.width*total);};});
