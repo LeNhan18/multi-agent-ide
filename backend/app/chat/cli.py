@@ -99,10 +99,11 @@ def executable(provider: Provider) -> str | None:
 
 def build_args(provider: Provider, exe: str, model: str | None = None,
                access: Access = "none",
-               files: Path | None = None, images: Sequence[Path] = ()) -> list[str]:
+               files: Path | None = None, images: Sequence[Path] = (), web: bool = False) -> list[str]:
     """``access`` is what the CLI may do in its working directory. Commands are never granted here.
 
-    ``files`` is the chat's attachment folder, readable besides the working directory.
+    ``files`` is the chat's attachment folder, readable besides the working directory. ``web`` allows searching the
+    web. Whole pages are opened only without a project: a page could otherwise ask to have its files sent out.
     """
     if model and not _MODEL.fullmatch(model):
         raise CLIError(f"Tên model không hợp lệ: {model}")
@@ -110,21 +111,25 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
         # No --bare here: bare mode ignores the subscription login.
         args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config",
                 "--no-session-persistence"]
-        if access == "none" and files:
-            args += ["--restricted", "--tools", "Read"]
+        online = ["WebSearch", *(["WebFetch"] if access == "none" else [])] if web else []
+        if access == "none" and (files or online):
+            args += ["--restricted", "--tools", ",".join([*(["Read"] if files else []), *online])]
         elif access == "none":
             args += ["--tools", "", "--system-prompt", "You are a helpful assistant in a shared group chat."]
         else:
             # --restricted keeps file tools inside the working directory and ignores the project's own
             # settings, so a repository cannot start hooks or widen its permissions.
-            args += ["--restricted", "--tools", "Read,Glob,Grep" + (",Edit,Write" if access == "edit" else "")]
+            args += ["--restricted", "--tools", ",".join(["Read,Glob,Grep", *(["Edit,Write"] if access == "edit" else []), *online])]
             if access == "edit":
                 args += ["--permission-mode", "acceptEdits"]
+        if online:
+            args += ["--allowedTools", ",".join(online)]
         if files:
             args += ["--add-dir", str(files)]
     elif provider == "gpt":
         # Images first: the option takes several values and must not reach the final "-".
         args = [exe, "exec", *(f"--image={image}" for image in images), "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
+                *(["-c", 'web_search="live"'] if web else []),
                 "--sandbox", "workspace-write" if access == "edit" else "read-only"]
     else:
         args = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox"]
@@ -404,12 +409,12 @@ class CLIRunner:
 
     def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "",
             cwd: str | Path | None = None, access: Access = "none", files: Path | None = None,
-            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None) -> CLIReply:
+            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None, web: bool = False) -> CLIReply:
         """Blocking; call it from a worker thread. Threads also avoid the Windows event-loop limits on subprocesses."""
         exe = executable(provider)
         if not exe:
             raise CLIError(f"Chưa tìm thấy lệnh `{COMMANDS[provider]}`. Hãy cài CLI rồi mở lại ứng dụng.")
-        args = build_args(provider, exe, model, access, files, images)
+        args = build_args(provider, exe, model, access, files, images, web)
         self.workdir.mkdir(parents=True, exist_ok=True)
         # Work on files takes several steps, so it gets longer than a plain answer.
         timeout = self.timeout_s if access == "none" and not files else self.timeout_s * 4

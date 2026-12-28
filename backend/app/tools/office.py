@@ -5,6 +5,7 @@ Every function takes a real path the caller has already confined to an allowed f
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import zipfile
@@ -106,8 +107,25 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
-def word_write(path: Path, text: str) -> str:
-    """A new document from Markdown: headings, lists, tables, bold and italic."""
+def _picture(document, file: Path | None, name: str, caption: str) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Inches
+
+    if file is None or file.suffix.lower() not in (".png", ".jpg", ".jpeg", ".gif", ".bmp") or file.stat().st_size > MAX_FILE:
+        raise OfficeError(f"Không chèn được hình {name}. Cần tệp PNG hoặc JPG có trong dự án.")
+    try:
+        shape = document.add_picture(str(file))
+    except Exception as exc:
+        raise OfficeError(f"Hình {name} bị hỏng.") from exc
+    if shape.width > Inches(6):
+        shape.height, shape.width = int(shape.height * Inches(6) / shape.width), Inches(6)
+    document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    if caption:
+        document.add_paragraph(caption, style="Caption").alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
+def word_write(path: Path, text: str, picture: Callable[[str], Path] | None = None) -> str:
+    """A new document from Markdown: headings, lists, tables, bold, italic and pictures from the project."""
     from docx import Document
 
     document, lines, at = Document(), text.splitlines(), 0
@@ -128,6 +146,8 @@ def word_write(path: Path, text: str) -> str:
             document.add_heading(m[2], 0 if len(m[1]) == 1 and not document.paragraphs else min(len(m[1]), 9))
         elif m := re.match(r"\s*(?:[-*•]|(\d+)[.)])\s+(.*)", line):
             _inline(document.add_paragraph(style="List Number" if m[1] else "List Bullet"), m[2])
+        elif m := re.fullmatch(r"\s*!\[([^\]]*)\]\(<?([^)>]+)>?\)\s*", line):
+            _picture(document, picture(m[2]) if picture else None, m[2], m[1])
         elif line.strip():
             _inline(document.add_paragraph(), line)
     _save(path, document.save)
@@ -226,6 +246,12 @@ def excel_text(path: Path, sheet: str | None = None, area: str | None = None) ->
     return "\n".join(out)
 
 
+def _format(cell) -> None:
+    """Thousands separators, so 48000000 can be read. A year stays a year."""
+    if cell.number_format == "General" and isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool) and abs(cell.value) >= 10_000:
+        cell.number_format = "#,##0" if float(cell.value).is_integer() else "#,##0.00"
+
+
 def _value(value: object) -> object:
     if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         try:
@@ -235,6 +261,112 @@ def _value(value: object) -> object:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     raise OfficeError("Mỗi ô chỉ nhận chữ, số, đúng/sai hoặc công thức.")
+
+
+_CHARTS = "ai-office-charts"  # custom property holding what our own charts were made from
+
+
+def _own_charts(names: list[str], archive: zipfile.ZipFile) -> list[dict] | None:
+    """What to redraw when every chart in the workbook is one this module made and nobody has changed since."""
+    charts = [n for n in names if re.fullmatch(r"xl/charts/chart\d+\.xml", n)]
+    if len(charts) != sum(n.startswith("xl/charts/") for n in names) or "docProps/custom.xml" not in names:
+        return None
+    # Excel rewrites the charts it saves and adds its own extensions
+    if any(b"AlternateContent" in archive.read(n) or b"c16r" in archive.read(n) for n in charts):
+        return None
+    from xml.etree import ElementTree
+
+    for item in ElementTree.fromstring(archive.read("docProps/custom.xml")):
+        if item.get("name") == _CHARTS:
+            specs = json.loads("".join(item.itertext()))
+            return specs if len(specs) == len(charts) else None
+    return None
+
+
+def _draw_charts(book, specs: list[dict]) -> None:
+    from openpyxl.chart import AreaChart, BarChart, LineChart, PieChart, Reference, ScatterChart, Series
+    from openpyxl.packaging.custom import StringProperty
+
+    for spec in specs:
+        source, target = _sheet(book, spec["sheet"]), _sheet(book, spec.get("to") or spec["sheet"])
+        try:
+            left, top, right, bottom = _bounds(spec["range"])
+        except ValueError as exc:
+            raise OfficeError(f"Vùng dữ liệu của biểu đồ không hợp lệ: {spec['range']}. Ví dụ đúng: A1:C13, gồm cả hàng tiêu đề và cột nhãn.") from exc
+        if right <= left or bottom <= top:
+            raise OfficeError("Vùng dữ liệu của biểu đồ cần ít nhất hai cột và hai hàng: cột đầu là nhãn, hàng đầu là tên.")
+        kind = spec["type"]
+        chart = {"bar": BarChart, "column": BarChart, "line": LineChart, "area": AreaChart, "pie": PieChart, "scatter": ScatterChart}[kind]()
+        if kind in ("bar", "column"):
+            chart.type = "bar" if kind == "bar" else "col"
+        labels = Reference(source, left, top + 1, left, bottom)
+        if kind == "scatter":
+            chart.style = 13
+            for column in range(left + 1, right + 1):
+                series = Series(Reference(source, column, top, column, bottom), labels, title_from_data=True)
+                series.marker.symbol, series.graphicalProperties.line.noFill = "circle", True
+                chart.series.append(series)
+        else:
+            chart.add_data(Reference(source, left + 1, top, left + 1 if kind == "pie" else right, bottom), titles_from_data=True)
+            chart.set_categories(labels)
+        if kind != "pie":
+            chart.x_axis.delete = chart.y_axis.delete = False  # otherwise newer Excel versions hide them
+            chart.y_axis.majorGridlines = chart.y_axis.majorGridlines
+            if right - left == 1:
+                chart.legend = None
+        chart.title, chart.width, chart.height = spec.get("title") or None, 17, 9
+        target.add_chart(chart, spec["at"])
+    if _CHARTS in book.custom_doc_props.names:
+        del book.custom_doc_props[_CHARTS]
+    if specs:
+        book.custom_doc_props.append(StringProperty(name=_CHARTS, value=json.dumps(specs, ensure_ascii=False)))
+
+
+def _bounds(area: str) -> tuple[int, int, int, int]:
+    from openpyxl.utils.cell import range_boundaries
+
+    found = range_boundaries(area.replace("$", "").upper())
+    if None in found:
+        raise ValueError(area)
+    return found
+
+
+def excel_chart(path: Path, sheet: str, area: str, kind: str, title: str = "", at: str | None = None) -> str:
+    """Add a real Excel chart. The first column holds the labels, the first row the names of the series."""
+    kinds = ("column", "bar", "line", "area", "pie", "scatter")
+    if kind not in kinds:
+        raise OfficeError(f"Loại biểu đồ phải là một trong: {', '.join(kinds)}.")
+    if at and not _CELL.fullmatch(at.upper()):
+        raise OfficeError(f"Địa chỉ ô không hợp lệ: {at}.")
+    from openpyxl.utils import get_column_letter
+
+    book, specs = _editable(path)
+    ws = _sheet(book, sheet)
+    here = sum(s["sheet"] == ws.title for s in specs)
+    specs.append({"sheet": ws.title, "range": area, "type": kind, "title": title[:200],
+                  "at": (at or f"{get_column_letter(ws.max_column + 2)}{2 + here * 20}").upper()})
+    _draw_charts(book, specs)
+    _save(path, book.save)
+    return f"Đã thêm biểu đồ vào ô {specs[-1]['at']} của trang “{ws.title}” trong {path.name}."
+
+
+def _editable(path: Path):
+    """The workbook and the charts to draw again on saving, or OfficeError when saving would lose something."""
+    with zipfile.ZipFile(io.BytesIO(_data(path, EXCEL))) as archive:
+        names = archive.namelist()
+        own = _own_charts(names, archive)
+        lost = {what for name in names for part, what in (
+            ("xl/charts/", "biểu đồ"), ("xl/media/", "hình ảnh"), ("xl/pivotTables/", "bảng tổng hợp (pivot)"), ("xl/slicers/", "slicer"),
+            ("xl/ctrlProps/", "nút bấm"), ("xl/externalLinks/", "liên kết sang tệp khác")) if name.startswith(part)}
+    if own is not None:
+        lost.discard("biểu đồ")
+    if lost:
+        raise OfficeError(f"{path.name} có {', '.join(sorted(lost))}. Sửa bằng công cụ này sẽ làm mất chúng, nên không sửa. "
+                          "Hãy ghi kết quả ra một tệp mới.")
+    book = _book(path, keep_vba=path.suffix.lower() == ".xlsm")
+    for ws in book.worksheets:
+        ws._charts = []  # drawn again from the notes, or openpyxl would keep a copy of each
+    return book, own or []
 
 
 def excel_write(path: Path, sheet: str | None = None, cells: dict | None = None, rows: list | None = None) -> str:
@@ -248,6 +380,7 @@ def excel_write(path: Path, sheet: str | None = None, cells: dict | None = None,
     if path.suffix.lower() == ".xlsm" and not path.exists():
         raise OfficeError("Tệp mới hãy dùng đuôi .xlsx.")
     new = not path.exists()
+    charts: list[dict] = []
     if new:
         if path.suffix.lower() not in EXCEL:
             raise OfficeError("Tên tệp Excel phải có đuôi .xlsx.")
@@ -255,14 +388,7 @@ def excel_write(path: Path, sheet: str | None = None, cells: dict | None = None,
         ws = book.active
         ws.title = (sheet or "Sheet1")[:31]
     else:
-        with zipfile.ZipFile(io.BytesIO(_data(path, EXCEL))) as archive:
-            lost = {what for name in archive.namelist() for part, what in (
-                ("xl/charts/", "biểu đồ"), ("xl/media/", "hình ảnh"), ("xl/pivotTables/", "bảng tổng hợp (pivot)"), ("xl/slicers/", "slicer"),
-                ("xl/ctrlProps/", "nút bấm"), ("xl/externalLinks/", "liên kết sang tệp khác")) if name.startswith(part)}
-        if lost:
-            raise OfficeError(f"{path.name} có {', '.join(sorted(lost))}. Sửa bằng công cụ này sẽ làm mất chúng, nên không sửa. "
-                              "Hãy ghi kết quả ra một tệp mới.")
-        book = _book(path, keep_vba=path.suffix.lower() == ".xlsm")
+        book, charts = _editable(path)
         ws = book.create_sheet(sheet[:31]) if sheet and sheet not in book.sheetnames else _sheet(book, sheet)
     if not hasattr(ws, "append"):
         raise OfficeError("Trang đang chọn là trang biểu đồ. Hãy ghi rõ tên trang tính.")
@@ -273,6 +399,7 @@ def excel_write(path: Path, sheet: str | None = None, cells: dict | None = None,
             if not _CELL.fullmatch(where):
                 raise OfficeError(f"Địa chỉ ô không hợp lệ: {where}.")
             ws[where] = _value(value)
+            _format(ws[where])
             count += 1
         empty = ws.max_row == 1 and all(c.value is None for c in ws[1])
         at = 1 if empty else ws.max_row + 1
@@ -286,6 +413,7 @@ def excel_write(path: Path, sheet: str | None = None, cells: dict | None = None,
                 elif not empty and at > 2:  # look like the row above
                     above = ws.cell(at - 1, column)
                     cell.number_format, cell.alignment, cell.border = above.number_format, copy(above.alignment), copy(above.border)
+                _format(cell)
                 count += 1
     except (AttributeError, ValueError) as exc:
         if isinstance(exc, OfficeError):
@@ -294,6 +422,7 @@ def excel_write(path: Path, sheet: str | None = None, cells: dict | None = None,
     if new:
         for column, cells_ in enumerate(ws.iter_cols(), 1):
             ws.column_dimensions[get_column_letter(column)].width = min(60, max(9, *(len(_show(c.value)) + 2 for c in cells_)))
+    _draw_charts(book, charts)
     _save(path, book.save)
     return f"Đã ghi {count} ô vào trang “{ws.title}” của {path.name}."
 
@@ -313,6 +442,14 @@ def _shapes(shapes) -> Iterator:
             yield shape
 
 
+def _chart_text(chart) -> list[str]:
+    try:
+        plot = chart.plots[0]
+        return [f"(biểu đồ) {s.name}: " + ", ".join(f"{c}={v}" for c, v in zip(plot.categories, s.values)) for s in plot.series]
+    except (IndexError, ValueError, AttributeError):
+        return ["(biểu đồ)"]
+
+
 def slides_text(path: Path) -> str:
     out = []
     for n, slide in enumerate(_deck(path).slides, 1):
@@ -320,6 +457,8 @@ def slides_text(path: Path) -> str:
         for shape in _shapes(slide.shapes):
             if shape.has_text_frame and shape.text_frame.text.strip():
                 out.append(shape.text_frame.text.strip())
+            elif getattr(shape, "has_chart", False) and shape.has_chart:
+                out += _chart_text(shape.chart)
             elif getattr(shape, "has_table", False) and shape.has_table:
                 out += ["| " + " | ".join(c.text for c in row.cells) + " |" for row in shape.table.rows]
         if slide.has_notes_slide and (notes := slide.notes_slide.notes_text_frame) and notes.text.strip():
@@ -327,10 +466,78 @@ def slides_text(path: Path) -> str:
     return "\n".join(out)
 
 
+INK, COLORS = "14533E", ("14533E", "D0682F", "3458C4", "946C00", "8A4F9E", "5B6862")
+
+
+def _slide_table(slide, rows: object, left, top, width, n: int) -> None:
+    from pptx.dml.color import RGBColor
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Inches, Pt
+
+    _INK, _PALE, _WHITE, _TEXT = (RGBColor.from_string(c) for c in (INK, "EEF4F1", "FFFFFF", "17211D"))
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, list) and r for r in rows) or len(rows) > 15 or len(rows[0]) > 8:
+        raise OfficeError(f"Trang {n + 1}: table là danh sách hàng, tối đa 15 hàng và 8 cột.")
+    table = slide.shapes.add_table(len(rows), len(rows[0]), left, top, width, Inches(.4 * len(rows))).table
+    for r, row in enumerate(rows):
+        for c in range(len(rows[0])):
+            cell = table.cell(r, c)
+            value = row[c] if c < len(row) else None
+            cell.text = f"{value:,}".replace(",", ".") if isinstance(value, int) and not isinstance(value, bool) and abs(value) >= 10_000 else _show(value)
+            paragraph = cell.text_frame.paragraphs[0]
+            paragraph.font.size = Pt(16 if len(rows) < 9 else 12)
+            if isinstance(value, (int, float)):
+                paragraph.alignment = PP_ALIGN.RIGHT
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = _INK if r == 0 else _PALE if r % 2 == 0 else _WHITE
+            paragraph.font.color.rgb = _WHITE if r == 0 else _TEXT
+
+
+def _slide_chart(slide, spec: object, left, top, width, n: int) -> None:
+    from pptx.chart.data import CategoryChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE as Kind
+    from pptx.enum.chart import XL_LEGEND_POSITION
+    from pptx.util import Inches, Pt
+
+    kinds = {"column": Kind.COLUMN_CLUSTERED, "bar": Kind.BAR_CLUSTERED, "line": Kind.LINE_MARKERS, "area": Kind.AREA, "pie": Kind.PIE}
+    series = spec.get("series") if isinstance(spec, dict) else None
+    if (not isinstance(series, dict) or not series or spec.get("type") not in kinds or not isinstance(spec.get("labels"), list)
+            or not all(isinstance(v, list) and len(v) == len(spec["labels"]) and all(x is None or isinstance(x, (int, float)) for x in v) for v in series.values())):
+        raise OfficeError(f'Trang {n + 1}: chart phải có dạng {{"type": "column|bar|line|area|pie", "labels": ["Q1", "Q2"], '
+                          '"series": {"Doanh thu": [10, 12]}}, số giá trị bằng số nhãn.')
+    data = CategoryChartData()
+    data.categories = [str(x) for x in spec["labels"]]
+    for name, values in series.items():
+        data.add_series(str(name), values)
+    chart = slide.shapes.add_chart(kinds[spec["type"]], left, top, width, Inches(5), data).chart
+    chart.font.size = Pt(14)
+    chart.has_legend = spec["type"] == "pie" or len(series) > 1
+    if chart.has_legend:
+        chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.BOTTOM, False
+    chart.has_title = False
+    for k, one in enumerate(chart.plots[0].series if spec["type"] != "pie" else ()):
+        look = one.format.line if spec["type"] == "line" else one.format.fill
+        if spec["type"] == "line":
+            look.color.rgb, look.width = RGBColor.from_string(COLORS[k % len(COLORS)]), Pt(3)
+        else:
+            look.solid()
+            look.fore_color.rgb = RGBColor.from_string(COLORS[k % len(COLORS)])
+    if spec["type"] != "pie":
+        chart.value_axis.major_gridlines.format.line.color.rgb = RGBColor.from_string("DFE5E2")
+        chart.value_axis.format.line.fill.background()
+        chart.value_axis.tick_labels.number_format, chart.value_axis.tick_labels.number_format_is_linked = "#,##0.##", False
+    if spec["type"] == "pie":
+        chart.plots[0].has_data_labels = True
+        chart.plots[0].data_labels.show_percentage, chart.plots[0].data_labels.show_value = True, False
+
+
 def slides_write(path: Path, slides: list) -> str:
-    """A new deck. Each slide is ``{"title", "bullets", "notes"}``; the first without bullets is the cover."""
+    """A new deck. Each slide is ``{"title", "bullets", "table" or "chart", "notes"}``; the first with little text is the cover."""
     from pptx import Presentation
-    from pptx.util import Inches
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Inches, Pt
 
     if path.suffix.lower() not in SLIDES:
         raise OfficeError("Tên tệp PowerPoint phải có đuôi .pptx.")
@@ -343,18 +550,38 @@ def slides_write(path: Path, slides: list) -> str:
         bullets = [bullets] if isinstance(bullets, str) else bullets
         if not isinstance(bullets, list):
             raise OfficeError(f"Trang {n + 1}: bullets phải là một danh sách.")
-        cover = n == 0 and len(bullets) < 2
+        cover = n == 0 and len(bullets) < 2 and not spec.get("table") and not spec.get("chart")
         slide = deck.slides.add_slide(deck.slide_layouts[0 if cover else 1])
         # The built-in layouts are drawn for a 4:3 page
         title, body = slide.shapes.title, slide.placeholders[1]
         for shape, top, height in ((title, 2.2 if cover else .5, 1.6 if cover else 1.1), (body, 4 if cover else 1.8, 1.4 if cover else 5)):
             shape.left, shape.top, shape.width, shape.height = Inches(.9), Inches(top), Inches(11.5), Inches(height)
         title.text = str(spec.get("title") or "")
+        heading = title.text_frame.paragraphs[0]
+        heading.alignment, heading.font.bold, heading.font.size = PP_ALIGN.LEFT, True, Pt(40 if cover else 30)
+        heading.font.color.rgb = RGBColor.from_string(INK)
+        title.text_frame.word_wrap = True
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(.28), deck.slide_height)
+        bar.fill.solid()
+        bar.fill.fore_color.rgb = RGBColor.from_string(INK)
+        bar.line.fill.background()
         body.text_frame.word_wrap = True
         for k, line in enumerate(bullets):
             paragraph = body.text_frame.paragraphs[0] if k == 0 else body.text_frame.add_paragraph()
             text = str(line)
+            paragraph.alignment, paragraph.font.size = PP_ALIGN.LEFT, Pt(20 if spec.get("chart") or spec.get("table") or len(bullets) > 6 else 24)
             paragraph.text, paragraph.level = text.strip().lstrip("-• ").strip(), min((len(text) - len(text.lstrip())) // 2, 4)
+        if spec.get("table") or spec.get("chart"):
+            shape_top = Inches(1.8)
+            if bullets:  # text on the left, the figure on the right
+                body.width = Inches(4.6)
+            elif not cover:
+                body._element.getparent().remove(body._element)
+            left, width = (Inches(5.8), Inches(6.6)) if bullets else (Inches(.9), Inches(11.5))
+            if spec.get("table"):
+                _slide_table(slide, spec["table"], left, shape_top, width, n)
+            else:
+                _slide_chart(slide, spec["chart"], left, shape_top, width, n)
         if spec.get("notes"):
             slide.notes_slide.notes_text_frame.text = str(spec["notes"])
     _save(path, deck.save)

@@ -62,6 +62,8 @@ With no custom MCP configuration, select **Chuyên viên vận hành** in **Vậ
 - *Sửa tệp và chạy lệnh* adds a list of commands. AI Office runs a command only when it equals a line you wrote. It runs in the draft but with your own Windows permissions, and it can execute code an AI just wrote. This list does not govern Codex, which may also run commands inside its own sandbox, or Antigravity, which follows its own `settings.json`. **Lệnh tự kiểm tra** are run by AI Office itself after each version a squad makes (a failure sends the work back to the producer and counts as a rejection) and after a direct answer that changed the draft (a failure goes back to the same AI, at most twice). A command that cannot run in the draft is only reported.
 - **Project context** (`backend/app/chat/project.py`): the first rules file found (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursorrules`) goes into every prompt, nested `AGENTS.md` files are named, and `@path` or `@path:10-20` in a message adds that file.
 - **Checkpoints** (`backend/app/chat/checkpoints.py`) keep the draft's changed files before each message in `~/.ai-office/checkpoints`; `ChatHub.rewind` restores one and removes the later messages and runs.
+- **Business tasks.** `backend/app/chat/templates.json` holds the task templates: each `ask` id fills the matching `{id}` in `text`. `web` adds web search to the CLI call (`build_args` in `cli.py`; Antigravity has no such switch and follows its own settings). The company profile is one pinned memory that starts with `Hồ sơ doanh nghiệp.`.
+- **Figures** (`backend/app/tools/tables.py`): `table_query` loads .xlsx or .csv into an in-memory SQLite that only accepts reads, with a time limit; `calculate` evaluates arithmetic and finance functions without `eval`.
 - **Đính kèm:** choose, drop or paste files and images (10 per message, 25 MB each). They are stored next to `chat.db` and removed with the chat.
 - Type **/** for commands and skills: `/model`, `/project`, `/folder`, `/permission`, `/team`, `/file`, `/skills`, `/new`, and `/skill-name` followed by your request to use one installed skill for that message. GPT and Gemini model lists come from `codex debug models` and `agy models`; Claude Code has no such command, so its latest-version aliases are listed.
 - Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
@@ -81,7 +83,7 @@ For `agy`, add the same command and arguments to its MCP configuration.
 **Soạn thảo** works on real folders: file tree, tabs, search, Git, terminals and AI. The page is `frontend/public/workflow-lab/workbench.js`; the work on disk is done by `frontend/workflow-lab-server/ide.mjs`.
 
 - **Folders.** Only folders granted in the shared chat, or through **Chọn thư mục trên máy**, can be opened. The Python backend keeps that list, so it must be running. Paths and links that lead outside the open folder are refused, and withdrawing a grant closes the folder within 15 seconds.
-- **Editor.** [Monaco Editor](https://microsoft.github.io/monaco-editor/), kept in `frontend/public/vendor` so it works offline. JavaScript, TypeScript, JSON, CSS and HTML get completion and syntax errors; the project's JS/TS files (first 400) are loaded too, so rename, references and Go to Definition work across files. Other languages get colouring only. Files up to 5 MB, UTF-8. Markdown and SVG have a preview (`Ctrl+Shift+V`).
+- **Editor.** [Monaco Editor](https://microsoft.github.io/monaco-editor/), kept in `frontend/public/vendor` so it works offline. JavaScript, TypeScript, JSON, CSS and HTML get completion and syntax errors; the project's JS/TS files (first 400) are loaded too, so rename, references and Go to Definition work across files. Python gets the same from Jedi and Ruff (`python_host.py`). Other languages get colouring only. Files up to 5 MB, UTF-8. Markdown and SVG have a preview (`Ctrl+Shift+V`).
 - **Saving** compares the file with the version you opened, and asks when another program changed it. Unsaved text is also kept in the browser and comes back after a crash.
 - **Trash.** Deleted, discarded, replaced and overwritten files go to `~/.ai-office/trash`. **Khôi phục tệp đã xóa hoặc đã bị ghi đè** brings them back. Nothing empties that folder; do it yourself when it grows.
 - **Search and replace** covers every text file up to 5 MB that Git does not ignore. Replacing keeps the old versions in the trash.
@@ -90,7 +92,7 @@ For `agy`, add the same command and arguments to its MCP configuration.
 - **AI.** `Ctrl+K` sends the selection, or the whole file, to the connected assistant and shows its proposal as a diff; nothing changes until you accept it. `Alt+\` asks for a continuation at the cursor and `Tab` accepts it. Suggestions while typing are off until you turn them on: they need an API key, and each one is a paid call that sends up to 7,500 characters around the cursor. `Ctrl+L` opens the shared chat beside the code with the same project and pastes the selection.
 - `Ctrl+P` finds a file and `Ctrl+Shift+P` lists every command. Browsers keep `Ctrl+W` and `Ctrl+N`, so in a browser tab closing a file is `Alt+W` and a new file is `Alt+N`. In AI Office's own window the usual keys work.
 
-There is no debugger, extension support, split editor or language server for Python and other languages.
+There is no debugger, extension support, split editor or language server for languages other than JavaScript, TypeScript and Python.
 
 ## AI Office Workflow Lab
 
@@ -167,7 +169,8 @@ The FastAPI server exposes these MCP endpoints when `MCP_BRIDGE_TOKEN` is set to
 
 | Endpoint | Tools | Backend environment |
 | --- | --- | --- |
-| `/mcp/word`, `/mcp/excel`, `/mcp/powerpoint`, `/mcp/pdf` | `office_list`, `word_read`, `word_write`, `word_edit`, `excel_read`, `excel_write`, `powerpoint_read`, `powerpoint_write`, `powerpoint_edit`, `pdf_read` | `MCP_WORD_WORKSPACE` points to an existing directory. Changes are made to copies in `.agent-drafts/`. |
+| `/mcp/word`, `/mcp/excel`, `/mcp/powerpoint`, `/mcp/pdf` | `office_list`, `word_read`, `word_write`, `word_edit`, `excel_read`, `excel_write`, `excel_chart`, `powerpoint_read`, `powerpoint_write`, `powerpoint_edit`, `pdf_read` | `MCP_WORD_WORKSPACE` points to an existing directory. Changes are made to copies in `.agent-drafts/`. |
+| `/mcp/data` | `office_list`, `table_describe`, `table_query`, `calculate` | The same directory. |
 | `/mcp/notion` | `notion_search`, `notion_read`, `notion_rows`, `notion_append`, `notion_create` | The key saved in the chat, or `NOTION_API_KEY`. The integration needs access to the target pages. |
 | `/mcp/outlook` | `outlook_list`, `outlook_create_draft` | `OUTLOOK_ACCESS_TOKEN` is a valid delegated Microsoft Graph token. Use `Mail.ReadBasic` to list metadata or `Mail.ReadWrite` to create drafts. |
 

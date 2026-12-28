@@ -26,6 +26,7 @@ from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
+TEMPLATES = Path(project.__file__).with_name("templates.json")
 # The Workflow Lab shows this page in a frame; no other site may.
 FRAME_POLICY = f"frame-ancestors 'self' http://127.0.0.1:{int(os.environ.get('WORKFLOW_LAB_PORT') or 8080)}"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -83,6 +84,7 @@ class SendRequest(BaseModel):
     text: str = Field(default="", max_length=100_000)
     files: list[str] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
     squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
+    web: bool = False  # the assistants may search the web
     plan: bool = False  # read only, and reply with a plan to approve
     targets: list[Provider] = Field(min_length=1, max_length=3)
     models: dict[Provider, str] = Field(default_factory=dict)
@@ -348,6 +350,12 @@ async def download(name: str, session: Session = Depends(known), chat: ChatHub =
 
 
 # ---------------------------------------------------------------------- runs
+@router.get("/templates")
+async def templates() -> dict:
+    """Ready-made tasks by field of work."""
+    return json.loads(TEMPLATES.read_text(encoding="utf-8"))
+
+
 @router.get("/squads")
 async def list_squads() -> list[Squad]:
     return list(squads().values())
@@ -452,7 +460,7 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:

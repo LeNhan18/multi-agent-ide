@@ -1035,3 +1035,20 @@ def test_search_ignores_accents_and_reads_messages(tmp_path):
     assert [s.id for s, _ in store.search("da nang")] == [one.id]
     ((found, text),) = store.search("TIEN don")
     assert found.id == two.id and "tính tiền hoàn" in text and not store.search("  ") and not store.search("khong co")
+
+
+async def test_web_search_is_on_only_when_asked(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    for web in (False, True):
+        chat.send(session.id, "Giá vàng", ["claude", "gpt"], {}, web=web)
+        await chat.wait(session.id)
+    (off, on), (gpt_off, gpt_on) = clis("claude"), clis("codex")
+    assert "WebSearch" not in " ".join(off["args"]) and "# WEB SEARCH" not in off["prompt"]
+    assert on["args"][on["args"].index("--allowedTools") + 1] == "WebSearch,WebFetch" and "# WEB SEARCH" in on["prompt"]
+    assert 'web_search="live"' in gpt_on["args"] and 'web_search="live"' not in gpt_off["args"]
+    chat.workspaces.grant(str(tmp_path / "bin"))
+    chat.workspaces.set(chat.store.get_session(session.id), Workspace(path=str(tmp_path / "bin"), access="read"))
+    chat.send(session.id, "Giá vàng", ["claude"], {}, web=True)
+    await chat.wait(session.id)
+    tools = clis("claude")[-1]["args"]
+    assert "Read,Glob,Grep,WebSearch" in tools and "WebFetch" not in " ".join(tools)  # a page cannot ask for project files
