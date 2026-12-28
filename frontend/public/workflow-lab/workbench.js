@@ -99,7 +99,7 @@ function start() {
   }
   monaco.editor.defineTheme('office', {base: 'vs', inherit: true, rules: [], colors: {'editor.background': '#ffffff', 'editorLineNumber.foreground': '#9aa7a0', 'editorLineNumber.activeForeground': '#14533e', 'editor.selectionBackground': '#cfe5da', 'editorCursor.foreground': '#14533e', 'focusBorder': '#4d9e77', 'editor.lineHighlightBackground': '#f4f7f5', 'editor.lineHighlightBorder': '#00000000'}});
   monaco.editor.defineTheme('office-dark', {base: 'vs-dark', inherit: true, rules: [], colors: {'editor.background': '#1e2227', 'editor.lineHighlightBackground': '#262b32', 'editor.lineHighlightBorder': '#00000000', 'editorCursor.foreground': '#7cc9a5'}});
-  const options = {automaticLayout: true, fontFamily: 'Consolas, "Cascadia Code", ui-monospace, Menlo, monospace', scrollBeyondLastLine: false, smoothScrolling: true, padding: {top: 8}, fixedOverflowWidgets: true, bracketPairColorization: {enabled: true}, stickyScroll: {enabled: true}};
+  const options = {automaticLayout: true, fontFamily: 'Consolas, "Cascadia Code", ui-monospace, Menlo, monospace', scrollBeyondLastLine: false, smoothScrolling: true, padding: {top: 8}, fixedOverflowWidgets: true, bracketPairColorization: {enabled: true}, inlineSuggest: {enabled: true}, stickyScroll: {enabled: true}};
   code = monaco.editor.create(by('wb-code'), {...options, model: null});
   differ = monaco.editor.createDiffEditor(by('wb-diff'), {...options, originalEditable: false, renderSideBySide: innerWidth > 900});
   applyPrefs();
@@ -115,7 +115,7 @@ function start() {
  }});
  code.onMouseDown(e => { if (e.target.type === 4 && e.target.element?.classList.contains('wb-mark')) { const f = gitState?.changed?.find(c => c.path === active?.path); if (f) openDiff(f, 'work'); } });
  code.onDidChangeCursorPosition(place); code.onDidChangeModel(place); code.onDidChangeModelLanguage(place);
-  monaco.editor.onDidChangeMarkers(problems); watchConflicts();
+  monaco.editor.onDidChangeMarkers(problems); watchConflicts(); suggestCode();
  })().catch(error => { starting = null; throw error; });
 }
 function applyPrefs() {
@@ -618,6 +618,31 @@ function sendToChat() {
  const fence = s.text.includes('```') ? '~~~' : '```', lines = `${s.range.startLineNumber}-${s.range.endLineNumber}`;
  post({type: 'ai-office:insert', text: `${s.doc.path}, dòng ${lines}:\n${fence}${s.model.getLanguageId()}\n${s.text.replace(/\n$/, '')}\n${fence}\n`});
 }
+/* Suggestions while typing. Off until turned on, since each one is a paid API call; Alt+\ asks once at any time. */
+const FAST = {openai: 'gpt-5.4-mini', anthropic: 'claude-haiku-5-5', gemini: 'gemini-3.5-flash-lite'}, recent = new Map(); let suggestFail = 0;
+function suggestCode() {
+ const provider = {freeInlineCompletions() {}, async provideInlineCompletions(model, at, context, token) {
+  const asked = context.triggerKind === 1, doc = [...docs.values()].find(d => d.model === model), none = {items: []};
+  if (!doc || code.getModel() !== model || (!asked && (!prefs.suggest || Date.now() < suggestFail))) return none;
+  await Promise.all([window.officeModelSettings?.catalogReady, window.officeAccounts?.ready]);
+  const settings = window.officeApiKeys.quickSettings(), account = settings.ready ? {} : window.officeAccounts?.selection() ?? {};
+  if (!settings.ready && !asked) { say('AI gợi ý khi gõ cần API key. Thêm key trong mục Kết nối, hoặc bấm Alt+\\ để hỏi từng lần.', true); suggestFail = Date.now() + 60000; return none; }
+  if (!settings.ready && !account.accountId) { say('Chưa có AI nào được kết nối.', true); return none; }
+  const offset = model.getOffsetAt(at), text = model.getValue(), before = text.slice(Math.max(0, offset - 5500), offset), after = text.slice(offset, offset + 2000), id = doc.path + before + '|' + after;
+  if (!asked && !before.trim()) return none;
+  if (!recent.has(id)) {
+   if (!asked) await new Promise(r => setTimeout(r, 450)); if (token.isCancellationRequested) return none;
+   const stop = new AbortController(); token.onCancellationRequested(() => stop.abort()); if (asked) say('AI đang viết tiếp…');
+   try {
+    const response = await fetch('/api/ai/project-assist', {method: 'POST', redirect: 'error', signal: AbortSignal.any([stop.signal, AbortSignal.timeout(asked ? 120000 : 20000)]), headers: {'Content-Type': 'application/json', ...(!account.accountId && window.officeApiKeys.headers({...settings, model: FAST[settings.provider]}))}, body: JSON.stringify({skill: 'complete', source: before + '⟦CURSOR⟧' + after, path: doc.path.slice(-240), selection: true, model: FAST[settings.provider], ...account})});
+    const result = await response.json(); if (!response.ok) throw Error(result.status);
+    recent.set(id, result.replacement.replace(/\r?\n/g, model.getEOL())); if (recent.size > 60) recent.delete(recent.keys().next().value); if (asked) say(result.replacement ? '' : 'AI không có gợi ý ở đây.');
+   } catch (e) { if (e.name !== 'AbortError') { suggestFail = Date.now() + 60000; say(e.message === 'limited' ? 'Đã hết lượt AI. Tạm dừng gợi ý.' : 'Chưa lấy được gợi ý. Kiểm tra mục Kết nối.', true); } return none; }
+  }
+  const insertText = recent.get(id); return insertText ? {items: [{insertText, range: new monaco.Range(at.lineNumber, at.column, at.lineNumber, at.column)}]} : none;
+ }};
+ monaco.languages.registerInlineCompletionsProvider({pattern: '**'}, provider);
+}
 let asking = null;
 function closeAsk() { asking?.abort?.abort(); asking?.box.remove(); asking = null; }
 function askAI(skill) {
@@ -665,6 +690,7 @@ const COMMANDS = {
  terminal: ['Ẩn hoặc hiện terminal', togglePanel, 'Ctrl+`'], 'new-terminal': ['Terminal mới', () => openTerm()], script: ['Chạy script của dự án (package.json)…', () => quick('scripts')], preview: ['Xem trước Markdown hoặc SVG', () => { if (/\.(md|markdown|svg)$/i.test(active.path)) return show(addTab({kind: 'preview', path: active.path})); say('Chỉ xem trước được Markdown và SVG.', true); }, 'Ctrl+Shift+V'], 'file-history': ['Git: Lịch sử tệp đang mở', () => quick('history', '', active.path)], reopen: ['Mở lại tab vừa đóng', () => { const p = shut.pop(); if (p) openFile(p); }, 'Alt+Shift+T'], back: ['Về tệp trước', () => go(-1), 'Alt+Left'], forward: ['Tới tệp sau', () => go(1), 'Alt+Right'], 'next-tab': ['Tab kế tiếp', () => turn(1), 'Alt+PageDown'], 'last-tab': ['Tab trước đó', () => turn(-1), 'Alt+PageUp'],
  claude: ['Chạy Claude Code trong terminal', () => openTerm('claude')], codex: ['Chạy Codex trong terminal', () => openTerm('codex')], agy: ['Chạy Antigravity (Gemini) trong terminal', () => openTerm('agy')],
  'ai-edit': ['AI: Sửa đoạn đang chọn', () => askAI('edit'), 'Ctrl+K'], 'ai-explain': ['AI: Giải thích', () => askAI('explain')], 'ai-review': ['AI: Tìm lỗi', () => askAI('review')], 'ai-chat': ['AI: Mở chat, gửi kèm đoạn đang chọn', sendToChat, 'Ctrl+L'],
+ 'ai-next': ['AI: Viết tiếp ở con trỏ (Tab để nhận)', () => { code.focus(); code.trigger('', 'editor.action.inlineSuggest.trigger'); }, 'Alt+\\'], 'ai-typing': ['Bật hoặc tắt AI gợi ý khi gõ (cần API key, tính phí)', () => { change('suggest', !prefs.suggest); suggestFail = 0; say(prefs.suggest ? 'Đã bật AI gợi ý khi gõ. Mỗi gợi ý gửi đoạn code quanh con trỏ tới AI. Bấm Tab để nhận.' : 'Đã tắt AI gợi ý khi gõ.'); }],
  branch: ['Git: Đổi nhánh…', () => quick('branches')], 'new-branch': ['Git: Tạo nhánh mới…', async () => { const name = await ask({title: 'Tạo nhánh mới', value: '', actions: [['ok', 'Tạo']]}); if (name) git('branch', {name}, 'Đã chuyển sang ' + name); }], stash: ['Git: Cất tạm thay đổi (stash)', () => git('stash', {}, 'Đã cất tạm.')], unstash: ['Git: Lấy lại phần đã cất', () => git('unstash', {}, 'Đã lấy lại.')],
  amend: ['Git: Sửa commit cuối…', async () => { const [last] = (await get('log')).commits; if (!last) return; if (gitState.upstream && !gitState.ahead && !await ask({title: 'Commit này đã được đẩy lên', text: 'Sửa nó làm lịch sử trên máy khác với kho, lần đẩy sau sẽ bị từ chối.', actions: [['ok', 'Vẫn sửa']]})) return; const text = await ask({title: 'Sửa commit cuối', text: 'Các thay đổi đã chọn cũng được thêm vào commit này.', value: message.trim() || (await get('commit', {commit: last.id})).message, actions: [['ok', 'Sửa commit']]}); if (text && await git('commit', {message: text, mode: 'amend'}, 'Đã sửa commit cuối.')) { message = ''; keepMessage(); drawGit(); } }],
  'undo-commit': ['Git: Hoàn tác commit cuối, giữ thay đổi', async () => { const [last] = (await get('log')).commits; if (last && await ask({title: 'Hoàn tác commit cuối?', text: `"${last.subject}"\nCác thay đổi vẫn còn trong mục Sẽ commit.` + (gitState.upstream && !gitState.ahead ? '\nCommit này đã được đẩy lên kho nên không nên hoàn tác.' : ''), actions: [['ok', 'Hoàn tác']]})) await git('undo', {}, 'Đã hoàn tác commit cuối.'); }],
@@ -673,7 +699,7 @@ const COMMANDS = {
  theme: ['Nền sáng hoặc tối', () => change('dark', !prefs.dark)], wrap: ['Bật hoặc tắt tự xuống dòng', () => change('wrap', !prefs.wrap), 'Alt+Z'], minimap: ['Bật hoặc tắt bản đồ thu nhỏ', () => change('minimap', !prefs.minimap)], autosave: ['Bật hoặc tắt tự lưu', () => { change('autosave', !prefs.autosave); say(prefs.autosave ? 'Đã bật tự lưu.' : 'Đã tắt tự lưu.'); }], bigger: ['Chữ to hơn', () => change('size', Math.min(28, prefs.size + 1))], smaller: ['Chữ nhỏ hơn', () => change('size', Math.max(9, prefs.size - 1))],
 };
 const go = by => { const next = trail[step + by]; if (next) { step += by; openFile(next.path); } }, turn = by => tabs.length && show(tabs[(tabs.indexOf(active) + by + tabs.length) % tabs.length]);
-const NEEDS_FILE = new Set(['preview', 'file-history', 'save', 'close', 'line', 'symbol', 'ai-edit', 'ai-explain', 'ai-review', 'format', 'language']);
+const NEEDS_FILE = new Set(['preview', 'file-history', 'ai-next', 'save', 'close', 'line', 'symbol', 'ai-edit', 'ai-explain', 'ai-review', 'format', 'language']);
 const run = guard(async id => { await start(); if (NEEDS_FILE.has(id) && !active) { say('Mở một tệp trước.', true); return; } return COMMANDS[id][1](); });
 const plain = t => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
 // Letters in order, better when they are together, start a word or are in the file name.
@@ -714,10 +740,10 @@ const quick = guard(async (mode, text = '', about) => {
  input.onblur = () => setTimeout(() => { if (quickBox === box && !box.contains(document.activeElement)) closeQuick(); }, 100);
  list.replaceChildren(el('li', {textContent: 'Đang tải…'})); try { rows = await QUICK[mode].rows(about); } catch (e) { if (quickBox === box) list.replaceChildren(el('li', {textContent: e.message})); return; } if (quickBox === box) draw();
 });
-const SHORT = {'c+p': 'file', 'c+s+p': 'commands', 'c+s': 'save', 'c+a+s': 'save-all', 'c+o': 'open', 'c+b': 'sidebar', 'c+`': 'terminal', 'c+s+e': 'files', 'c+s+f': 'search', 'c+s+h': 'replace', 'c+s+g': 'git', 'a+w': 'close', 'a+n': 'new', 'a+z': 'wrap', 'c+k': 'ai-edit', 'c+l': 'ai-chat', 'c+g': 'line', 'c+s+v': 'preview', 'a+s+t': 'reopen', 'a+arrowleft': 'back', 'a+arrowright': 'forward', 'a+pagedown': 'next-tab', 'a+pageup': 'last-tab'};
+const SHORT = {'c+p': 'file', 'c+s+p': 'commands', 'c+s': 'save', 'c+a+s': 'save-all', 'c+o': 'open', 'c+b': 'sidebar', 'c+`': 'terminal', 'c+s+e': 'files', 'c+s+f': 'search', 'c+s+h': 'replace', 'c+s+g': 'git', 'a+w': 'close', 'a+n': 'new', 'a+z': 'wrap', 'c+k': 'ai-edit', 'c+l': 'ai-chat', 'c+g': 'line', 'c+s+v': 'preview', 'a+s+t': 'reopen', 'a+arrowleft': 'back', 'a+arrowright': 'forward', 'a+pagedown': 'next-tab', 'a+pageup': 'last-tab', 'a+\\': 'ai-next'};
 addEventListener('keydown', e => {
  if (pane.hidden || document.querySelector('dialog[open]')) return;
- const letter = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.code === 'Backquote' ? '`' : e.key.toLowerCase();
+ const letter = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.code === 'Backquote' ? '`' : e.code === 'Backslash' ? '\\' : e.key.toLowerCase();
  const id = SHORT[[(e.ctrlKey || e.metaKey) && 'c', e.altKey && 'a', e.shiftKey && 's', letter].filter(Boolean).join('+')];
  // In a terminal the shell gets its own keys, such as Ctrl+K and Ctrl+L.
  if (!id || (by('wb-terms').contains(document.activeElement) && !['terminal', 'file', 'commands', 'files', 'search', 'git'].includes(id)) || (id === 'file' && by('wb-terms').contains(document.activeElement))) return;
