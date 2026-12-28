@@ -17,9 +17,11 @@ from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Pr
 from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
-from backend.app.chat.store import Memory, Message, PinLimitError, Session, Skill, SkillLimitError
+from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 from backend.app.chat.runs import Run, RunEvent, Squad, squads
 from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
+from backend.app.tools import notion
+from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
@@ -44,6 +46,20 @@ page_router = APIRouter()
 
 class GrantRequest(BaseModel):
     path: str = Field(default="", max_length=1000)
+
+
+class AnswerRequest(BaseModel):
+    allow: bool
+
+
+class KeyRequest(BaseModel):
+    key: str = Field(min_length=20, max_length=300, pattern=r"^\s*[\x21-\x7e]+\s*$")
+
+
+class ConnectorView(BaseModel):
+    notion: bool
+    fixed: bool = False  # the key comes from an environment variable, so it cannot be removed here
+    name: str = ""
 
 
 class RenameRequest(BaseModel):
@@ -115,6 +131,7 @@ class SessionView(BaseModel):
     waiting: list[Provider]
     workspace: Workspace | None = None
     draft: bool = False
+    actions: list[Action] = Field(default_factory=list)  # writes waiting for the user's yes
     run: Run | None = None
     doing: RunEvent | None = None  # newest event of a run that is still going
 
@@ -207,7 +224,38 @@ async def read_session(session: Session = Depends(known), chat: ChatHub = Depend
     events = chat.runs.events(run.id) if run and run.status == "running" else []
     return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting,
                        workspace=chat.workspaces.get(session), draft=bool(session.draft),
-                       run=run, doing=events[-1] if events else None)
+                       actions=chat.store.actions(session.id), run=run, doing=events[-1] if events else None)
+
+
+@router.post("/sessions/{session_id}/actions/{action_id}", status_code=204)
+async def answer_action(action_id: int, body: AnswerRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> None:
+    try:
+        await chat.answer_action(session.id, action_id, body.allow)
+    except ToolError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+# ------------------------------------------------------------------- connections
+@router.get("/connectors")
+async def list_connectors(chat: ChatHub = Depends(hub)) -> ConnectorView:
+    return ConnectorView(notion=bool(chat.keys.get("notion")), fixed=bool(os.environ.get("NOTION_API_KEY", "").strip()))
+
+
+@router.put("/connectors/notion")
+async def connect_notion(body: KeyRequest, chat: ChatHub = Depends(hub)) -> ConnectorView:
+    try:
+        name = await notion.check(body.key.strip())  # a key that does not work is never stored
+        await asyncio.to_thread(chat.keys.set, "notion", body.key.strip())
+    except notion.NotionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "Không lưu được khóa trên máy này.") from exc
+    return ConnectorView(notion=True, name=name)
+
+
+@router.delete("/connectors/notion", status_code=204)
+async def disconnect_notion(chat: ChatHub = Depends(hub)) -> None:
+    await asyncio.to_thread(chat.keys.set, "notion", "")
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

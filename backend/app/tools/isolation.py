@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import time
 import uuid
 from enum import Enum
@@ -32,6 +33,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.tools.files import IGNORED_DIRS, MAX_FILE_BYTES
+from backend.app.tools.office import OFFICE, text_of
 
 WORKTREE_DIR = ".agent-worktrees"
 SNAPSHOT_DIR = ".agent-drafts"
@@ -156,6 +158,8 @@ def _text_diff(rel: str, before: Path | None, after: Path | None) -> str:
             return []
         if path.stat().st_size > MAX_FILE_BYTES:
             return None
+        if path.suffix.lower() in OFFICE and (text := text_of(path)) is not None:
+            return [line + "\n" for line in text.splitlines()]
         data = path.read_bytes()
         if b"\0" in data[:8192]:
             return None
@@ -197,6 +201,17 @@ class DraftManager:
         if check and result[0] != 0:
             raise DraftError(f"git {' '.join(args)} failed: {result[2].strip() or result[1].strip()}")
         return result
+
+    async def _office_diff(self, path: Path, base: str, rel: str, new: bool) -> str:
+        with tempfile.TemporaryDirectory(prefix="ai-office-") as folder:
+            before = Path(folder) / Path(rel).name
+            if not new:
+                proc = await asyncio.create_subprocess_exec("git", "cat-file", "blob", f"{base}:{rel}", cwd=path,
+                                                            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+                before.write_bytes((await proc.communicate())[0])
+                if proc.returncode:
+                    return ""
+            return await asyncio.to_thread(_text_diff, rel, None if new else before, path / rel)
 
     async def is_git_repo(self) -> bool:
         if shutil.which("git") is None:
@@ -310,6 +325,10 @@ class DraftManager:
             _, ignored, _ = await self._git(path, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
             change.ignored = [rel for rel in ignored.split("\0")
                               if rel and self._differs_or_new(path, rel) and not IGNORED_DIRS.intersection(Path(rel).parts) and not rel.endswith((".pyc", ".log"))][:200]
+            for code, rel in entries:  # what changed in the words and cells, instead of "binary files differ"
+                if Path(rel).suffix.lower() in OFFICE and (path / rel).is_file():
+                    change.parts[rel] = await self._office_diff(path, draft.base_ref or "HEAD", rel, code[:1] == "A") or change.parts[rel]
+            change.diff = "".join(change.parts[rel] for _, rel in entries)
             change.parts.update({rel: _text_diff(rel, None, path / rel) for rel in change.ignored if (path / rel).is_file()})
             change.diff += "".join(change.parts.get(rel, "") for rel in change.ignored)
             return change

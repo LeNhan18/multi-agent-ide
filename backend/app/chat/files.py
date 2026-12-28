@@ -6,7 +6,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from docx import Document
+from backend.app.tools.office import OFFICE, text_of
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_PER_MESSAGE = 10
@@ -57,7 +57,8 @@ class Attachments:
                 kind = "image" if file.suffix.lower() in IMAGES else "file"
                 parts.append(f"## {stored[13:]}\nOpen this {kind}: {file}")
             elif len(text) > left:
-                parts.append(f"## {stored[13:]}\nToo long to include ({len(text)} characters). Read it: {file}")
+                parts.append(f"## {stored[13:]}\nToo long to include ({len(text)} characters). "
+                             + ("Read it with the app's tool" if file.suffix.lower() in OFFICE else "Read it") + f": {file}")
             else:
                 left -= len(text)
                 parts.append(f"## {stored[13:]}\n<file>\n{text}\n</file>")
@@ -65,16 +66,11 @@ class Attachments:
 
 
 def _text(file: Path) -> str | None:
-    """Text of a plain-text or Word file, None for anything else."""
-    if file.suffix.lower() == ".docx":
-        try:
-            document = Document(str(file))
-        except Exception:  # damaged or not really a .docx; the assistant still gets the path
-            return None
-        rows = [" | ".join(cell.text for cell in row.cells) for table in document.tables for row in table.rows]
-        return "\n".join([*(p.text for p in document.paragraphs), *rows])
+    """Text of a plain-text or Office file, None for anything else."""
+    if file.suffix.lower() in OFFICE:
+        return text_of(file)
     data = file.read_bytes()
-    if b"\0" in data[:8192] or file.suffix.lower() in IMAGES | {".pdf"}:
+    if b"\0" in data[:8192] or file.suffix.lower() in IMAGES:
         return None
     try:
         return data.decode("utf-8-sig")

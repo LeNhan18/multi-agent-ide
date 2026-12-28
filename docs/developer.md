@@ -155,19 +155,21 @@ node frontend/workflow-lab-server/tests/terminal.mjs
 
 Provider adapters are verified with mocked responses. Live provider calls and visual browser QA are not covered by these tests. On local runs, configure the process environment; the Site-specific environment-variable instructions in the shared UI apply only to hosted Sites.
 
-### MCP tools for Word, Notion and Outlook
+### MCP tools for Word, Excel, PowerPoint, PDF, Notion and Outlook
 
-The Workflow Lab and hosted Site use the same Streamable HTTP MCP gateway. The selected agent determines the tools listed and allowed by the gateway. Calls start from the **Công cụ** tab under **Công cụ & nhật ký** and require confirmation of the exact arguments. The terminal keeps the call and result in the current tab. The planner and the squads in Shared chat do not invoke MCP tools automatically.
+The Workflow Lab and hosted Site use the same Streamable HTTP MCP gateway. The selected agent determines the tools listed and allowed by the gateway. Calls start from the **Công cụ** tab under **Công cụ & nhật ký** and require confirmation of the exact arguments. The terminal keeps the call and result in the current tab. 
+In **Chat chung** the assistants use the same tools by themselves (`backend/app/tools/connectors.py` holds the one list). The CLIs get no MCP configuration: a reply asks with `<tool name="excel_read">{"path": "a.xlsx"}</tool>`, the app runs it and sends the result back, up to 6 rounds per message, so all three behave alike. File tools see only the project (or its draft) and the chat's attachments, and change only the draft, whose review shows the words and cells that changed. Writes to Notion wait in the `actions` table until the user allows them. **Word, Excel, Notion…** in the chat holds the Notion key, stored in `~/.ai-office/keys` (encrypted with DPAPI on Windows). `excel_write` refuses workbooks with charts, images or pivot tables, which openpyxl would drop.
 
-The FastAPI server exposes three MCP endpoints when `MCP_BRIDGE_TOKEN` is set to a strong secret of at least 32 characters:
+
+The FastAPI server exposes these MCP endpoints when `MCP_BRIDGE_TOKEN` is set to a strong secret of at least 32 characters:
 
 | Endpoint | Tools | Backend environment |
 | --- | --- | --- |
-| `/mcp/word` | `word_list`, `word_read`, `word_create_draft` | `MCP_WORD_WORKSPACE` points to an existing directory. New DOCX drafts go in `.agent-drafts/`. |
-| `/mcp/notion` | `notion_search`, `notion_read`, `notion_append` | `NOTION_API_KEY` belongs to an integration with access to the target pages. Appending requires write access. |
+| `/mcp/word`, `/mcp/excel`, `/mcp/powerpoint`, `/mcp/pdf` | `office_list`, `word_read`, `word_write`, `word_edit`, `excel_read`, `excel_write`, `powerpoint_read`, `powerpoint_write`, `powerpoint_edit`, `pdf_read` | `MCP_WORD_WORKSPACE` points to an existing directory. Changes are made to copies in `.agent-drafts/`. |
+| `/mcp/notion` | `notion_search`, `notion_read`, `notion_rows`, `notion_append`, `notion_create` | The key saved in the chat, or `NOTION_API_KEY`. The integration needs access to the target pages. |
 | `/mcp/outlook` | `outlook_list`, `outlook_create_draft` | `OUTLOOK_ACCESS_TOKEN` is a valid delegated Microsoft Graph token. Use `Mail.ReadBasic` to list metadata or `Mail.ReadWrite` to create drafts. |
 
-Install backend dependencies and start FastAPI as shown above. Give the server a dedicated Word workspace. It reads DOCX text and tables and writes only new drafts. Outlook only creates drafts. OAuth sign-in and token refresh are managed outside AI Office in this version.
+Install backend dependencies and start FastAPI as shown above. Give the server a dedicated Word workspace. It never changes the originals. Outlook only creates drafts. OAuth sign-in and token refresh are managed outside AI Office in this version.
 
 Set `MCP_SERVERS_JSON` in the Node server environment or the hosted Site's **Environment variables**. The Site panel generates a read-only example for the selected agent. The example below gives the first agent in **Vận hành chung** permission to list, read and create Word drafts:
 
@@ -180,9 +182,9 @@ Set `MCP_SERVERS_JSON` in the Node server environment or the hosted Site's **Env
     "tokenEnv": "MCP_OFFICE_TOKEN",
     "grants": {
       "general:0": {
-        "word_list": "read",
+        "office_list": "read",
         "word_read": "read",
-        "word_create_draft": "write"
+        "word_write": "write"
       }
     }
   }

@@ -116,6 +116,9 @@ form#send{border:0;background:none;padding:0 20px 12px;position:relative}
 #status{padding:0;min-height:0;font-size:13px;flex:1;min-width:0;text-align:right;overflow-wrap:anywhere}
 form#send>#slash{position:absolute;left:20px;right:20px;bottom:calc(100% - 4px);margin:0 auto;z-index:3;border-radius:10px;box-shadow:0 10px 30px rgba(10,20,16,.18);font-size:14px}
 form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 8px 8px 12px;margin-bottom:8px}
+.ask-card{border:1px solid var(--action);border-radius:10px;background:var(--panel);padding:10px 12px;margin-bottom:8px;font-size:14px;display:grid;gap:8px}.ask-card pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;background:var(--bg);border-radius:6px;padding:8px 10px;font:13px/1.5 "Segoe UI",system-ui,sans-serif}.ask-card .row{padding:0}
+#tool-list{gap:0}.tool-card,#tool-list li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.tool-card form{flex:1 0 100%;display:grid;gap:8px}.tool-card ol{display:grid;gap:3px;margin:0;padding-left:1.4em}.tool-card ol li{display:list-item;list-style:decimal}.tool-card a{color:var(--action)}
+.state{font-size:12px;border-radius:99px;padding:2px 9px;background:var(--me)}.state.off{background:none;border:1px solid var(--line);color:var(--muted)}#notion-key{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--bg)}
 /* Messages */
 .msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:14px 14px 4px 14px;padding:9px 14px;max-width:88%;white-space:pre-wrap}
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
@@ -125,7 +128,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
 #bar{display:none}
 .slim body{display:block;font-size:14px}.slim main{height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}.slim #bar{display:flex;align-items:center;gap:2px;padding:6px 8px 6px 6px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
 #past{display:flex;align-items:center;gap:6px;min-width:0;border:0;font-weight:600;padding:6px 8px;border-radius:8px}#past:hover{background:var(--me)}#past span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#past svg{width:14px;height:14px;color:var(--muted)}
-.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,20,16,.22)}.slim #left :is(h1,#new,#skills-open){display:none}
+.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,20,16,.22)}.slim #left :is(h1,#new,#skills-open,#tools-open){display:none}
 .slim #right{position:fixed;inset:0;width:auto;border:0;z-index:6;display:none}.slim #right.show{display:flex}.slim .toggle{display:inline-block}.slim .ico.toggle{display:none}.slim #log{padding:16px 14px}.slim form#send{padding:0 10px 8px}.slim form#send>#slash{left:10px;right:10px}.slim .md h3{font-size:15px}.slim .md h4{font-size:14px}.slim .msg pre,.slim .md code{font-size:13px}
 #hide{display:none}.panel #hide{display:inline-grid}
 </style>
@@ -135,6 +138,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
   <h1>Chat chung</h1>
   <button class="primary" id="new" type="button">Cuộc trò chuyện mới</button>
   <button type="button" id="skills-open">Quản lý kỹ năng</button>
+  <button type="button" id="tools-open">Word, Excel, Notion…</button>
   <input type="text" id="find" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm cuộc trò chuyện">
   <ul id="sessions"></ul>
 </aside>
@@ -143,11 +147,13 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
     <button type="button" class="ico" id="bar-new" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button type="button" class="ico" id="bar-memory" title="Bộ nhớ chung và model" aria-label="Bộ nhớ chung và model"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1.500 1.500 0 0 1 1.500 1.500V20L12 16l-6.500 4V5.500A1.500 1.500 0 0 1 7 4z"/></svg></button>
     <button type="button" class="ico" id="bar-skills" title="Quản lý kỹ năng" aria-label="Quản lý kỹ năng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500c-2-1.400-4.600-2-8-2v13c3.400 0 6 .6 8 2 2-1.400 4.600-2 8-2v-13c-3.400 0-6 .6-8 2zM12 6.500v13"/></svg></button>
+    <button type="button" class="ico" id="bar-tools" title="Word, Excel, Notion…" aria-label="Công cụ và kết nối"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5V8M15 3.5V8M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v3.5"/></svg></button>
     <button type="button" class="ico" id="hide" title="Đóng khung chat" aria-label="Đóng khung chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div id="log" aria-live="polite"></div>
   <form id="send">
     <div id="doing" role="status" hidden><span class="grow" id="doing-text"></span><button type="button" id="resume" hidden>Chạy tiếp</button><button type="button" id="to-network" hidden>Xem mạng agent</button></div>
     <div id="review" hidden><span class="grow">AI đã sửa trong bản nháp, chưa đụng vào thư mục của bạn.</span><button type="button" class="primary" id="review-open">Xem thay đổi</button></div>
+    <div id="asks"></div>
     <div id="slash" role="listbox" aria-label="Chọn model hoặc lệnh" hidden></div>
     <input type="file" id="picker" multiple hidden>
     <div id="card">
@@ -198,6 +204,15 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
   <div class="row" style="padding:0"><h2 id="changes-title" class="grow">Thay đổi chờ duyệt</h2><button type="button" id="changes-close">Đóng</button></div>
   <p class="hint" id="changes-note"></p><div id="sides" style="display:grid;gap:8px"></div><div class="row" id="pick-files" style="padding:0" hidden><label class="grow" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pick-every" checked>Chọn tất cả</label></div><div id="diff" tabindex="0"></div><div class="hint" id="changes-status" role="status"></div>
   <div class="row" style="padding:0"><button type="button" class="primary" id="apply">Áp dụng vào thư mục</button><button type="button" id="redo">Nhờ AI sửa tiếp</button><span class="grow"></span><button type="button" id="discard">Bỏ bản nháp</button></div>
+</div></dialog>
+<dialog id="tools" aria-labelledby="tools-title"><div class="dlg">
+  <div class="row" style="padding:0"><h2 id="tools-title" class="grow">Công cụ và kết nối</h2><button type="button" id="tools-close">Đóng</button></div>
+  <p class="hint">Claude, GPT và Gemini đều tự dùng được các công cụ này khi bạn nhờ trong chat.</p>
+  <ul id="tool-list"></ul>
+  <div class="tool-card"><div class="grow"><strong>Notion</strong> <span class="state" id="notion-state"></span><p class="hint">Tìm và đọc trang, đọc bảng. Thêm nội dung hoặc tạo trang thì luôn hỏi bạn trước.</p></div><button type="button" id="notion-off" hidden>Ngắt kết nối</button>
+    <form id="notion-form"><ol class="hint"><li>Mở <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">trang tích hợp của Notion</a>, tạo một kết nối nội bộ rồi chép khóa.</li><li>Trong Notion, mở trang muốn dùng, bấm ••• rồi thêm kết nối vừa tạo.</li><li>Dán khóa vào đây.</li></ol>
+      <div class="row" style="padding:0"><input type="password" id="notion-key" class="grow" autocomplete="off" spellcheck="false" aria-label="Khóa Notion" placeholder="ntn_…"><button class="primary">Kết nối</button></div></form></div>
+  <div id="tools-status" role="status" class="hint"></div>
 </div></dialog>
 <dialog id="skills" aria-labelledby="skills-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="skills-title" class="grow">Kỹ năng</h2><button type="button" id="skills-close">Đóng</button></div>
@@ -281,7 +296,19 @@ function startPage(){
     el('p',{className:'hint',textContent:'Chọn một hoặc nhiều AI. Đổi AI giữa chừng vẫn giữ mạch chuyện.'}),
     el('div',{className:'ideas'},...ideas.map(t=>el('button',{type:'button',textContent:t,onclick:()=>put(t)})),...(workspace?[]:[el('button',{type:'button',textContent:'Mở một dự án để AI đọc tệp…',onclick:()=>showPlace()})])));
 }
+// Writes to outside services wait here for the user's yes
+const ASKS={notion_append:['thêm nội dung vào một trang Notion','page'],notion_create:['tạo một trang mới trong Notion','parent']};
+function drawAsks(view){
+  const list=view.actions||[],key=JSON.stringify(list);if($('asks').dataset.key===key)return;$('asks').dataset.key=key;
+  $('asks').replaceChildren(...list.map(a=>{
+    const [what,where]=ASKS[a.tool]||[a.tool],body=el('pre',{tabIndex:0,textContent:[a.args.title&&'Tiêu đề: '+a.args.title,a.args.text||JSON.stringify(a.args,null,2)].filter(Boolean).join('\n\n')}),status=el('small',{});
+    const answer=allow=>async()=>{const all=[...card.querySelectorAll('button')];all.forEach(b=>{b.disabled=true});status.textContent=allow?'Đang ghi…':'';
+      try{await api('/sessions/'+view.session.id+'/actions/'+a.id,'POST',{allow});await refresh()}catch(e){status.textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message;all.forEach(b=>{b.disabled=false})}};
+    const card=el('div',{className:'ask-card'},el('div',{},el('strong',{textContent:NAMES[a.author]}),' muốn '+what+(a.args[where]?': '+a.args[where]:'')),body,
+      el('div',{className:'row'},el('button',{type:'button',className:'primary',textContent:'Cho phép',onclick:answer(true)}),el('button',{type:'button',textContent:'Không',onclick:answer(false)}),status));return card}));
+}
 function draw(view){
+  drawAsks(view);
   const key=JSON.stringify([view.session.id,view.messages.length?'':view.workspace?.path,view.messages.map(m=>[m.id,m.note]),view.waiting]);
   busy=view.waiting.length>0||view.run?.status==='running';drawDoing(view);ready();$('now').textContent=view.session.title;
   workspace=view.workspace;$('review').hidden=!view.draft||busy;$('folder-name').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
@@ -476,7 +503,7 @@ $('past').onclick=()=>showPast(!$('left').classList.contains('open'));$('session
 addEventListener('pointerdown',e=>{if($('left').classList.contains('open')&&!e.target.closest('#left,#past'))showPast(false)});
 $('left').onkeydown=e=>{if(e.key==='Escape'&&$('left').classList.contains('open')){e.stopPropagation();showPast(false);$('past').focus()}};
 $('right').onkeydown=e=>{if(e.key==='Escape'&&$('right').classList.contains('show')){$('right').classList.remove('show');$('text').focus()}};
-$('bar-new').onclick=()=>$('new').click();$('bar-memory').onclick=()=>{$('right').classList.add('show');$('close').focus()};$('bar-skills').onclick=()=>$('skills').showModal();
+$('bar-new').onclick=()=>$('new').click();$('bar-memory').onclick=()=>{$('right').classList.add('show');$('close').focus()};$('bar-skills').onclick=()=>$('skills').showModal();$('bar-tools').onclick=$('tools-open').onclick=()=>showTools();
 $('hide').onclick=()=>window.parent.postMessage('ai-office:close','*');
 $('to-network').hidden=!inOffice;
 $('to-network').onclick=()=>window.parent.postMessage('ai-office:network','*');
@@ -491,6 +518,16 @@ function drawDoing(view){
   $('doing-text').textContent=again?'Đội '+(squad?.name||'')+' đang dừng giữa chừng. Các bước đã xong được giữ lại.':
     [role&&role+(ai?' ('+ai+')':'')||ai,!e||e.kind==='pass'?'đang nhận việc':e.kind==='start'?e.detail:e.kind==='tool'?e.label+(e.detail?' '+e.detail:''):'vừa xong phần việc'].filter(Boolean).join(': ');
 }
+// Office files and Notion
+const FILES=[['Word','Đọc, viết và sửa .docx, giữ nguyên định dạng khi sửa'],['Excel','Đọc, ghi ô và công thức, thêm hàng, tạo tệp .xlsx'],['PowerPoint','Đọc, sửa chữ và tạo tệp .pptx'],['PDF','Đọc chữ, không đọc được bản quét ảnh']];
+$('tool-list').replaceChildren(...FILES.map(([name,about])=>el('li',{},el('div',{className:'grow'},el('strong',{textContent:name}),el('p',{className:'hint',textContent:about})),el('span',{className:'state',textContent:'Có sẵn'}))));
+function showNotion(c){$('notion-state').textContent=c.notion?'Đã kết nối':'Chưa kết nối';$('notion-state').classList.toggle('off',!c.notion);$('notion-form').hidden=c.notion;$('notion-off').hidden=!c.notion||c.fixed}
+const toolGuard=fn=>async(...a)=>{$('tools-status').textContent='';try{return await fn(...a)}catch(e){$('tools-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}};
+const showTools=toolGuard(async()=>{$('tools').showModal();showNotion(await api('/connectors'));$('tools-status').textContent=workspace?workspace.access==='read'?'Dự án đang ở quyền Chỉ đọc. Muốn AI tạo hoặc sửa tệp, bấm tên dự án rồi chọn Sửa tệp.':'':'Mở một dự án hoặc đính kèm tệp để AI đọc được Word, Excel, PowerPoint, PDF.'});
+$('tools-close').onclick=()=>$('tools').close();
+$('notion-form').onsubmit=e=>{e.preventDefault();const key=$('notion-key').value.trim(),button=e.target.querySelector('button');if(!key)return;
+  toolGuard(async()=>{button.disabled=true;$('tools-status').textContent='Đang kiểm tra khóa…';try{const c=await api('/connectors/notion','PUT',{key});$('notion-key').value='';showNotion(c);$('tools-status').textContent='Đã kết nối Notion ('+c.name+').'}finally{button.disabled=false}})()};
+$('notion-off').onclick=toolGuard(async()=>{await api('/connectors/notion','DELETE');showNotion(await api('/connectors'));$('tools-status').textContent='Đã xóa khóa Notion khỏi máy này.'});
 $('find').oninput=guard(listSessions);
 $('new').onclick=create;
 $('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
@@ -510,7 +547,7 @@ const enter=name=>{$('text').value='/'+name+' ';$('text').focus();LISTS[name].lo
 const setSquad=id=>{$('squad').value=id;keep('squad',id);$('status').textContent='Đã chọn: '+$('squad').selectedOptions[0].textContent+'.'};
 // name: [description, action]. A command with a list in LISTS opens that list instead.
 const COMMANDS={model:['Chọn model cho Claude, GPT, Gemini'],project:['Chọn dự án trong thư mục đã cấp quyền'],folder:['Cấp hoặc gỡ quyền thư mục trên máy',()=>showPlace()],
-  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
+  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
 const LISTS={
   model:{load:()=>loadModels(),rows:add=>{for(const p of Object.keys(NAMES))if($('pick-'+p)&&!$('pick-'+p).disabled)for(const c of [{id:'',name:'Mặc định của CLI'},...(catalog[p]||[])])add(NAMES[p],c.name,(models[p]||'')===c.id?'đang dùng':c.id!==c.name?c.id:'',()=>useModel(p,c.id),p)}},
   project:{load:()=>loadProjects(),rows:add=>{for(const g of grants)for(const p of g.projects)add(g.path,p.name,workspace&&same(workspace.path,p.path)?'đang mở':p.git?'Git':'',guard(()=>{const {access,commands}=remembered(p.path);return openProject(p.path,access,access==='run'?commands:[])}));

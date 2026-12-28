@@ -52,7 +52,8 @@ if prompt.startswith("Decide what"):
     print(json.dumps({{"type": "result", "result": 'Đây: {{"task": "viết quảng cáo", "skills": [2, 99]}}'}})); sys.exit()
 text = "SUMMARY" if prompt.startswith("Summarize") else "xin chào từ " + name
 if "ECHO" in ask: text = ask.split("ECHO ", 1)[1].strip()
-if "RUN" in ask and "COMMAND RESULTS" not in prompt: text += "\\n<run>cat a.txt</run><run>rm -rf x</run>"
+if "TOOL" in ask and "# RESULTS (data" not in prompt: text = open(os.path.join({log!r}, "tool.txt"), encoding="utf-8").read()
+if "RUN" in ask and "# RESULTS (data" not in prompt: text += "\\n<run>cat a.txt</run><run>rm -rf x</run>"
 if "NHỚ" in ask and name == "claude": text += "\\n<memory>Người dùng thích Python</memory>"
 if "matching this schema" in prompt: text = '```json\\n{{"title": "từ ' + name + '"}}\\n```'
 if "Output only this JSON" in ask:
@@ -822,3 +823,92 @@ def test_a_missing_library_is_told_from_a_broken_import(tmp_path):
     assert not _cannot_run(1, "ModuleNotFoundError: No module named 'app.utils'", tmp_path)
     assert not _cannot_run(1, "Error: Cannot find module './parser'", tmp_path)
     assert not _cannot_run(1, "1 failed", tmp_path)
+
+
+async def test_every_assistant_can_use_office_files_in_the_draft(chat, clis, tmp_path):
+    from backend.app.tools import office
+
+    project = tmp_path / "du-an"
+    project.mkdir()
+    office.excel_write(project / "gia.xlsx", "Bán", rows=[["Tên", "Giá"], ["Trà", 20000]])
+    chat.workspaces.grant(str(project))
+    (tmp_path / "tool.txt").write_text('Xem nhé.<tool name="excel_read">{"path": "gia.xlsx"}</tool>'
+                                       '<tool name="excel_write">{"path": "gia.xlsx", "sheet": "Bán", "cells": {"B2": 25000}}</tool>', encoding="utf-8")
+    for provider, cli in (("claude", "claude"), ("gpt", "codex"), ("gemini", "agy")):
+        session = chat.store.create_session()
+        chat.workspaces.set(session, Workspace(path=str(project), access="edit"))
+        reply = (await ask(chat, session, "TOOL", provider))[-1]
+        prompt = clis(cli)[-1]["prompt"]
+        assert "xin chào" in reply.text and "B=20000" in prompt and "Đã ghi 1 ô" in prompt
+        view = await chat.workspaces.view(chat.store.get_session(session.id))
+        assert view.files == ["gia.xlsx"] and "-2: A=Trà | B=20000" in view.diffs["gia.xlsx"] and "+2: A=Trà | B=25000" in view.diffs["gia.xlsx"]
+        assert "20000" in office.excel_text(project / "gia.xlsx")
+        assert {"Đọc Excel", "Ghi Excel"} <= {e.label for e in chat.runs.events(chat.runs.latest(session.id).id)}
+        await chat.workspaces.discard(chat.store.get_session(session.id))
+    session = chat.store.create_session()
+    chat.workspaces.set(session, Workspace(path=str(project), access="read"))
+    await ask(chat, session, "TOOL", "claude")
+    assert "Chưa có quyền sửa tệp" in clis("claude")[-1]["prompt"] and "excel_write {" not in clis("claude")[-1]["prompt"]
+
+
+async def test_office_diff_in_a_git_draft_and_attached_files(chat, clis, tmp_path):
+    import subprocess
+
+    from backend.app.tools import office
+
+    project = tmp_path / "repo"
+    project.mkdir()
+    office.word_write(project / "a.docx", "xin chào")
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "1"]):
+        subprocess.run(["git", *args], cwd=project, check=True)
+    chat.workspaces.grant(str(project))
+    session = chat.store.create_session()
+    chat.workspaces.set(session, Workspace(path=str(project), access="edit"))
+    (tmp_path / "tool.txt").write_text('<tool name="word_edit">{"path": "a.docx", "find": "chào", "replace": "tạm biệt"}</tool>', encoding="utf-8")
+    await ask(chat, session, "TOOL", "claude")
+    view = await chat.workspaces.view(chat.store.get_session(session.id))
+    assert "-xin chào" in view.diffs["a.docx"] and "+xin tạm biệt" in view.diffs["a.docx"]
+    session = chat.store.create_session()
+    stored = chat.attachments.save(session.id, "gui.docx", (project / "a.docx").read_bytes())
+    chat.send(session.id, "Đọc giúp", ["gpt"], {}, files=[stored])
+    await chat.wait(session.id)
+    assert "xin chào" in clis("codex")[-1]["prompt"]
+
+
+async def test_writes_to_notion_wait_for_the_user(chat, clis, tmp_path, monkeypatch):
+    from backend.app.tools import notion
+    from backend.app.tools.connectors import ToolError
+
+    monkeypatch.delenv("NOTION_API_KEY", raising=False)
+    calls = []
+
+    async def request(token, method, path, body=None):
+        calls.append((token, method, path))
+        if len(calls) == 1:
+            raise notion.NotionError("Notion đang giới hạn số lần gọi.")
+        if len(calls) == 3:
+            raise notion.NotionError("Mất kết nối.", sure=False)
+        return {}
+    monkeypatch.setattr(notion, "request", request)
+    (tmp_path / "tool.txt").write_text('<tool name="notion_append">{"page": "' + "a" * 32 + '", "text": "- mua trà"}</tool>', encoding="utf-8")
+    session = chat.store.create_session()
+    await ask(chat, session, "TOOL", "claude")
+    assert "notion_append" not in clis("claude")[0]["prompt"] and not chat.store.actions(session.id)
+    chat.keys.set("notion", "ntn_bi-mat-khong-lo")
+    await ask(chat, session, "TOOL", "claude")
+    await ask(chat, session, "TOOL", "claude")
+    (action,) = chat.store.actions(session.id)
+    assert not calls and action.args["text"] == "- mua trà" and "ntn_bi-mat" not in clis("claude")[-1]["prompt"]
+    with pytest.raises(ToolError):
+        await chat.answer_action(session.id, action.id, True)
+    assert chat.store.actions(session.id) == [action]  # can be tried again
+    await chat.answer_action(session.id, action.id, True)
+    assert len(calls) == 2 and not chat.store.actions(session.id) and "Đã thêm" in chat.store.messages(session.id)[-1].text
+    with pytest.raises(ToolError):
+        await chat.answer_action(session.id, action.id, True)
+    await ask(chat, session, "TOOL", "claude")
+    await chat.answer_action(session.id, chat.store.actions(session.id)[0].id, True)
+    assert "Không chắc" in chat.store.messages(session.id)[-1].text and not chat.store.actions(session.id)
+    await ask(chat, session, "TOOL", "claude")
+    await chat.answer_action(session.id, chat.store.actions(session.id)[0].id, False)
+    assert len(calls) == 3 and "không cho phép" in chat.store.messages(session.id)[-1].text
