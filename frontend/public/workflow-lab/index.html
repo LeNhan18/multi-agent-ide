@@ -364,7 +364,8 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 #network{color:var(--text-main)}
 .net-head{display:flex;justify-content:space-between;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:14px}
 .net-head h1{margin:0}.net-head p{margin:2px 0 0;color:var(--text-muted)}
-.net-controls{display:flex;gap:10px;flex-wrap:wrap}
+.net-controls{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.net-controls .primary{min-width:104px}
 .net-controls label{display:grid;gap:3px;font-size:13px;color:var(--text-muted)}
 .net-stage{position:relative;height:clamp(400px,58vh,680px);background:#fcfdfc;border:1px solid var(--border);border-bottom:0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;overflow:hidden;color:var(--text-main)}
 #net-canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:pan-y}
@@ -386,10 +387,35 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-kit:empty{display:none}
 .net-kit .wait{color:var(--text-muted)}
 .net-score{--name:176px;background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border);border-radius:0 0 var(--radius-lg) var(--radius-lg);padding:12px 22px 16px}
-.net-transport{display:flex;align-items:center;gap:14px;margin-bottom:10px}
-.net-transport .primary{min-width:104px}
-.net-transport label{font-size:13px;color:var(--text-muted)}
-.net-transport select{color:var(--text-main);padding:6px 8px;margin-left:4px}
+.net-panels{display:grid;grid-template-columns:1.25fr 1.15fr 1fr 1fr;background:var(--bg-surface);border:1px solid var(--border);border-bottom:0}
+.net-panels section{min-width:0;padding:14px 16px}
+.net-panels section+section{border-left:1px solid var(--border)}
+.net-panels h2{display:flex;justify-content:space-between;gap:8px;margin:0 0 10px;font-size:14px}
+.net-panels h2 span{font-weight:500;color:var(--text-muted);font-variant-numeric:tabular-nums}
+#net-log{list-style:none;margin:0;padding:0;min-height:134px;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#net-log li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:6px;padding:5px 6px}
+#net-log li.none{display:block;color:var(--text-muted)}
+#net-log li>span:first-child{color:var(--text-muted)}
+#net-log li>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#net-log .live{background:color-mix(in srgb,var(--c) 11%,white);color:var(--c);font-weight:650}
+#net-log .alert span:last-child{color:#b42318;font-weight:700}
+#net-bars{display:grid;gap:7px;font-size:12.5px}
+#net-bars>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 20px;gap:8px;align-items:center}
+#net-bars span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#net-bars .on span{font-weight:700}
+#net-bars b{display:flex;gap:2px;height:10px}
+#net-bars b i{flex:1;max-width:11px;background:color-mix(in srgb,var(--c) 15%,white)}
+#net-bars b i.on{background:var(--c)}
+#net-bars em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+#net-hand{display:block;width:100%;height:100px}
+#net-hand-text{margin:8px 0 0;font-size:12.5px;text-align:center}
+.net-progress{display:flex;justify-content:space-between;align-items:center;min-height:100px}
+.net-progress strong{font-size:36px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#net-ring{width:84px}#net-ring line{stroke-width:3}
+#net-track{display:flex;gap:3px;margin-top:12px}
+#net-track b{flex:1;height:9px;background:color-mix(in srgb,var(--c) 15%,white)}
+#net-track i{display:block;height:100%;background:var(--c);transform:scaleX(0);transform-origin:left}
+@media(max-width:1180px){.net-panels{grid-template-columns:1fr 1fr}.net-panels section:nth-child(3){border-left:0}.net-panels section:nth-child(n+3){border-top:1px solid var(--border)}}
 .net-lanes{position:relative}
 .net-lane{display:grid;grid-template-columns:var(--name) minmax(0,1fr);height:30px;align-items:center}
 .net-lane button{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px 0 4px;margin-right:12px;border:0;background:transparent;color:inherit;font-size:13px;text-align:left}
@@ -409,7 +435,7 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-over path.bad{stroke:#d92d20;opacity:1}
 .net-over b{position:absolute;top:-4px;bottom:-4px;left:calc(var(--t,0)*100%);width:2px;background:var(--text-main)}
 #net-seek{display:block;width:calc(100% - var(--name) + 16px);margin:8px 0 0 calc(var(--name) - 8px);padding:0;height:22px;border:0;background:transparent;accent-color:#14533e;cursor:pointer}
-@media(max-width:620px){.net-kit{display:none}.net-score{--name:36px;padding:12px 14px}.net-lane button{margin-right:4px;padding:0 4px}.net-lane button span{display:none}.net-now{left:14px;top:14px}.net-product{right:14px;top:auto;bottom:12px;max-width:80%}.net-now strong{font-size:21px}.net-now{max-width:75%}}
+@media(max-width:620px){.net-panels{grid-template-columns:1fr}.net-panels section+section{border-left:0;border-top:1px solid var(--border)}.net-kit{display:none}.net-score{--name:36px;padding:12px 14px}.net-lane button{margin-right:4px;padding:0 4px}.net-lane button span{display:none}.net-now{left:14px;top:14px}.net-product{right:14px;top:auto;bottom:12px;max-width:80%}.net-now strong{font-size:21px}.net-now{max-width:75%}}
 </style>
 <header class="ide-top"><div class="ide-brand"><span class="mark">AO</span><span class="ide-brand-text">AI Office<small>Multi-Agent Workspace IDE</small></span></div><div class="actions"><button type="button" id="quick-office" data-icon="cube" aria-pressed="false" title="Mở nhanh Văn phòng 3D">Văn phòng 3D</button><button class="primary" id="new" data-icon="plus">Công việc mới</button></div></header>
 <div class="ide-layout">

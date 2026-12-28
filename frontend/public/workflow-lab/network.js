@@ -24,11 +24,17 @@ const SAY={
 const FORMED={SCOPING:.15,READY:.38,WORKING:.4,IN_REVIEW:.8,CHANGES_REQUESTED:.46,APPROVED:.9,DELIVERING:.92,DELIVERED:1,WAITING_FOR_HUMAN:.46};
 const host=document.getElementById('network');
 host.innerHTML=`<div class="net-head"><div><h1>Mạng agent</h1><p>Phát lại quy trình mô phỏng, không phải phiên chạy thật.</p></div>
-<div class="net-controls"><label>Đội <select id="net-squad"></select></label><label>Kịch bản <select id="net-scenario"><option value="approve">Duyệt, rồi bàn giao</option><option value="reject">Trả lại 3 lần, chờ người</option></select></label></div></div>
+<div class="net-controls"><label>Đội <select id="net-squad"></select></label><label>Kịch bản <select id="net-scenario"><option value="approve">Duyệt, rồi bàn giao</option><option value="reject">Trả lại 3 lần, chờ người</option></select></label><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" class="primary" id="net-play">Phát</button></div></div>
 <div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent, công cụ và luồng bàn giao"></canvas>
 <div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>
 <dl class="net-kit" id="net-kit"></dl><div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
-<div class="net-score"><div class="net-transport"><button type="button" class="primary" id="net-play">Phát</button><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
+<div class="net-panels">
+<section><h2>Sự kiện <span id="net-count"></span></h2><ol id="net-log"></ol></section>
+<section><h2>Thao tác theo vai trò</h2><div id="net-bars"></div></section>
+<section><h2>Bàn giao <span id="net-hand-state"></span></h2><canvas id="net-hand" aria-hidden="true"></canvas><p id="net-hand-text"></p></section>
+<section><h2>Tiến độ <span id="net-step"></span></h2><div class="net-progress"><strong id="net-percent">0%</strong><svg viewBox="0 0 80 80" aria-hidden="true" id="net-ring"></svg></div><div id="net-track"></div></section>
+</div>
+<div class="net-score">
 <div class="net-lanes" id="net-lanes"></div>
 <input type="range" id="net-seek" min="0" max="1000" value="0" aria-label="Tua quy trình"></div>`;
 const by=id=>document.getElementById(id);
@@ -250,7 +256,7 @@ function draw(time,clock,active){
   const tx=clamp(sx[i],w/2+8,Math.max(w/2+8,W-w/2-8)),named=big||free(tx-w/2,sy[i]+r+3,w,size+12);
   hits.push({i,big,size,r,w,named,x:tx,y:sy[i]+r+size*1.15});
   if(!named)continue;
-  boxes.push([sx[i]-r-3,sy[i]-r-3,r*2+6,r*2+6],[tx-w/2-4,sy[i]+r,w+8,size+22]);
+  boxes.push([sx[i]-r-3,sy[i]-r-14,r*2+36,r*2+17],[tx-w/2-4,sy[i]+r,w+8,size+22]);
  }
  const picking=focus===null&&op?.pick&&!pass&&!over;
  ctx.textBaseline='middle';
@@ -270,6 +276,11 @@ function draw(time,clock,active){
   ctx.fillStyle=mine?c:'rgba(20,35,29,.66)';ctx.fillText(l.name,tx,y);
  }
  if(picking)choosing(op,time);
+ // Every agent keeps the logo of its chosen service beside it
+ if(!picking)for(const t of hits){
+  if(!(time>=picked[t.i]?.mcp))continue;
+  tile('mcp',kits[t.i].server,sx[t.i]+t.r+(t.big?16:13),sy[t.i]-t.r+2,t.big?32:25,COLORS[t.i]);
+ }
  for(const t of hits.toReversed?.()??[...hits].reverse()){
   const {i}=t,c=COLORS[i],x=sx[i],y=sy[i];
   if(picking&&!t.big)continue;
@@ -282,6 +293,49 @@ function draw(time,clock,active){
   if(!t.big){ctx.strokeStyle=rgba(c,.75);ctx.lineWidth=1;ctx.strokeRect(t.x-t.w/2+.5,t.y-bh/2+.5,t.w-1,bh-1);}
   ctx.fillStyle=t.big?'#fff':INK;ctx.fillText(roles[i],t.x,t.y);
  }
+}
+
+/* ---------- Panels ---------- */
+const hand=by('net-hand'),hctx=hand.getContext('2d');
+const nextPass=time=>passes.find(p=>time<p.end)??passes.at(-1);
+const span=k=>[k?passes[k-1].end:INTRO,passes[k]?.end??end];
+function drawHand(time,clock){
+ const w=hand.clientWidth,h=hand.clientHeight,d=Math.min(devicePixelRatio||1,2),p=nextPass(time);if(!w||!p)return;
+ if(hand.width!==Math.round(w*d)||hand.height!==Math.round(h*d)){hand.width=Math.round(w*d);hand.height=Math.round(h*d);}
+ const c=hctx,x0=24,x1=w-24,y=h/2,q=(a,b,e,t)=>(1-t)*(1-t)*a+2*(1-t)*t*b+t*t*e;c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
+ for(let k=-2;k<=2;k++){
+  const cy=y+k*h*.4;c.beginPath();c.moveTo(x0,y);c.quadraticCurveTo(w/2,cy,x1,y);c.strokeStyle=rgba(INK,.16);c.lineWidth=1;c.stroke();
+  for(let m=0;m<5;m++){const t=reduced.matches?(m+.5)/5:(clock*.24+m/5+(k+2)*.07)%1;c.beginPath();c.arc(q(x0,w/2,x1,t),q(y,cy,y,t),2,0,TAU);c.fillStyle=COLORS[t<.5?p.from:p.to];c.fill();}
+ }
+ for(const [i,x] of [[p.from,x0],[p.to,x1]]){
+  c.beginPath();c.arc(x,y,18,0,TAU);c.fillStyle='#fff';c.fill();c.beginPath();c.arc(x,y,16,0,TAU);c.fillStyle=COLORS[i];c.fill();
+  c.save();c.translate(x,y);c.scale(.78,.78);c.translate(-12,-12);c.strokeStyle='#fff';c.lineWidth=2;c.lineCap=c.lineJoin='round';c.stroke(icons[i]);c.restore();
+ }
+}
+function progress(time){
+ const share=clamp((time-INTRO)/(end-INTRO));by('net-percent').textContent=Math.round(share*100)+'%';
+ by('net-ring').querySelectorAll('line').forEach((l,k)=>{l.style.opacity=k<share*48?1:.16;});
+ by('net-track').querySelectorAll('i').forEach((b,k)=>{const [a,z]=span(k);b.style.transform=`scaleX(${clamp((time-a)/(z-a))})`;});
+}
+function panels(time,who){
+ const op=opAt(time),at=ops.indexOf(op),pass=passAt(time),over=time>=end,p=nextPass(time),text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
+ by('net-count').textContent=(at+1)+'/'+ops.length;
+ by('net-log').replaceChildren(...(at<0?[text('li','Chưa có sự kiện.','none')]:ops.slice(Math.max(0,at-4),at+1).map((o,k,a)=>{
+  const n=at-a.length+2+k,live=n===at+1&&!pass&&!over,row=document.createElement('li');row.style.setProperty('--c',COLORS[o.role]);
+  if(live)row.className='live';else if(o.bad)row.className='alert';
+  const done=!o.pick||time>=picked[o.role][o.pick];
+  row.append(text('span','#'+n),text('span',o.pick?'Chọn '+(o.pick==='skill'?'kỹ năng':o.label)+(done?': '+choice(o.role,o.pick).name:''):o.label),text('span',live?'CHẠY':o.label==='human.required'?'CHỜ NGƯỜI':o.bad?'TRẢ LẠI':'XONG'));return row;}).reverse()));
+ for(const row of by('net-bars').children){const i=+row.dataset.role,n=ops.filter((o,k)=>k<=at&&o.role===i).length;row.classList.toggle('on',i===who);row.querySelectorAll('i').forEach((b,k)=>b.classList.toggle('on',k<n));row.lastChild.textContent=n;}
+ by('net-hand-state').textContent=time>=passes.at(-1).end?'Đã xong':pass?'Đang chuyển':'Kế tiếp';
+ by('net-hand-text').textContent=roles[p.from]+' → '+roles[p.to];
+ by('net-step').textContent=over?'Hoàn tất':'Bước '+(passes.filter(x=>time>=x.end).length+1)+'/'+(passes.length+1);
+}
+function buildPanels(){
+ const steps=[...passes.map(p=>p.from),3];
+ by('net-bars').innerHTML=FLOW.map(i=>`<div data-role="${i}" style="--c:${COLORS[i]}"><span></span><b>${'<i></i>'.repeat(ops.filter(o=>o.role===i).length)}</b><em>0</em></div>`).join('');
+ for(const r of by('net-bars').children)r.firstChild.textContent=r.firstChild.title=roles[+r.dataset.role];
+ by('net-track').innerHTML=steps.map(i=>`<b style="--c:${COLORS[i]}"><i></i></b>`).join('');
+ by('net-ring').innerHTML=Array.from({length:48},(_,k)=>{const a=k/48*TAU-TAU/4,c=Math.cos(a),s=Math.sin(a),t=INTRO+(k+.5)/48*(end-INTRO),i=steps[steps.findIndex((_,n)=>t<span(n)[1])]??3;return `<line x1="${40+c*27}" y1="${40+s*27}" x2="${40+c*36}" y2="${40+s*36}" stroke="${COLORS[i]}"/>`;}).join('');
 }
 
 /* ---------- Caption and timeline ---------- */
@@ -299,18 +353,19 @@ function caption(time){
  const formed=Math.round(formedAt(time)*100);
  by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Đã dệt '+formed+'%';
  lanes.style.setProperty('--t',time/total);if(!seeking)seek.value=time/total*1000;
+ drawHand(time,clock);progress(time);
  const key=[ops.indexOf(op),!!pass,over,focus,op?.pick&&time>=picked[op.role][op.pick]].join();if(key===shown)return;shown=key;
  const who=focus??(over||!op?-1:op.role),policy=focus===null?null:window.officePolicies[squad.value][focus];
  by('net-role').textContent=who<0?(over?'Kết thúc':'Chuẩn bị'):roles[who];
  by('net-role').style.color=who<0?SEAL:COLORS[who];
  by('net-action').textContent=policy?policy.specialty:over?(waiting?'Cần người quyết định':'Sản phẩm đã bàn giao'):!op?'Yêu cầu vừa đến':op.pick?'Chọn '+(op.pick==='skill'?'kỹ năng':op.label):SAY[op.label];
  by('net-detail').textContent=policy?policy.output:over?(waiting?'Bản nháp bị trả lại 3 lần nên quy trình dừng.':'Nhật ký đã được đối chiếu.'):!op?'Chưa có gì được tạo.':pass?'Chuyển sang '+roles[pass.to]:!op.pick?op.label:time>=picked[op.role][op.pick]?choice(op.role,op.pick).name:'Đang so các lựa chọn';
- kit(who,time);
+ kit(who,time);panels(time,who);
  seek.setAttribute('aria-valuetext',by('net-role').textContent+': '+by('net-action').textContent);
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.classList.toggle('on',i===who);l.firstChild.setAttribute('aria-pressed',focus===i);});
 }
 function setup(){
- buildTimeline();buildLeaves();shown='';by('net-product').textContent='Sản phẩm: '+profiles[squad.value][1];
+ buildTimeline();buildLeaves();buildPanels();shown='';by('net-product').textContent='Sản phẩm: '+profiles[squad.value][1];
  const pc=t=>(t/total*100).toFixed(3);
  lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':o.pick?'pick':''}${o.bad?' bad':''}" title="${o.pick?'Chọn '+o.label:SAY[o.label]}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
  +`<div class="net-over"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">${passes.map(p=>{const a=FLOW.indexOf(p.from)+.5,b=FLOW.indexOf(p.to)+.5,x0=pc(p.start),x1=pc(p.end),m=(+x0+ +x1)/2;return `<path class="${p.type==='review.rejected'||p.type==='human.required'?'bad':''}" d="M${x0} ${a}C${m} ${a} ${m} ${b} ${x1} ${b}"/>`;}).join('')}</svg><b></b></div>`;

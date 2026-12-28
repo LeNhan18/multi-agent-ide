@@ -12,7 +12,7 @@ const SOURCES = {
   notion: 'https://www.notion.com/front-static/logo-ios.png',
   playwright: 'https://playwright.dev/img/playwright-logo.svg',
   docling: 'https://docling-project.github.io/docling/assets/logo.svg',
-  docker: null, // Docker publishes its logo only inside a zip archive
+  docker: 'https://raw.githubusercontent.com/docker/docs/5103ce13ce3cd0bf242f0bc278d2fe2f50e21e60/static/assets/images/favicon-192x192.png',
 };
 const TYPES = { svg: 'image/svg+xml', png: 'image/png' };
 const MAX_BYTES = 512 * 1024;
@@ -28,19 +28,19 @@ export function createLogos({ folder = join(homedir(), '.ai-office', 'logos'), f
     for (const type of Object.keys(TYPES)) {
       try { return { type, bytes: await readFile(join(folder, id + '.' + type)) }; } catch {}
     }
-    if (!SOURCES[id]) return null;
     try {
       const response = await fetcher(SOURCES[id], { redirect: 'error', signal: AbortSignal.timeout(8000) });
-      if (!response.ok) return null;
+      if (!response.ok) throw new Error('HTTP ' + response.status);
       const bytes = Buffer.from(await response.arrayBuffer());
       const type = bytes.length <= MAX_BYTES ? kind(bytes) : null;
-      if (!type) return null;
+      if (!type) throw new Error('not an SVG or PNG under 512 KB');
       try {
         await mkdir(folder, { recursive: true });
         await writeFile(join(folder, id + '.' + type), bytes);
       } catch {} // still usable without the cache
       return { type, bytes };
-    } catch {
+    } catch (error) {
+      console.warn(`Logo ${id}: ${error.cause?.code ?? error.message}. Put ${id}.svg or ${id}.png in ${folder} to use your own file.`);
       return null;
     }
   }
