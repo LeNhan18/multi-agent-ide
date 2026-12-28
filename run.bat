@@ -148,6 +148,7 @@ def main():
         processes.append(frontend)
         wait_for_server(frontend, frontend_url, "Frontend")
         print(f"AI Office ready: {frontend_url}", flush=True)
+        print(f"Shared chat: {backend_url}/chat", flush=True)
         print("Press Ctrl+C to stop both servers.", flush=True)
         if os.getenv("AI_OFFICE_NO_BROWSER") != "1":
             try:
