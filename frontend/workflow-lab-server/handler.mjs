@@ -276,7 +276,8 @@ export default {
     const asset = Object.hasOwn(assets, path) ? assets[path] : undefined;
     if (!asset) return new Response('Not found', { status: 404 });
     return new Response(request.method === 'HEAD' ? null : asset.content, {
-      headers: { 'Content-Type': asset.type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }
+      headers: { 'Content-Type': asset.type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "frame-ancestors 'self'" }
     });
   }
 };

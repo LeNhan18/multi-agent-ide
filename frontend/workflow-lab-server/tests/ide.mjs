@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createIde, vendorFile } from '../ide.mjs';
+
+const origin = 'http://127.0.0.1:8080';
+const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'ide-')));
+const root = path.join(base, 'dự án'), outside = path.join(base, 'khác'), trash = path.join(base, 'trash');
+mkdirSync(path.join(root, 'src'), { recursive: true });
+mkdirSync(outside);
+writeFileSync(path.join(root, 'src/a.js'), 'const mot = 1;\r\nconst hai = mot;\r\n');
+writeFileSync(path.join(root, 'ghi chú.md'), '\uFEFFxin chào Mot\n');
+writeFileSync(path.join(root, 'anh.bin'), Buffer.from([0, 1, 2, 255]));
+writeFileSync(path.join(outside, 'mat.txt'), 'mot bi mat');
+let grants = [{ path: root, projects: [] }];
+const ide = createIde(origin, { trash, fetcher: async () => Response.json(grants) });
+const send = async (request, wanted = 200) => {
+  const response = await ide.route(request, new URL(request.url)), data = await response.json();
+  assert.equal(response.status, wanted, JSON.stringify(data));
+  return data;
+};
+const post = (name, body, wanted, from = origin) => send(new Request(origin + '/api/ide/' + name, { method: 'POST', headers: { Origin: from }, body: JSON.stringify(body) }), wanted);
+const { id, name } = await post('open', { path: root });
+const get = (what, query = {}, wanted) => send(new Request(origin + '/api/ide/' + what + '?' + new URLSearchParams({ id, ...query })), wanted);
+const act = (what, body, wanted) => post(what, { id, ...body }, wanted);
+
+try {
+  assert.equal(name, 'dự án');
+  // Only granted folders open, and only this origin may write
+  await post('open', { path: outside }, 403);
+  await post('open', { path: path.join(root, '..') }, 403);
+  await post('save', { id, path: 'x', text: '' }, 403, 'https://evil.example');
+  await get('tree', { id: 'khac' }, 410);
+
+  // Listing and reading
+  assert.deepEqual((await get('tree')).entries.map(e => e.name), ['src', 'anh.bin', 'ghi chú.md']);
+  const file = await get('file', { path: 'src/a.js' });
+  assert.equal(file.text, 'const mot = 1;\r\nconst hai = mot;\r\n');
+  const note = await get('file', { path: 'ghi chú.md' });
+  assert.deepEqual([note.bom, note.text], [true, 'xin chào Mot\n']);
+  assert.equal((await get('file', { path: 'anh.bin' })).kind, 'binary');
+
+  // Nothing leaves the folder: dots, absolute paths, links
+  for (const bad of ['../khác/mat.txt', path.join(outside, 'mat.txt'), 'src/../../khác/mat.txt']) await get('file', { path: bad }, 403);
+  if (process.platform !== 'win32') {
+    symlinkSync(outside, path.join(root, 'link'));
+    symlinkSync(path.join(outside, 'moi.txt'), path.join(root, 'dangling'));
+    await get('file', { path: 'link/mat.txt' }, 403);
+    await get('tree', { path: 'link' }, 403);
+    await act('save', { path: 'link/x.txt', text: 'x' }, 403);
+    await act('save', { path: 'dangling', text: 'x' }, 404);
+    assert.equal((await get('search', { q: 'bi mat' })).results.length, 0);
+    rmSync(path.join(root, 'link')); rmSync(path.join(root, 'dangling'));
+  }
+  await act('save', { path: '.git/hooks/pre-commit', text: 'x' }, 403);
+
+  // Saving notices a change made elsewhere and keeps the byte order mark
+  const saved = await act('save', { path: 'ghi chú.md', text: 'mới', hash: note.hash, bom: true });
+  assert.equal(readFileSync(path.join(root, 'ghi chú.md'), 'utf8'), '\uFEFFmới');
+  assert.equal((await act('save', { path: 'ghi chú.md', text: 'cũ', hash: note.hash }, 409)).code, 'changed');
+  await act('save', { path: 'ghi chú.md', text: 'xin chào Mot\n', hash: saved.hash });
+
+  await act('save', { path: 'moi/sau/x.txt', text: 'x', hash: null });
+  await act('save', { path: 'moi/sau/x.txt', text: 'y', hash: null }, 409);
+  rmSync(path.join(root, 'moi'), { recursive: true });
+
+  // Create, rename, delete to the trash
+  await act('create', { path: 'src/moi/b.py' });
+  await act('create', { path: 'src/moi/b.py' }, 409);
+  await act('create', { path: 'src/a?.js' }, 400);
+  await act('move', { from: 'src/moi', to: 'src/moi/trong' }, 400);
+  await act('move', { from: 'src/moi/b.py', to: 'src/a.js' }, 409);
+  await act('move', { from: 'src/moi/b.py', to: 'src/moi/c.py' });
+  const { trash: place } = await act('remove', { path: 'src/moi' });
+  assert.ok(!existsSync(path.join(root, 'src/moi')) && existsSync(path.join(place, 'c.py')));
+  await act('remove', { path: '' }, 403);
+
+  // Search
+  const hits = await get('search', { q: 'mot' });
+  assert.deepEqual(hits.results.map(r => [r.path, r.matches.length]), [['ghi chú.md', 1], ['src/a.js', 2]]);
+  assert.deepEqual((await get('search', { q: 'mot', case: '1', include: '*.js' })).results[0].matches[1], { line: 2, column: 13, length: 3, before: 'const hai = ', hit: 'mot', after: ';' });
+  assert.equal((await get('search', { q: 'm.t = \\d', regex: '1' })).results.length, 1);
+  await get('search', { q: '(', regex: '1' }, 400);
+
+  // Git
+  assert.deepEqual(await get('git'), { repo: false, git: true });
+  await act('git', { action: 'init' });
+  execFileSync('git', ['config', 'user.name', 't'], { cwd: root }); execFileSync('git', ['config', 'user.email', 't@t'], { cwd: root });
+  await act('git', { action: 'stage', paths: ['src/a.js', 'ghi chú.md'] });
+  assert.deepEqual((await act('git', { action: 'unstage', paths: ['ghi chú.md'] })).staged.map(f => f.path), ['src/a.js']);
+  await act('git', { action: 'commit', message: ' ' }, 400);
+  await act('git', { action: 'commit', message: 'Đầu tiên\n\nchi tiết "x" & $HOME' });
+  assert.equal((await get('log')).commits[0].subject, 'Đầu tiên');
+  writeFileSync(path.join(root, 'src/a.js'), 'hỏng');
+  assert.deepEqual((await get('git')).changed.find(c => c.path === 'src/a.js'), { path: 'src/a.js', state: 'M' });
+  assert.match((await get('show', { path: 'src/a.js' })).text, /^const mot/);
+  assert.equal((await get('show', { path: 'ghi chú.md' })).text, '');
+  const after = await act('git', { action: 'discard', paths: ['src/a.js', 'ghi chú.md'] });
+  assert.deepEqual(after.changed.map(c => c.path), ['anh.bin']);
+  assert.match(readFileSync(path.join(root, 'src/a.js'), 'utf8'), /^const mot/);
+  assert.ok(execFileSync('find', [trash, '-type', 'f']).toString().includes('src/a.js') || process.platform === 'win32');
+  await act('git', { action: 'branch', name: 'tinh-nang/x' });
+  assert.equal((await get('git')).branch, 'tinh-nang/x');
+  await act('git', { action: 'checkout', name: '--orphan' }, 400);
+  assert.equal((await get('branches')).branches.length, 2);
+  mkdirSync(path.join(root, 'node_modules')); writeFileSync(path.join(root, '.gitignore'), 'node_modules\n'); writeFileSync(path.join(root, 'node_modules/x.js'), 'mot');
+  assert.ok(!(await get('files')).files.some(f => f.startsWith('node_modules')));
+
+  // A real terminal: echoes, runs in the folder, resizes, leaves no secrets, closes
+  process.env.MCP_OFFICE_TOKEN = 'bimat';
+  const term = await act('terminal', { action: 'open', cols: 90, rows: 20 });
+  const screen = async () => { const { chunks } = await act('terminal', { action: 'read', term: term.id }); return chunks.map(c => Buffer.from(c, 'base64').toString()).join(''); };
+  const until = async pattern => { for (let n = 0; n < 100; n++) { if (pattern.test(await screen())) return; await sleep(50); } assert.fail('terminal: ' + JSON.stringify(await screen())); };
+  if (process.platform !== 'win32') {
+    await act('terminal', { action: 'resize', term: term.id, cols: 101, rows: 33 });
+    await act('terminal', { action: 'input', term: term.id, data: 'echo "[$(stty size)][$MCP_OFFICE_TOKEN][$(basename "$PWD")]"\n' });
+    await until(/\[33 101\]\[\]\[dự án\]/);
+    await act('terminal', { action: 'input', term: term.id, data: 'sleep 60\n' });
+    await sleep(200);
+    await act('terminal', { action: 'input', term: term.id, data: '\u0003' });
+    await act('terminal', { action: 'input', term: term.id, data: 'echo xo$((1+1))ng\n' });
+    await until(/xo2ng/);
+  }
+  assert.equal((await post('open', { path: root })).terminals.length, 1);
+  await act('terminal', { action: 'close', term: term.id });
+  for (let n = 0; n < 100 && (await post('open', { path: root })).terminals.length; n++) await sleep(50);
+  assert.equal((await post('open', { path: root })).terminals.length, 0);
+
+  // A withdrawn grant closes the folder
+  grants = [];
+  await send(new Request(origin + '/api/ide/grants'));
+  await get('file', { path: 'src/a.js' }, 403);
+
+  // Library files are served, nothing beside them is
+  assert.equal((await vendorFile('monaco/vs/loader.js')).status, 200);
+  for (const bad of ['../workflow-lab/ide.js', 'monaco/../../x.js', 'README.md', 'monaco/LICENSE']) assert.equal((await vendorFile(bad)).status, 404);
+  console.log('ide ok');
+} finally {
+  ide.close();
+  rmSync(base, { recursive: true, force: true });
+}

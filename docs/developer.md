@@ -74,6 +74,20 @@ codex mcp add shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.e
 
 For `agy`, add the same command and arguments to its MCP configuration.
 
+## Editor page
+
+**Soạn thảo** works on real folders: file tree, tabs, search, Git, terminals and AI. The page is `frontend/public/workflow-lab/workbench.js`; the work on disk is done by `frontend/workflow-lab-server/ide.mjs`.
+
+- **Folders.** Only folders granted in the shared chat, or through **Chọn thư mục trên máy**, can be opened. The Python backend keeps that list, so it must be running. Paths and links that lead outside the open folder are refused, and withdrawing a grant closes the folder within 15 seconds.
+- **Editor.** [Monaco Editor](https://microsoft.github.io/monaco-editor/), kept in `frontend/public/vendor` so it works offline. JavaScript, TypeScript, JSON, CSS and HTML get completion and syntax errors for the open file; other languages get colouring only. Files up to 5 MB, UTF-8.
+- **Saving** compares the file with the version you opened, and asks when another program changed it. Deleted files and discarded changes are moved to `~/.ai-office/trash`, never erased; empty that folder yourself.
+- **Terminals** are real ones (`terminal_host.py`): ConPTY through `pywinpty` on Windows, `pty` elsewhere. They run with your own permissions, survive a page reload and end with the server. `claude`, `codex` and `agy` can be started from the terminal's AI menu.
+- **Git** runs your own `git`. Pull only fast-forwards. Push uses the credentials Git already has and never prompts in the page.
+- **AI.** `Ctrl+K` sends the selection, or the whole file, to the connected assistant and shows its proposal as a diff; nothing changes until you accept it. `Ctrl+L` opens the shared chat beside the code with the same project and pastes the selection. The chat edits a draft as before, and the open tabs refresh once you apply it.
+- `Ctrl+P` finds a file and `Ctrl+Shift+P` lists every command. Browsers keep `Ctrl+W` and `Ctrl+N`, so closing a tab is `Alt+W` and a new file is `Alt+N`.
+
+There is no debugger, extension support or language server for Python and other languages.
+
 ## AI Office Workflow Lab
 
 Start the loopback-only demo server with Node.js 22 or later:
@@ -104,7 +118,7 @@ The local board and worktrees live in the OS user's application data. This featu
 
 ### Web IDE and API keys
 
-The **Soạn thảo** tab edits text files and saves them in the current browser. Use **Mở tệp** to import a local file and **Tải xuống** to export a copy.
+The **Soạn thảo** tab is the editor. See [Editor page](#editor-page).
 
 Paste a shared OpenAI, Anthropic or Gemini key under **Kết nối**. For an agent-specific key, select the agent under **Đội agent**, open **Model & kết nối**, then choose **Dùng key riêng cho agent**. Pasted keys live in page memory and reset on reload. The server uses them for the current provider request. Environment-based keys remain available as a fallback for the selected connection type.
 

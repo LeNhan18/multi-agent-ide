@@ -236,6 +236,7 @@ def wait_for_server(process, url, name):
 def local_environment(backend_port):
     env = os.environ.copy()
     env.pop("PYTHONUTF8", None)  # only for this window's messages
+    env["AI_OFFICE_PYTHON"] = sys.executable  # runs the terminals of the editor page
     if "MCP_SERVERS_JSON" not in env:
         if not env.get("MCP_WORD_WORKSPACE"):
             workspace = LOCAL / "word"

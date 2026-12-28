@@ -119,7 +119,7 @@ With **Tự chọn kỹ năng** (Choose skills automatically), an AI looks for a
 | Screen | Use it to |
 | --- | --- |
 | **Tổng quan** (Overview) | See the state of the backend, AI connections and tasks |
-| **Dự án & Soạn thảo** (Projects & editor) | Open a folder, edit files and ask an assistant to check them |
+| **Soạn thảo** (Editor) | Edit a project like in VS Code: file tree, tabs, search, Git, terminals, and AI edits you review as a diff |
 | **Bảng công việc** (Task board) | Plan work and track progress and evidence |
 | **Bàn giao agent** (Agent handoff) | Give work to AI tools you open yourself, each in its own worktree |
 | **Đội agent** (Agent squads) | Set models and see the skills, limits and MCP tools of each role |
