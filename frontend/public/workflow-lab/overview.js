@@ -77,5 +77,6 @@ by('chat-mascots').innerHTML=['claude','gpt','gemini'].map(window.officeMascots.
 document.addEventListener('office-pane',({detail})=>{if(detail==='overview'||detail==='chat')refresh();});
 document.addEventListener('office-tasks-changed',work);
 services();chat();
-window.officeShell.show('overview');
+// The launcher opens #accounts when no assistant is signed in yet.
+const signIn=location.hash==='#accounts';window.officeShell.show(signIn?'settings':'overview');if(signIn)by('accounts').scrollIntoView();
 })();

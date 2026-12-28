@@ -1,171 +1,158 @@
 # AI Office
 
-Văn phòng AI chạy trên máy của bạn. Claude, GPT và Gemini dùng chung một cuộc trò chuyện và một bộ nhớ, chia việc cho nhau, kiểm tra lẫn nhau và làm trên dự án thật. Bạn dùng tài khoản đang có qua CLI chính thức của từng hãng, không cần API key.
+An AI office that runs on your own computer. Claude, GPT and Gemini share one conversation and one memory, divide work among themselves, check each other and work on your real projects. You use the accounts you already have, through each vendor's official CLI. No API key is needed.
 
-![Mạng agent khi đội Kỹ thuật phần mềm đang làm việc](docs/images/mang-agent.png)
+![The agent network while the software engineering squad works](docs/images/mang-agent.png)
 
-*Ảnh chụp với dữ liệu minh họa.*
+*Screenshots use sample data. The interface is in Vietnamese; this guide gives each label with its meaning.*
 
-**Mục lục:** [Cài đặt](#cài-đặt) · [Việc đầu tiên](#việc-đầu-tiên) · [Lệnh /](#lệnh-) · [Thư mục và quyền](#thư-mục-và-quyền) · [Giao việc cho cả đội](#giao-việc-cho-cả-đội) · [Bộ nhớ và kỹ năng](#bộ-nhớ-và-kỹ-năng) · [Các màn hình khác](#các-màn-hình-khác) · [An toàn và dữ liệu](#an-toàn-và-dữ-liệu) · [Khi gặp lỗi](#khi-gặp-lỗi) · [Cho người phát triển](#cho-người-phát-triển)
+**Contents:** [Install](#install) · [First message](#first-message) · [Slash commands](#slash-commands) · [Folders and permissions](#folders-and-permissions) · [Give work to a squad](#give-work-to-a-squad) · [Memory and skills](#memory-and-skills) · [Other screens](#other-screens) · [Safety and data](#safety-and-data) · [Troubleshooting](#troubleshooting) · [For developers](#for-developers)
 
-## Cài đặt
+## Install
 
-Cần Windows 10 hoặc 11.
+You need Windows 10 or 11 and an internet connection.
 
-**1. Cài phần mềm nền**
+1. Download the project: on GitHub choose **Code → Download ZIP** and extract it, or run `git clone https://github.com/LeNhan18/multi-agent-ide.git`.
+2. Double-click **`run.bat`**.
 
-- [Python](https://www.python.org/downloads/) 3.11 trở lên
-- [Node.js](https://nodejs.org/) 22 trở lên
-- [Git](https://git-scm.com/downloads/win)
+That one file does the rest:
 
-**2. Cài CLI của AI bạn muốn dùng**
-
-Chỉ cần một, nhưng có từ hai trở lên thì các AI mới kiểm tra chéo được. Mở PowerShell và chạy:
-
-| AI | Lệnh cài | Kiểm tra |
-| --- | --- | --- |
-| Claude | `irm https://claude.ai/install.ps1 \| iex` | `claude --version` |
-| GPT | `npm install -g @openai/codex` | `codex --version` |
-| Gemini | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy --version` |
-
-Tài khoản của bạn phải có quyền dùng CLI tương ứng. Mỗi tin nhắn trừ vào hạn mức của gói đó.
-
-**3. Tải và chạy AI Office**
-
-```powershell
-git clone https://github.com/LeNhan18/multi-agent-ide.git
-cd multi-agent-ide
-.\run.bat
-```
-
-Những lần sau chỉ cần bấm đúp `run.bat`. Lần đầu mất vài phút để cài thư viện. Khi xong, trình duyệt tự mở <http://127.0.0.1:8080/workflow-lab/>. Giữ cửa sổ `run.bat` trong lúc dùng; nhấn Ctrl+C ở đó để tắt.
-
-**4. Đăng nhập**
-
-Mở **Kết nối**, tìm **Claude, Gemini và Codex**, bấm **Đăng nhập** ở từng AI rồi làm theo trình duyệt. CLI tự giữ đăng nhập, nên lần sau không phải làm lại.
-
-**Cập nhật:** nhấn Ctrl+C để tắt, chạy `git pull`, rồi mở lại `run.bat`.
-
-## Việc đầu tiên
-
-1. Mở **Chat chung**.
-2. Tích chọn một hoặc nhiều AI dưới ô chat.
-3. Gõ câu hỏi, nhấn Enter. Shift+Enter để xuống dòng.
-
-Các AI được chọn đều thấy cùng lịch sử, nên bạn đổi AI giữa chừng vẫn giữ mạch chuyện. Bấm **Dừng** để ngắt.
-
-Muốn gửi tệp hoặc ảnh, bạn bấm **Đính kèm**, kéo thả vào trang, hoặc dán bằng Ctrl+V. Mỗi tin nhắn nhận tối đa 10 tệp, mỗi tệp 25 MB.
-
-Bấm đúp vào tên cuộc trò chuyện để đổi tên.
-
-## Lệnh /
-
-Gõ `/` trong ô chat để mở danh sách. Gõ thêm chữ để lọc, dùng phím mũi tên để chọn, Enter để dùng.
-
-![Danh sách lệnh và kỹ năng khi gõ /](docs/images/lenh.png)
-
-| Lệnh | Việc |
+| Step | What happens |
 | --- | --- |
-| `/model` | Chọn model cho Claude, GPT, Gemini |
-| `/project` | Chọn dự án trong thư mục đã cấp quyền |
-| `/folder` | Cấp hoặc gỡ quyền thư mục trên máy |
-| `/permission` | Đổi quyền trong dự án đang mở |
-| `/team` | Trả lời trực tiếp hoặc giao cả đội |
-| `/file` | Đính kèm tệp, ảnh |
-| `/skills` | Cài và quản lý kỹ năng |
-| `/new` | Cuộc trò chuyện mới |
-| `/tên-kỹ-năng yêu cầu` | Dùng đúng kỹ năng đó cho tin nhắn này |
+| 1 | Installs Python 3.13 if you have no Python 3.11 or newer |
+| 2 | Creates `.venv` and downloads the Python libraries |
+| 3 | Installs Node.js and Git if they are missing. Windows may ask for permission; choose **Yes** |
+| 4 | Installs the missing AI CLIs from their official sources: Claude Code, Codex and Antigravity. Press **N** within 10 seconds to skip |
+| 5 | Starts AI Office, lists which accounts are signed in and opens your browser |
 
-Ví dụ: `/copywriting viết ba câu quảng cáo cho quán cà phê`.
+If no account is signed in, the **Kết nối** (Connections) page opens. Click **Đăng nhập** (Sign in) next to each AI you want and finish in the browser. The CLI keeps the sign-in, so you do this once.
 
-## Thư mục và quyền
+The first run takes several minutes. Later runs start directly. Keep the `run.bat` window open while you use AI Office, and press Ctrl+C there to stop it.
 
-Lúc đầu AI không thấy tệp nào trên máy, ngoài tệp bạn đính kèm. Để AI làm trên dự án:
+One AI is enough to start. With two or more, one can review another's work. Your plan must include CLI access, and every message counts against that plan's limits.
 
-1. Gõ `/folder`, bấm **Cấp quyền thư mục…** rồi chọn thư mục chứa các dự án, hoặc dán đường dẫn như `E:\du-an`.
-2. Chọn dự án trong danh sách. Lần sau gõ `/project` là đủ.
-3. Chọn quyền:
+**Update:** press Ctrl+C, run `git pull` (or download the ZIP again), then open `run.bat`.
 
-| Quyền | AI làm được gì |
+## First message
+
+1. Open **Chat chung** (Shared chat).
+2. Tick one or more AIs below the message box.
+3. Type and press Enter. Shift+Enter starts a new line.
+
+Every AI you pick sees the same history, so you can switch in the middle of a conversation. **Dừng** (Stop) interrupts a reply.
+
+To send files or images, use **Đính kèm** (Attach), drop them on the page, or paste with Ctrl+V. A message takes up to 10 files of 25 MB each.
+
+Double-click a conversation's name to rename it.
+
+## Slash commands
+
+Type `/` in the message box. Keep typing to filter, move with the arrow keys and press Enter to choose.
+
+![The list of commands and skills after typing /](docs/images/lenh.png)
+
+| Command | What it does |
 | --- | --- |
-| Chỉ đọc | Đọc tệp để trả lời |
-| Sửa tệp | Sửa trên bản nháp, chờ bạn duyệt |
-| Sửa tệp và chạy lệnh | Như trên, và yêu cầu chạy những lệnh bạn đã liệt kê, ví dụ `pytest -q` |
+| `/model` | Choose a model for Claude, GPT or Gemini |
+| `/project` | Choose a project inside a granted folder |
+| `/folder` | Grant or withdraw access to a folder on this computer |
+| `/permission` | Change what the AIs may do in the open project |
+| `/team` | Get a direct reply or give the work to a squad |
+| `/file` | Attach files or images |
+| `/skills` | Install and manage skills |
+| `/new` | Start a new conversation |
+| `/skill-name your request` | Use that skill for this message |
 
-**Duyệt thay đổi.** AI không sửa thẳng vào thư mục của bạn. Khi có bản nháp, bấm **Xem thay đổi**, đọc kỹ, rồi chọn **Áp dụng vào thư mục** hoặc **Bỏ bản nháp**.
+Example: `/copywriting write three ad lines for a coffee shop`.
 
-**Với dự án Git:**
+## Folders and permissions
 
-- Bản nháp lấy từ commit mới nhất. Hãy commit trước khi giao việc, nếu không AI không thấy phần bạn đang sửa dở.
-- Áp dụng sẽ tạo một commit merge trên nhánh hiện tại. AI Office không bao giờ push.
-- `node_modules` và `.venv` không có trong bản nháp, nên một số lệnh test có thể lỗi vì thiếu thư viện.
+At first the AIs are given no files except the ones you attach. To let them work on a project:
 
-## Giao việc cho cả đội
+1. Type `/folder` and click **Cấp quyền thư mục…** (Grant a folder), then pick the folder that holds your projects. You can also paste a path such as `E:\projects`.
+2. Choose a project from the list. Next time, `/project` is enough.
+3. Choose a permission:
 
-Ở ô **Cách làm** (hoặc `/team`), chọn một trong 10 đội, ví dụ *Cả đội: Kỹ thuật phần mềm*, rồi gửi việc. Sáu vai làm lần lượt:
-
-1. **Tiếp nhận** chốt phạm vi, tiêu chí và chia việc. Nếu thiếu thông tin quan trọng, vai này hỏi lại bạn.
-2. **Phân tích** tìm dữ liệu, tệp liên quan và rủi ro.
-3. **Thực hiện** làm ra kết quả.
-4. **Kiểm duyệt** đối chiếu với tiêu chí, duyệt hoặc trả lại. Sau 3 lần trả lại, đội dừng để bạn quyết định.
-5. **Bàn giao** viết câu trả lời cho bạn.
-6. **Kiểm tra nhật ký** xác nhận bản bàn giao đúng là bản đã duyệt. Bước này chạy bằng mã, không gọi AI.
-
-Chọn từ hai AI trở lên để người làm và người duyệt là hai AI khác nhau.
-
-**Xem đội làm việc.** Bấm **Xem mạng agent** trên ô chat, hoặc cuộn xuống dưới. Bấm vào một agent để xem việc được giao, tệp đã đọc và kết quả. Bấm vào vai tiếp nhận để xem việc được chia ra sao. Chọn **Lượt làm việc** để xem lại lượt cũ.
-
-**Khi bị lỗi hoặc hết hạn mức,** bấm **Chạy tiếp**. Đội làm lại từ bước đang dở, không chạy lại các bước đã xong.
-
-> Mỗi việc giao cả đội tốn ít nhất 5 lượt AI. Câu hỏi nhanh hoặc việc nhỏ nên để *Trả lời trực tiếp*.
-
-## Bộ nhớ và kỹ năng
-
-**Bộ nhớ chung** nằm bên phải khung chat, dùng cho mọi cuộc trò chuyện và cả ba AI. Bạn tự thêm, hoặc nói "nhớ giúp tôi là…". Ghim những điều AI phải luôn theo, như cách trả lời. Đừng lưu mật khẩu hay key vào đây.
-
-**Kỹ năng** là bản hướng dẫn làm một loại việc. Gõ `/skills` rồi bấm **Tải bộ gợi ý**, hoặc nhập một kho GitHub có tệp `SKILL.md`. Kỹ năng do người khác viết, nên hãy đọc trước khi bật. AI Office chỉ lấy phần hướng dẫn, không tải hay chạy script đi kèm.
-
-Để *Tự chọn kỹ năng* thì AI tự tìm kỹ năng hợp với từng tin nhắn, tốn thêm một lượt ngắn. Chọn *Không dùng kỹ năng* nếu muốn tiết kiệm.
-
-## Các màn hình khác
-
-| Màn hình | Dùng để |
+| Permission | What the AIs can do |
 | --- | --- |
-| Tổng quan | Xem backend, kết nối AI và công việc đang ở trạng thái nào |
-| Dự án & Soạn thảo | Mở thư mục, sửa tệp, nhờ trợ lý kiểm tra |
-| Bảng công việc | Lập kế hoạch, theo dõi tiến độ và bằng chứng |
-| Bàn giao agent | Giao việc cho công cụ AI bạn tự mở, mỗi việc một worktree riêng |
-| Đội agent | Đặt model, xem kỹ năng, ràng buộc và công cụ MCP của từng vai |
-| Mạng agent | Xem lượt làm việc thật, trực tiếp hoặc xem lại |
-| Kết nối | Đăng nhập tài khoản AI, nhập API key nếu cần |
+| **Chỉ đọc** (Read only) | Read files to answer you |
+| **Sửa tệp** (Edit files) | Edit a draft that waits for your review |
+| **Sửa tệp và chạy lệnh** (Edit and run commands) | The same, and ask to run the commands you listed, such as `pytest -q` |
 
-Model đặt trong **Đội agent** không áp dụng cho Chat chung. Ở Chat chung, dùng `/model`.
+**Review.** The AIs edit a draft, not your folder. When a draft is ready, click **Xem thay đổi** (View changes), read the diff, then choose **Áp dụng vào thư mục** (Apply) or **Bỏ bản nháp** (Discard).
 
-## An toàn và dữ liệu
+**In a Git project:**
 
-- AI Office chỉ nghe trên `127.0.0.1`, máy khác trong mạng không vào được.
-- Nội dung chat, bộ nhớ, tệp đính kèm và phần dự án AI đọc được gửi tới hãng của AI bạn chọn. Đừng mở dự án có dữ liệu bạn không được phép gửi ra ngoài.
-- AI Office không đọc hay lưu mật khẩu, token của các CLI.
-- Lệnh trong danh sách cho phép chạy bằng quyền của bạn và có thể chạy mã AI vừa viết. Chỉ thêm lệnh bạn hiểu rõ.
-- Danh sách đó chỉ áp cho lệnh do AI Office chạy. Codex còn có thể tự chạy lệnh trong sandbox của nó, và Gemini theo cài đặt riêng của `agy`.
-- Gỡ quyền một thư mục thì các tin nhắn sau không dùng được thư mục đó nữa.
+- The draft starts from your latest commit. Commit before you hand over work, or the AIs will not see your unfinished edits.
+- Applying creates a merge commit on the current branch. AI Office never pushes.
+- `node_modules` and `.venv` are not in the draft, so some test commands may fail because libraries are missing.
 
-Dữ liệu nằm trong `C:\Users\<tên bạn>\.ai-office\`: tệp `chat.db` và thư mục `attachments`. Muốn sao lưu, tắt AI Office rồi chép cả thư mục.
+## Give work to a squad
 
-## Khi gặp lỗi
+Under **Cách làm** (How to work), or with `/team`, choose one of ten squads, for example *Cả đội: Kỹ thuật phần mềm* (software engineering), and send the task. Six roles work in turn:
 
-| Hiện tượng | Cách xử lý |
+1. **Intake** sets the scope and criteria and divides the work. It asks you if something essential is missing.
+2. **Specialist** gathers facts, related files and risks.
+3. **Producer** makes the result.
+4. **Reviewer** checks it against the criteria and approves it or sends it back. After three rejections the squad stops and asks you to decide.
+5. **Delivery** writes the answer you read.
+6. **Audit** confirms that what was delivered is what was approved. This step is code, not an AI.
+
+Tick two or more AIs so that the producer and the reviewer are different ones.
+
+**Watch the squad.** Click **Xem mạng agent** (View agent network) above the message box, or scroll down. Click an agent to see its task, the files it opened and its result. Click the intake role to see how the work was divided. **Lượt làm việc** (Run) opens earlier runs.
+
+**If a step fails or you reach a usage limit,** click **Chạy tiếp** (Continue). The squad resumes at the unfinished step and does not repeat finished ones.
+
+> A squad uses at least five AI runs per task. For quick questions, keep *Trả lời trực tiếp* (Direct reply).
+
+## Memory and skills
+
+**Bộ nhớ chung** (Shared memory), to the right of the chat, is used in every conversation by all three AIs. Add entries yourself or say "remember that…". Pin what must always apply, such as how you like answers. Do not store passwords or keys in it.
+
+A **skill** is a set of instructions for one kind of work. Type `/skills` and click **Tải bộ gợi ý** (Get the suggested set), or enter a GitHub repository that has `SKILL.md` files. Skills are written by other people, so read them before you turn them on. AI Office keeps only the instructions and never downloads or runs bundled scripts.
+
+With **Tự chọn kỹ năng** (Choose skills automatically), an AI looks for a fitting skill for each message, which costs one short extra run. Choose **Không dùng kỹ năng** (No skills) to avoid it.
+
+## Other screens
+
+| Screen | Use it to |
 | --- | --- |
-| Báo thiếu Python hoặc Node.js | Cài đúng phiên bản ở trên, mở lại cửa sổ rồi chạy lại `run.bat` |
-| `Port 8000 is unavailable` | Đóng cửa sổ `run.bat` cũ, hoặc đổi cổng như bên dưới |
-| "Chat chung chưa chạy" | Mở lại `run.bat`. Nếu vẫn lỗi, xem `.ai-office\backend.log` trong thư mục dự án |
-| Một AI ghi "(chưa cài)" | Cài CLI, mở cửa sổ mới, chạy lại `run.bat` |
-| Báo chưa đăng nhập | Đăng nhập trong **Kết nối**. Nếu không được, mở PowerShell và chạy `claude auth login`, `codex login` hoặc `agy` |
-| `/model` không hiện model của GPT hay Gemini | Đăng nhập CLI đó, hoặc gõ tên model vào ô **Model** bên phải |
-| Hộp chọn thư mục không mở | Dán đường dẫn vào ô bên dưới rồi bấm **Cấp quyền** |
-| "Chưa áp dụng được…" | Dự án có thay đổi trùng với bản nháp. Commit phần đang làm rồi áp dụng lại |
+| **Tổng quan** (Overview) | See the state of the backend, AI connections and tasks |
+| **Dự án & Soạn thảo** (Projects & editor) | Open a folder, edit files and ask an assistant to check them |
+| **Bảng công việc** (Task board) | Plan work and track progress and evidence |
+| **Bàn giao agent** (Agent handoff) | Give work to AI tools you open yourself, each in its own worktree |
+| **Đội agent** (Agent squads) | Set models and see the skills, limits and MCP tools of each role |
+| **Mạng agent** (Agent network) | Watch a run live or replay it |
+| **Kết nối** (Connections) | Sign in to AI accounts and enter API keys if you use them |
 
-**Đổi cổng** (PowerShell, trong thư mục AI Office):
+Models set under **Đội agent** do not apply to Shared chat. Use `/model` there.
+
+## Safety and data
+
+- AI Office listens only on `127.0.0.1`, so other computers cannot open it.
+- Your messages, memory, attachments and the project files an AI reads are sent to that AI's vendor. Do not open a project whose data you may not share.
+- AI Office does not read or store the passwords and tokens of the CLIs.
+- Allowed commands run with your own Windows permissions and may execute code an AI has just written. List only commands you understand.
+- That list covers the commands AI Office runs. Codex may also run commands inside its own sandbox, and Gemini follows the settings of `agy`.
+- After you withdraw access to a folder, later messages cannot use it.
+
+Your data is in `C:\Users\<you>\.ai-office\`, mainly `chat.db` and the `attachments` folder. To back it up, stop AI Office and copy the whole folder.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| Python, Node.js or Git could not be installed | Your Windows may lack `winget` (App Installer in the Microsoft Store). Install [Python](https://www.python.org/downloads/) 3.11+, [Node.js](https://nodejs.org/) 22+ and [Git](https://git-scm.com/downloads/win) yourself, then run `run.bat` again |
+| An AI is marked "(chưa cài)" (not installed) | Run `run.bat` again. If you pressed N before, delete `.ai-office\skip-clis` in the project folder first |
+| "Cổng 8000 đang được dùng" (port in use) | Close the old `run.bat` window or change the port, as shown below |
+| "Chat chung chưa chạy" (Shared chat is not running) | Open `run.bat` again. If it still fails, read `.ai-office\backend.log` in the project folder |
+| An AI is not signed in | Sign in under **Kết nối**. If that fails, run `claude auth login`, `codex login` or `agy` in PowerShell |
+| `/model` shows no GPT or Gemini models | Sign in to that CLI, or type the model's name under **Model** on the right |
+| The folder dialog does not open | Paste the path into the box below the button and click **Cấp quyền** (Grant) |
+| "Chưa áp dụng được…" (could not apply) | Your project changed in the same places as the draft. Commit your work and apply again |
+
+**Change the ports** in PowerShell, from the project folder:
 
 ```powershell
 $env:AI_OFFICE_BACKEND_PORT = "8010"
@@ -173,22 +160,31 @@ $env:WORKFLOW_LAB_PORT = "8090"
 .\run.bat
 ```
 
-**CLI đã cài mà AI Office không tìm thấy:** đặt đường dẫn đầy đủ vào `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` hoặc `AI_OFFICE_AGY_BIN` trước khi chạy `run.bat`.
+**Install the CLIs yourself:**
 
-## Cho người phát triển
+| AI | Command in PowerShell |
+| --- | --- |
+| Claude | `irm https://claude.ai/install.ps1 \| iex` |
+| GPT | `npm install -g @openai/codex` |
+| Gemini | `irm https://antigravity.google/cli/install.ps1 \| iex` |
+
+If a CLI is installed but not found, put its full path in `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN` before you run `run.bat`. Set `AI_OFFICE_NO_SETUP=1` to skip the checks for Node.js, Git and the CLIs.
+
+## For developers
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-| Thư mục | Nội dung |
+| Path | Contents |
 | --- | --- |
-| `backend/app/chat/` | Chat chung: gọi CLI, bộ nhớ, kỹ năng, dự án, nhật ký lượt làm việc |
-| `backend/app/graphs/office.py` | Quy trình sáu vai (LangGraph) |
-| `backend/app/tools/isolation.py` | Bản nháp và bước áp dụng |
-| `frontend/public/` | Giao diện |
-| `frontend/workflow-lab-server/` | Server Node cho giao diện |
-| `tests/` | Kiểm thử |
+| `run.bat` | Setup and launcher |
+| `backend/app/chat/` | Shared chat: CLIs, memory, skills, projects, run log |
+| `backend/app/graphs/office.py` | The six-role workflow (LangGraph) |
+| `backend/app/tools/isolation.py` | Drafts and applying them |
+| `frontend/public/` | User interface |
+| `frontend/workflow-lab-server/` | Node server for the interface |
+| `tests/` | Tests |
 
-[`docs/developer.md`](docs/developer.md) (tiếng Anh) có cấu hình MCP, API key, luồng sự kiện và quản trị đội. [`CLAUDE.md`](CLAUDE.md) có kiến trúc và quy tắc viết mã.
+[`docs/developer.md`](docs/developer.md) covers MCP, API keys, the event stream and squad governance. [`CLAUDE.md`](CLAUDE.md) has the architecture and coding rules (in Vietnamese).

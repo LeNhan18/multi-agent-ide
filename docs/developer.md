@@ -1,6 +1,6 @@
 # Developer guide
 
-How AI Office is built and configured. To install and use it, read the [README](../README.md) (Vietnamese). Architecture and engineering rules are in [`CLAUDE.md`](../CLAUDE.md).
+How AI Office is built and configured. To install and use it, read the [README](../README.md). Architecture and engineering rules are in [`CLAUDE.md`](../CLAUDE.md).
 
 ## Dev
 
@@ -41,7 +41,7 @@ Fill `config/model_prices.yaml` with USD per million tokens from each provider's
 
 ## Run on Windows
 
-Install Python 3.11+ and Node.js 22+, then double-click `run.bat` in the repository root or run it from a terminal. The first run creates `.venv` and installs Python dependencies. Later runs reuse the environment and reinstall if `pyproject.toml` changes.
+`run.bat` is two programs in one file. The batch half finds Python 3.11+ (or installs it with `winget`), creates `.venv` and installs the dependencies again whenever `pyproject.toml` changes. The Python half installs missing Node.js, Git and AI CLIs, starts both servers and opens the sign-in page when no CLI is signed in. `AI_OFFICE_NO_SETUP=1` skips the installs and `AI_OFFICE_NO_BROWSER=1` leaves the browser closed. Keep the batch half in ASCII and the file in CRLF; `tests/test_launcher.py` covers the Python half.
 
 The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then opens <http://127.0.0.1:8080/workflow-lab/>. Press Ctrl+C to stop both servers. For port conflicts, set `AI_OFFICE_BACKEND_PORT` or `WORKFLOW_LAB_PORT` before running.
 

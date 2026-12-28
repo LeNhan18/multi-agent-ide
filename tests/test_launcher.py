@@ -1,0 +1,90 @@
+"""The Python half of run.bat, with installers replaced by fakes."""
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+SOURCE = (Path(__file__).parents[1] / "run.bat").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def launcher(tmp_path, monkeypatch):
+    code = SOURCE.split("\n# PYTHON_LAUNCHER\n", 1)[1]
+    assert code.rstrip().endswith("sys.exit(main())")
+    space = {"__name__": "launcher"}
+    exec(compile(code.rstrip().removesuffix("sys.exit(main())"), "run.bat launcher", "exec"), space)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    for _, override, _ in space["CLIS"].values():
+        monkeypatch.delenv(override, raising=False)
+    space["LOCAL"].mkdir()
+    space["calls"], space["refuse"] = [], set()
+
+    def run(command):
+        """Installing something puts its command on PATH."""
+        space["calls"].append(command[-1])
+        made = {"OpenJS.NodeJS.LTS": "node", "Git.Git": "git", "@openai/codex": "codex"}.get(
+            command[-1], "claude" if "claude.ai" in command[-1] else "agy")
+        if made in space["refuse"]:
+            return False
+        put(tmp_path, made)
+        return True
+
+    space["install"] = run
+    return space
+
+
+def put(folder, name, output="v22.1.0"):
+    if os.name == "nt":
+        pytest.skip("fake programs are POSIX scripts")
+    (folder / name).write_text(f"#!/bin/sh\necho {output}\n")
+    (folder / name).chmod(0o755)
+
+
+def test_installs_everything_once(launcher, capsys):
+    launcher["setup"]()
+    assert [c.split(" ")[-3] if "irm" in c else c for c in launcher["calls"]] == [
+        "OpenJS.NodeJS.LTS", "Git.Git", "https://claude.ai/install.ps1", "@openai/codex",
+        "https://antigravity.google/cli/install.ps1"]
+    assert "Gemini (Antigravity): đã cài." in capsys.readouterr().out
+    launcher["calls"].clear()
+    launcher["setup"]()
+    assert launcher["calls"] == []
+
+
+def test_declining_is_remembered(launcher, tmp_path):
+    put(tmp_path, "node")
+    put(tmp_path, "git")
+    launcher["declined"] = lambda: True
+    launcher["setup"]()
+    launcher["declined"] = lambda: False
+    launcher["setup"]()
+    assert launcher["calls"] == [] and launcher["SKIP_CLIS"].exists()
+
+
+def test_old_node_stops_with_help_but_git_and_clis_do_not(launcher, tmp_path, capsys):
+    put(tmp_path, "node", "v18.0.0")
+    launcher["refuse"].add("node")
+    with pytest.raises(RuntimeError, match="nodejs.org"):
+        launcher["setup"]()
+    put(tmp_path, "node")
+    launcher["refuse"] = {"git", "claude"}
+    launcher["setup"]()
+    out = capsys.readouterr().out
+    assert "chưa sửa được dự án Git" in out and "Claude: chưa cài được" in out and "GPT (Codex): đã cài." in out
+
+
+def test_sign_in_page_opens_only_when_nobody_is_signed_in(launcher, monkeypatch, capsys):
+    from io import BytesIO
+    accounts = [{"id": "claude", "installed": True, "signed_in": False}, {"id": "gpt", "installed": False, "signed_in": False}]
+    launcher["urlopen"] = lambda request, timeout: BytesIO(json.dumps(accounts).encode())
+    assert launcher["show_sign_ins"]("http://x") is False
+    assert "Claude: chưa đăng nhập" in capsys.readouterr().out
+    accounts[0]["signed_in"] = True
+    assert launcher["show_sign_ins"]("http://x") is True
+
+
+def test_batch_half_is_plain_ascii():
+    # cmd.exe reads this half in the console's code page
+    SOURCE.split("# PYTHON_LAUNCHER", 1)[0].encode("ascii")
