@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS skills(
   id TEXT PRIMARY KEY, repo TEXT NOT NULL, path TEXT NOT NULL, commit_sha TEXT NOT NULL, name TEXT NOT NULL,
   description TEXT NOT NULL, body TEXT NOT NULL, auto INTEGER NOT NULL, scripts INTEGER NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS actions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  author TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting');
 """
 # Columns added after the first release; existing databases gain them on open.
 _ADDED = (
@@ -110,6 +113,19 @@ class Skill(BaseModel):
     auto: bool = True       # False when its author wants it started by hand only
     scripts: bool = False   # it bundles scripts, which the chat never runs
     enabled: bool = True
+
+
+class Action(BaseModel):
+    """A write to an outside service that an assistant asked for and the user has not answered."""
+    id: int
+    author: Author
+    tool: str
+    args: dict
+
+    @field_validator("args", mode="before")
+    @classmethod
+    def _parse(cls, value: object) -> object:
+        return json.loads(value) if isinstance(value, str) else value
 
 
 def default_db_path() -> Path:
@@ -198,6 +214,26 @@ class ChatStore:
             db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now, session_id))
         return Message(id=cur.lastrowid, session_id=session_id, author=author, text=text, error=error, note=note,
                        files=files or [], created_at=now)
+
+    def add_action(self, session_id: str, author: Author, tool: str, args: dict) -> bool:
+        """False when the same request is waiting already."""
+        packed = json.dumps(args, ensure_ascii=False, sort_keys=True)
+        with self._db() as db:
+            cur = db.execute("INSERT INTO actions(session_id,author,tool,args) SELECT ?,?,?,? WHERE NOT EXISTS("
+                             "SELECT 1 FROM actions WHERE session_id=? AND tool=? AND args=? AND status='waiting')",
+                             (session_id, author, tool, packed, session_id, tool, packed))
+            return cur.rowcount > 0
+
+    def actions(self, session_id: str) -> list[Action]:
+        with self._db() as db:
+            return [Action(**dict(r)) for r in db.execute(
+                "SELECT id,author,tool,args FROM actions WHERE session_id=? AND status='waiting' ORDER BY id", (session_id,))]
+
+    def move_action(self, session_id: str, action_id: int, old: str, new: str) -> bool:
+        """True for exactly one caller, so two clicks cannot write twice."""
+        with self._db() as db:
+            return db.execute("UPDATE actions SET status=? WHERE id=? AND session_id=? AND status=?",
+                              (new, action_id, session_id, old)).rowcount > 0
 
     def set_note(self, message_id: int, note: str) -> None:
         with self._db() as db:

@@ -35,7 +35,7 @@ Access = Literal["read", "edit", "run"]
 MAX_COMMANDS = 20
 MAX_PROJECTS = 300
 MAX_DIFF = 200_000
-MAX_ROUNDS = 3  # times one reply may ask for commands
+MAX_ROUNDS = 6  # times one reply may ask for tools or commands
 # Folders that hold sign-ins or this app's own data.
 _PRIVATE = {".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".claude", ".codex", ".gemini", ".antigravity",
             ".ai-office", ".config", "appdata"}

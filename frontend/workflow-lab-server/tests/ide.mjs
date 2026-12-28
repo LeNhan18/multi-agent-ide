@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createIde, vendorFile } from '../ide.mjs';
@@ -248,5 +249,6 @@ try {
   console.log('ide ok');
 } finally {
   ide.close();
-  rmSync(base, { recursive: true, force: true });
+  // Not rmSync: Windows frees the watched folder only once this process gets back to its event loop
+  await rm(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }

@@ -71,7 +71,7 @@ function buildTimeline(){
  end=t;total=live?t+.01:t+OUTRO;
 }
 // One node per file, command or search. A file that several agents used stays one node, tied to all of them.
-const KIND={'Đọc tệp':'read','Sửa tệp':'edit','Viết tệp':'edit','Tìm tệp':'find','Tìm trong tệp':'find','Tìm trên web':'find','Chạy lệnh':'run','Chạy lệnh trong sandbox':'run','Chạy kiểm tra':'run','Lệnh bị chặn':'run'};
+const KIND={'Đọc Word':'read','Đọc Excel':'read','Đọc PowerPoint':'read','Đọc PDF':'read','Viết Word':'edit','Sửa Word':'edit','Ghi Excel':'edit','Viết PowerPoint':'edit','Sửa PowerPoint':'edit','Tìm tệp Office':'find','Tìm trong Notion':'find','Đọc tệp':'read','Sửa tệp':'edit','Viết tệp':'edit','Tìm tệp':'find','Tìm trong tệp':'find','Tìm trên web':'find','Chạy lệnh':'run','Chạy lệnh trong sandbox':'run','Chạy kiểm tra':'run','Lệnh bị chặn':'run'};
 let items=[];
 function itemOf(e){
  const kind=KIND[e.label]||'tool',file=kind==='read'||kind==='edit';

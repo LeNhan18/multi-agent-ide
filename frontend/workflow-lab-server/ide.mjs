@@ -470,7 +470,7 @@ export function createIde(origin, {
     if ([...terminals.values()].filter(t => !t.ended).length >= MAX_TERMINALS) throw new Problem('Đã mở ' + MAX_TERMINALS + ' terminal. Hãy đóng bớt.', 409);
     const size = [cols, rows].map((v, i) => Number.isInteger(v) && v > 1 && v < 1000 ? v : [80, 24][i]);
     const child = spawn(python, ['-u', path.join(here, 'terminal_host.py'), root, ...size.map(String)], {
-      cwd: root, windowsHide: true, env: childEnv({ PYTHONUTF8: '1', AI_OFFICE_TERMINAL: '1' }), stdio: ['pipe', 'pipe', 'pipe'] });
+      cwd: here, windowsHide: true, env: childEnv({ PYTHONUTF8: '1', AI_OFFICE_TERMINAL: '1' }), stdio: ['pipe', 'pipe', 'pipe'] });
     const used = new Set([...terminals.values()].filter(t => t.rootId === rootId && !t.ended).map(t => t.number));
     let number = 1; while (used.has(number)) number++;
     const terminal = { id: randomUUID(), rootId, number, title: 'Terminal ' + number, child, kept: [], size: 0, seq: 0, ended: false };

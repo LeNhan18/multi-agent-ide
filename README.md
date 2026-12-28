@@ -89,6 +89,12 @@ At first the AIs are given no files except the ones you attach. To let them work
 - Applying creates a merge commit on the current branch. AI Office never pushes.
 - `node_modules` and `.venv` are not in the draft, so some test commands may fail because libraries are missing.
 
+## Word, Excel, PowerPoint, PDF and Notion
+
+All three AIs can read and edit Office files. Open a project with **Sửa tệp** (or attach a file to read it) and ask, for example *"Thêm cột thành tiền vào gia.xlsx"*. Changes wait for your review like any other edit. Microsoft Office does not need to be installed.
+
+For Notion, click **Word, Excel, Notion…** in the chat, follow the three steps and paste the key. The AIs can then search and read the pages you shared with that connection. Before anything is written to Notion, you see the text and choose **Cho phép** (Allow) or **Không** (No).
+
 ## Give work to a squad
 
 Under **Cách làm** (How to work), or with `/team`, choose one of ten squads, for example *Cả đội: Kỹ thuật phần mềm* (software engineering), and send the task. Six roles work in turn:

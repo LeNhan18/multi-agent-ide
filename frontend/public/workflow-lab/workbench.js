@@ -616,7 +616,7 @@ function togglePanel() { const p = by('wb-panel'); if (p.hidden || panelView !==
 // The shared chat page opens beside the code and gets this project and any code sent to it.
 let frame = null, chatReady = false, waiting = [];
 const post = data => { if (chatReady) frame.contentWindow.postMessage(data, new URL(frame.src).origin); else waiting.push(data); };
-addEventListener('message', e => { if (!frame || e.source !== frame.contentWindow || e.origin !== new URL(frame.src).origin ) return; if (e.data?.type === 'ai-office:key') { if (e.data.id === 'escape') { if (active) code?.focus(); else by('wb').querySelector('button').focus(); } else if (Object.hasOwn(COMMANDS, e.data.id)) { window.focus(); run(e.data.id); } return; } if (e.data !== 'ai-office:ready') return; chatReady = true; post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT}); if (root) post({type: 'ai-office:project', path: root.path}); for (const d of waiting.splice(0)) post(d); });
+addEventListener('message', e => { if (!frame || e.source !== frame.contentWindow || e.origin !== new URL(frame.src).origin ) return; if (e.data?.type === 'ai-office:key') { if (e.data.id === 'escape') { if (active) code?.focus(); else by('wb').querySelector('button').focus(); } else if (Object.hasOwn(COMMANDS, e.data.id)) { window.focus(); run(e.data.id); } return; } if (e.data === 'ai-office:close') { openChat(false); by('wb-chat').focus(); return; } if (e.data !== 'ai-office:ready') return; chatReady = true; by('wb-ai').querySelector('.wb-head').hidden = true;  post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT}); if (root) post({type: 'ai-office:project', path: root.path}); for (const d of waiting.splice(0)) post(d); });
 const openChat = guard(async (open = true) => {
  by('wb-ai').hidden = !open; prefs.aiOpen = open; keep(); by('wb-chat').setAttribute('aria-pressed', open);
  if (!open || frame) return;
@@ -624,7 +624,7 @@ const openChat = guard(async (open = true) => {
  const off = by('wb-ai-off'); off.hidden = Boolean(state?.chat) && !window.officePreview;
  if (!off.hidden) { off.replaceChildren(el('p', {textContent: window.officePreview ? 'Bản xem thử không có chat thật. Khi chạy trên máy, chat với Claude, GPT và Gemini hiện ở đây, đọc và sửa được dự án đang mở.' : 'Chat chưa chạy. Mở run.bat rồi thử lại.'}), !window.officePreview && el('button', {type: 'button', className: 'line', textContent: 'Thử lại', onclick: () => openChat()})); return; }
  if (frame) return;
- frame = el('iframe', {title: 'Chat với AI', src: state.chatUrl, allow: 'clipboard-write'}); by('wb-ai').append(frame);
+ frame = el('iframe', {title: 'Chat với AI', src: state.chatUrl + '#panel', allow: 'clipboard-write'}); by('wb-ai').append(frame);
 });
 function selection() {
  const model = active?.kind === 'file' ? code.getModel() : null; if (!model) return null;
