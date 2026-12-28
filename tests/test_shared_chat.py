@@ -19,7 +19,7 @@ from backend.app.chat.mcp_server import call_tool
 from backend.app.chat.runs import squads
 from backend.app.chat.store import MAX_PINNED, ChatStore, PinLimitError
 from backend.app.graphs.office import build_office_graph
-from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder
+from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder, find_projects
 
 HEADERS = {"X-AI-Office": "1"}
 
@@ -437,6 +437,7 @@ def project(tmp_path, git=False):
 
 def opened(chat, folder, access="edit", commands=()):
     session = chat.store.create_session()
+    chat.workspaces.grant(str(folder.parent))
     chat.workspaces.set(session, Workspace(path=str(folder), access=access, commands=list(commands)))
     return chat.store.get_session(session.id)
 
@@ -553,9 +554,11 @@ def test_files_folders_and_draft_api(clis, tmp_path):
         assert client.get(f"{path}/files/{name}").content == b"xin"
         assert client.get(path + "/files/khong-co").status_code == 404
         assert client.post(path + "/files?name=a", content=b"").status_code == 422
-        listed = client.get("/api/chat/folders", params={"path": str(tmp_path)}).json()
-        assert str(folder) in listed["folders"] and listed["parent"] == str(tmp_path.parent)
-        assert client.get("/api/chat/folders", params={"path": "x"}).status_code == 409
+        assert client.put(path + "/workspace", json={"path": str(folder), "access": "read"}).status_code == 409
+        assert client.post("/api/chat/folders", json={"path": "x"}).status_code == 409
+        assert client.post("/api/chat/folders", json={"path": str(tmp_path)}).json() == {"path": str(tmp_path)}
+        listed = client.get("/api/chat/folders").json()
+        assert str(folder) in [p["path"] for p in listed[0]["projects"]]
         assert client.put(path + "/workspace", json={"path": "/", "access": "read"}).status_code == 409
         assert client.put(path + "/workspace", json={"path": str(folder), "access": "edit"}).status_code == 200
         client.post(path + "/messages", json={"text": "EDIT", "targets": ["claude"]})
@@ -701,3 +704,31 @@ async def test_audit_notices_a_change_after_approval():
     graph = build_office_graph(reply, lambda *a, **k: None, inspect, lambda: []).compile()
     state = await graph.ainvoke({"request": "r"})
     assert state["outcome"] == "needs_human" and "đã đổi sau khi duyệt" in state["answer"]
+
+
+async def test_withdrawn_folder_is_closed_to_the_assistants(chat, clis, tmp_path):
+    folder = project(tmp_path)
+    session = opened(chat, folder, "read")
+    chat.workspaces.revoke(str(tmp_path))
+    reply = (await ask(chat, session, "đọc", "claude"))[-1]
+    assert reply.error and "Chưa cấp quyền" in reply.text and not clis("claude")
+    outside = tmp_path / "link"
+    outside.symlink_to(tmp_path.parent, target_is_directory=True)
+    chat.workspaces.grant(str(folder))
+    with pytest.raises(WorkspaceError):
+        chat.workspaces.set(chat.store.create_session(), Workspace(path=str(outside)))
+
+
+def test_projects_in_a_granted_folder(chat, tmp_path):
+    for name in ("app/.git", "nhom/web/.git", "nhom/ghi chu", "node_modules/x", ".ssh"):
+        (tmp_path / "code" / name).mkdir(parents=True)
+    found = {p.name: p.git for p in find_projects(str(tmp_path / "code"))}
+    assert found == {"code": False, "app": True, "nhom": False, os.path.join("nhom", "web"): True}
+
+
+def test_projects_opened_before_grants_stay_open(chat, tmp_path):
+    session = chat.store.create_session()
+    chat.store.set_workspace(session.id, Workspace(path=str(tmp_path)).model_dump_json())
+    with chat.store._db() as db:
+        db.execute("DROP TABLE folder_grants")
+    assert ChatHub(chat.store, chat.runner).workspaces.granted() == [str(tmp_path)]

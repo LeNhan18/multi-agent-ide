@@ -1,15 +1,12 @@
-"""Files attached to a chat, and the folder browser used to pick a project."""
+"""Files attached to a chat."""
 from __future__ import annotations
 
-import os
 import re
 import shutil
-import string
 import uuid
 from pathlib import Path
 
 from docx import Document
-from pydantic import BaseModel
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_PER_MESSAGE = 10
@@ -83,29 +80,3 @@ def _text(file: Path) -> str | None:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return None
-
-
-class FolderView(BaseModel):
-    path: str
-    parent: str | None
-    folders: list[str]
-    git: bool = False
-
-
-def browse(path: str = "") -> FolderView:
-    """Names of the folders inside one folder. File names are not listed."""
-    if path == "/" and os.name == "nt":
-        drives = [f"{letter}:\\" for letter in string.ascii_uppercase if Path(f"{letter}:\\").exists()]
-        return FolderView(path="", parent=None, folders=drives)
-    folder = Path(path) if path else Path.home()
-    if not folder.is_absolute() or not folder.is_dir():
-        raise AttachmentError("Không mở được thư mục này.")
-    folder = folder.resolve()
-    try:
-        names = sorted((e.name for e in os.scandir(folder) if not e.name.startswith((".", "$")) and e.is_dir()),
-                       key=str.lower)
-    except OSError as exc:
-        raise AttachmentError("Windows hoặc hệ điều hành không cho mở thư mục này.") from exc
-    top = folder == Path(folder.anchor)
-    return FolderView(path=str(folder), parent=("/" if os.name == "nt" else None) if top else str(folder.parent),
-                      folders=[str(folder / n) for n in names[:500]], git=(folder / ".git").exists())

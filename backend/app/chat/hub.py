@@ -422,6 +422,8 @@ class ChatHub:
     async def _reply(self, session: Session, provider: Provider, model: str | None, history: list[Message],
                      skills: list[Skill], workspace: Workspace | None, record: Record, extra: str = "") -> Reply:
         """One turn of one assistant with the shared context, its memory changes applied."""
+        if workspace:
+            self.workspaces.require_grant(workspace.path)  # the user may have withdrawn it since
         loop = asyncio.get_running_loop()
 
         def watch(activity: Activity) -> None:  # called from the thread that reads the CLI's output
