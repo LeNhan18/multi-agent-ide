@@ -106,7 +106,7 @@ Add industry profiles in `frontend/public/workflow-lab/squads.js` and correspond
 
 ### Agent network
 
-**Mạng agent** shows real runs, live or afterwards. It also sits under **Chat chung**: press **Xem mạng agent** or scroll down while the agents work. Each agent is a card with its AI and state, a handoff runs between two cards, and rejected work turns red. Select an agent to read its task, the files and commands it touched, and what it handed over. Select **Quản lý yêu cầu** (or that squad's intake role) to see how the work was divided. Drag to orbit, Ctrl+scroll to zoom, scrub the timeline to replay. Steps are drawn at a readable pace; the event list has the real durations.
+**Mạng agent** shows real runs, live or afterwards. It also sits under **Chat chung**: press **Xem mạng agent** or scroll down while the agents work. Each agent is a card with its AI and state, a handoff runs between two cards, and rejected work turns red. Each small node is one file, command or search from the run, tied to every agent that used it; its shape tells which, and pointing at it lists who did what. An agent with more than 14 keeps the most useful and groups the rest. Select an agent to read its task, the files and commands it touched, and what it handed over. Select **Quản lý yêu cầu** (or that squad's intake role) to see how the work was divided. Drag to orbit, Ctrl+scroll to zoom, scrub the timeline to replay. Steps are drawn at a readable pace; the event list has the real durations.
 
 The Python backend records the events in `chat.db` (last 60 runs) and also publishes them on `/ws/events`; the local server reads them through `/api/local/runs`.
 

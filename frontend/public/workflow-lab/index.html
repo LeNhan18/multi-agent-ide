@@ -337,7 +337,11 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-controls label{display:grid;gap:3px;font-size:13px;color:var(--text-muted)}
 .net-stage{position:relative;height:clamp(400px,58vh,680px);background:#fcfdfc;border:1px solid var(--border);border-bottom:0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;overflow:hidden;color:var(--text-main)}
 #net-canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:pan-y}
-#net-canvas:active{cursor:grabbing}
+#net-canvas:active{cursor:grabbing}#net-canvas.on-node{cursor:pointer}
+.net-tip{position:absolute;z-index:1;margin:0;max-width:min(340px,80%);padding:8px 11px;display:grid;gap:2px;pointer-events:none;background:#fff;border:1px solid var(--border);border-radius:7px;box-shadow:0 6px 18px rgba(20,35,29,.14);font-size:13px;color:var(--text-muted);overflow-wrap:anywhere}.net-tip[hidden]{display:none}
+.net-tip strong{font:600 13px Consolas,ui-monospace,monospace;color:var(--text-main);max-height:8em;overflow:hidden}
+.net-key{margin:0;padding:9px 16px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--text-muted);border:1px solid var(--border);border-bottom:0}.net-key em{font-style:normal;margin-left:auto}
+.net-key span{display:inline-flex;align-items:center;gap:8px}.net-key span::before{content:"";width:9px;height:9px;border-radius:50%;background:#3d5a4d}.net-key .edit::before{outline:1.5px solid #3d5a4d;outline-offset:2px;margin:0 3px}.net-key .run::before{border-radius:2px}.net-key .find::before{border-radius:1px;transform:rotate(45deg)}.net-key .tool::before{background:none;border:2px solid #3d5a4d}
 .net-now,.net-product{position:absolute;top:18px;pointer-events:none;display:grid;gap:2px}
 .net-now{left:22px;max-width:min(52%,300px)}
 .net-now>span{font-weight:650}
