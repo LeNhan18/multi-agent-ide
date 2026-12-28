@@ -100,7 +100,7 @@ export function createIde(origin, {
   }
   const rel = (root, target) => path.relative(root, target).split(path.sep).join('/');
   function fileName(name) {
-    if (/[<>:"|?*\u0000-\u001f]/.test(name.split('/').at(-1)) || /[ .]$/.test(name) || !name.split('/').at(-1)) throw new Problem('Tên này không hợp lệ.');
+    if (/[<>:"|?*\u0000-\u001f]/.test(name.split('/').at(-1)) || /[ .]$/.test(name) || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(name.split('/').at(-1)) || !name.split('/').at(-1)) throw new Problem('Tên này không hợp lệ.');
     return name;
   }
 
@@ -141,7 +141,11 @@ export function createIde(origin, {
     if (!current) await mkdir(path.dirname(target), { recursive: true });
     const mode = current ? (await stat(real)).mode : undefined;
     const temporary = path.join(path.dirname(real), '.' + path.basename(real) + '.' + randomUUID().slice(0, 8) + '.tmp');
-    try { await writeFile(temporary, data, { mode }); await rename(temporary, real); }
+    try {
+      await writeFile(temporary, data, { mode });
+      // On Windows a virus scan or an indexer may hold the file for a moment.
+      for (let n = 0; ; n++) try { await rename(temporary, real); break; } catch (error) { if (n > 4 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error; await new Promise(r => setTimeout(r, 60 * 2 ** n)); }
+    }
     catch (error) { await rm(temporary, { force: true }); throw error; }
     return { hash: hash(data) };
   }

@@ -748,12 +748,16 @@ const quick = guard(async (mode, text = '', about) => {
  input.onblur = () => setTimeout(() => { if (quickBox === box && !box.contains(document.activeElement)) closeQuick(); }, 100);
  list.replaceChildren(el('li', {textContent: 'Đang tải…'})); try { rows = await QUICK[mode].rows(about); } catch (e) { if (quickBox === box) list.replaceChildren(el('li', {textContent: e.message})); return; } if (quickBox === box) draw();
 });
-const SHORT = {'c+p': 'file', 'c+s+p': 'commands', 'c+s': 'save', 'c+a+s': 'save-all', 'c+o': 'open', 'c+b': 'sidebar', 'c+`': 'terminal', 'c+s+e': 'files', 'c+s+f': 'search', 'c+s+h': 'replace', 'c+s+g': 'git', 'a+w': 'close', 'a+n': 'new', 'a+z': 'wrap', 'c+k': 'ai-edit', 'c+l': 'ai-chat', 'c+g': 'line', 'c+s+v': 'preview', 'a+s+t': 'reopen', 'a+arrowleft': 'back', 'a+arrowright': 'forward', 'a+pagedown': 'next-tab', 'a+pageup': 'last-tab', 'a+\\': 'ai-next'};
+const SHORT = {'c+p': 'file', 'c+s+p': 'commands', 'c+s': 'save', 'c+a+s': 'save-all', 'c+o': 'open', 'c+b': 'sidebar', 'c+`': 'terminal', 'c+s+e': 'files', 'c+s+f': 'search', 'c+s+h': 'replace', 'c+s+g': 'git', 'a+w': 'close', 'a+n': 'new', 'a+z': 'wrap', 'c+k': 'ai-edit', 'c+l': 'ai-chat', 'c+g': 'line', 'c+s+v': 'preview', 'a+s+t': 'reopen', 'a+arrowleft': 'back', 'a+arrowright': 'forward', 'a+pagedown': 'next-tab', 'a+pageup': 'last-tab', 'a+\\': 'ai-next',
+ // A browser tab never passes these on; the app's own window does.
+ 'c+w': 'close', 'c+n': 'new', 'c+s+t': 'reopen', 'c+tab': 'next-tab', 'c+s+tab': 'last-tab'};
+const ownWindow = !matchMedia('(display-mode: browser)').matches; if (ownWindow) for (const [id, keys] of [['close', 'Ctrl+W'], ['new', 'Ctrl+N'], ['reopen', 'Ctrl+Shift+T'], ['next-tab', 'Ctrl+Tab']]) COMMANDS[id][2] = keys;
 addEventListener('keydown', e => {
  if (pane.hidden || document.querySelector('dialog[open]')) return;
  const letter = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.code === 'Backquote' ? '`' : e.code === 'Backslash' ? '\\' : e.key.toLowerCase();
  const id = SHORT[[(e.ctrlKey || e.metaKey) && 'c', e.altKey && 'a', e.shiftKey && 's', letter].filter(Boolean).join('+')];
  // In a terminal the shell gets its own keys, such as Ctrl+K and Ctrl+L.
+ if (id === 'close' && !active) { e.preventDefault(); return; }
  if (!id || (by('wb-terms').contains(document.activeElement) && !['terminal', 'file', 'commands', 'files', 'search', 'git'].includes(id)) || (id === 'file' && by('wb-terms').contains(document.activeElement))) return;
  e.preventDefault(); e.stopPropagation(); run(id);
 }, true);

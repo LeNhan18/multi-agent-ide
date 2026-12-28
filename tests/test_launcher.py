@@ -88,3 +88,21 @@ def test_sign_in_page_opens_only_when_nobody_is_signed_in(launcher, monkeypatch,
 def test_batch_half_is_plain_ascii():
     # cmd.exe reads this half in the console's code page
     SOURCE.split("# PYTHON_LAUNCHER", 1)[0].encode("ascii")
+
+
+@pytest.mark.parametrize("browser, wanted, window", [
+    (r"C:/Program Files/Google/Chrome/Application/chrome.exe", None, True),
+    (r"C:/Program Files/CocCoc/Browser/Application/browser.exe", None, True),
+    (r"C:/Program Files/Mozilla Firefox/firefox.exe", None, False),
+    (r"C:/Program Files/Google/Chrome/Application/chrome.exe", "tab", False),
+    (None, None, False)])
+def test_opens_a_window_of_its_own_in_the_default_browser(launcher, monkeypatch, browser, wanted, window):
+    started, opened = [], []
+    monkeypatch.setattr(launcher["subprocess"], "Popen", lambda command, **_: started.append(command))
+    monkeypatch.setattr(launcher["webbrowser"], "open", opened.append)
+    monkeypatch.delenv("AI_OFFICE_WINDOW", raising=False)
+    if wanted:
+        monkeypatch.setenv("AI_OFFICE_WINDOW", wanted)
+    launcher["default_browser"] = lambda: browser
+    launcher["open_window"]("http://x/")
+    assert (started, opened) == (([[browser, "--app=http://x/"]], []) if window else ([], ["http://x/"]))

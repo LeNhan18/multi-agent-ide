@@ -43,7 +43,7 @@ Fill `config/model_prices.yaml` with USD per million tokens from each provider's
 
 `run.bat` is two programs in one file. The batch half finds Python 3.11+ (or installs it with `winget`), creates `.venv` and installs the dependencies again whenever `pyproject.toml` changes. The Python half installs missing Node.js, Git and AI CLIs, starts both servers and opens the sign-in page when no CLI is signed in. `AI_OFFICE_NO_SETUP=1` skips the installs and `AI_OFFICE_NO_BROWSER=1` leaves the browser closed. Keep the batch half in ASCII and the file in CRLF; `tests/test_launcher.py` covers the Python half.
 
-The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then opens <http://127.0.0.1:8080/workflow-lab/>. Press Ctrl+C to stop both servers. For port conflicts, set `AI_OFFICE_BACKEND_PORT` or `WORKFLOW_LAB_PORT` before running.
+The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then opens <http://127.0.0.1:8080/workflow-lab/>. Press Ctrl+C to stop both servers. When the default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Office opens in a window of its own; set `AI_OFFICE_WINDOW=tab` for an ordinary tab. For port conflicts, set `AI_OFFICE_BACKEND_PORT` or `WORKFLOW_LAB_PORT` before running.
 
 With no custom MCP configuration, select **Chuyên viên vận hành** in **Vận hành chung** under **Đội agent** and open **Công cụ** to use Word in `.ai-office/word`. Put DOCX files in that folder and use **Tải công cụ**. The launcher keeps the workspace and backend log under `.ai-office/`. AI planning, Notion and Outlook use the server credentials described below.
 
@@ -86,7 +86,7 @@ For `agy`, add the same command and arguments to its MCP configuration.
 - **Terminals** are real ones (`terminal_host.py`): ConPTY through `pywinpty` on Windows, `pty` elsewhere. They run with your own permissions, survive a page reload and end with the server. `claude`, `codex` and `agy` can be started from the terminal's AI menu, and scripts of `package.json` from the command list.
 - **Git** runs your own `git`: stage, commit, amend, undo, stash, branches (local and remote), merge, pull (asks for merge or rebase when both sides moved), push, commit details. Conflicts get their own list, choices above each block and a way back. It uses the credentials Git already has and never prompts in the page.
 - **AI.** `Ctrl+K` sends the selection, or the whole file, to the connected assistant and shows its proposal as a diff; nothing changes until you accept it. `Alt+\` asks for a continuation at the cursor and `Tab` accepts it. Suggestions while typing are off until you turn them on: they need an API key, and each one is a paid call that sends up to 7,500 characters around the cursor. `Ctrl+L` opens the shared chat beside the code with the same project and pastes the selection.
-- `Ctrl+P` finds a file and `Ctrl+Shift+P` lists every command. Browsers keep `Ctrl+W` and `Ctrl+N`, so closing a tab is `Alt+W` and a new file is `Alt+N`.
+- `Ctrl+P` finds a file and `Ctrl+Shift+P` lists every command. Browsers keep `Ctrl+W` and `Ctrl+N`, so in a browser tab closing a file is `Alt+W` and a new file is `Alt+N`. In AI Office's own window the usual keys work.
 
 There is no debugger, extension support, split editor or language server for Python and other languages.
 

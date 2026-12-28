@@ -211,6 +211,44 @@ def show_sign_ins(backend_url):
     return any(account["signed_in"] for account in accounts)
 
 
+# Browsers built on Chromium can show one address in a window of its own.
+APP_WINDOW = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "browser.exe"}  # the last is Cốc Cốc
+
+
+def default_browser():
+    """Path of the user's default browser on Windows, or None."""
+    if os.name != "nt":
+        return None
+    import winreg
+    try:
+        choice = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, choice) as key:
+            name = winreg.QueryValueEx(key, "ProgId")[0]
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, name + r"\shell\open\command") as key:
+            command = os.path.expandvars(winreg.QueryValueEx(key, "")[0]).strip()
+    except OSError:
+        return None
+    return command[1:].split('"', 1)[0] if command.startswith('"') else command.split(" ", 1)[0]
+
+
+def open_window(url):
+    """Open AI Office in its own window, without tabs or an address bar.
+
+    It must be the user's default browser: the page keeps its tasks and settings in that browser.
+    """
+    browser = default_browser()
+    if browser and Path(browser).name.lower() in APP_WINDOW and os.getenv("AI_OFFICE_WINDOW") != "tab":
+        try:
+            subprocess.Popen([browser, f"--app={url}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            pass
+    try:
+        webbrowser.open(url)
+    except webbrowser.Error:
+        print("Hãy mở địa chỉ trên trong trình duyệt.", flush=True)
+
+
 def available_port(port):
     with socket.socket() as listener:
         try:
@@ -295,10 +333,7 @@ def main():
         print(f"AI Office đã sẵn sàng: {frontend_url}", flush=True)
         print("Giữ cửa sổ này trong lúc dùng. Nhấn Ctrl+C để tắt.", flush=True)
         if os.getenv("AI_OFFICE_NO_BROWSER") != "1":
-            try:
-                webbrowser.open(frontend_url)
-            except webbrowser.Error:
-                print("Hãy mở địa chỉ trên trong trình duyệt.", flush=True)
+            open_window(frontend_url)
         while True:
             if backend.poll() is not None:
                 raise RuntimeError("Backend đã dừng.")
