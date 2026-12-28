@@ -29,6 +29,7 @@ from backend.app.graphs.office import (
     REVIEWER,
     build_office_graph,
     digest,
+    without_verdict,
 )
 from backend.app.tools.isolation import DraftError
 
@@ -352,7 +353,7 @@ class ChatHub:
                                       TEAM.format(role=squad.roles[role], squad=squad.name, instructions=instructions))
             notes.extend(reply.notes)
             text = reply.text or "Đã sửa tệp trong bản nháp."
-            record("done", detail=text, tokens=reply.tokens)
+            record("done", detail=without_verdict(text), tokens=reply.tokens)
             return text
 
         def emit(kind: str, role: int, **fields: object) -> None:

@@ -50,6 +50,11 @@ Emit = Callable[..., None]                            # kind, role, **fields
 Fingerprint = Callable[[], Awaitable[tuple[str, str]]]  # (diff of the draft, its hash)
 
 
+def without_verdict(text: str) -> str:
+    """A review as people read it. The tag is only for the graph."""
+    return _VERDICT.sub("", text).strip()
+
+
 def digest(*parts: str) -> str:
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
@@ -121,7 +126,7 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
             "criterion. Do not fix it yourself. Send it back only for problems that matter, each with what is wrong and "
             "what would settle it. End with exactly one line: <verdict>approve</verdict> or <verdict>reject</verdict>"))
         found = _VERDICT.findall(reply)
-        feedback = _VERDICT.sub("", reply).strip()
+        feedback = without_verdict(reply)
         _, version = await inspect()
         if found and found[-1].lower() == "approve":
             hand("review.approved", REVIEWER, DELIVERY, "APPROVED")

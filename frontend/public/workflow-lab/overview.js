@@ -26,7 +26,7 @@ function services(){
  const ready=mcp?.servers.filter(s=>s.configured)||[];
  by('ov-services').replaceChildren(
   service('Backend','server',status?.online?'ok':'off',!status?'Không kiểm tra được':status.online?'Đang chạy':'Chưa chạy','chat'),
-  service('Kết nối AI','key',keys.length||accounts?'ok':'warn',[keys.join(', '),accounts?accounts+' tài khoản ChatGPT':''].filter(Boolean).join(' · ')||'Chưa có key ở server','settings'),
+  service('Kết nối AI','key',keys.length||accounts?'ok':'warn',[keys.join(', '),accounts?accounts+' tài khoản đã đăng nhập':''].filter(Boolean).join(' · ')||'Chưa có key ở server','settings'),
   service('Công cụ MCP','mcp',ready.length?'ok':'warn',ready.length?ready.map(s=>s.name).join(', '):'Chưa kết nối','agents'),
   service('Bàn giao agent','handoff',boards?'ok':'off',boards?'Sẵn sàng':'Chỉ có khi chạy trên máy',boards?'handoffs':'overview'));
  const light=by('nav-backend');light.className=status?.online?'on':'';light.lastChild.textContent=status?.online?'Backend đang chạy':'Backend chưa chạy';
