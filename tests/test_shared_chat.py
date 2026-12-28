@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -12,7 +13,8 @@ from backend.app import main
 from backend.app.chat import hub as hub_module
 from backend.app.chat.cli import CLIError, CLIRunner, build_args, encode_prompt, parse_output
 from backend.app.chat.hub import ChatHub, build_prompt, split_memories
-from backend.app.chat.store import ChatStore
+from backend.app.chat.mcp_server import call_tool
+from backend.app.chat.store import MAX_PINNED, ChatStore, PinLimitError
 
 HEADERS = {"X-AI-Office": "1"}
 
@@ -29,6 +31,7 @@ ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1]
 if "SLOW" in ask: time.sleep(30)
 fail = "LOGOUT" in ask and name == "codex"
 text = "SUMMARY" if prompt.startswith("Summarize") else "xin chào từ " + name
+if "ECHO" in ask: text = ask.split("ECHO ", 1)[1].strip()
 if "NHỚ" in ask and name == "claude": text += "\\n<memory>Người dùng thích Python</memory>"
 if name == "claude":
     print(json.dumps({{"type": "result", "is_error": False, "result": text}}))
@@ -90,7 +93,7 @@ async def test_memory_crosses_providers_and_sessions(chat, clis):
     assert messages[-1].text == "xin chào từ claude"
     second = chat.store.create_session()
     await ask(chat, second, "Chào", "gemini")
-    assert "- Người dùng thích Python" in clis("agy")[0]["prompt"]
+    assert "] Người dùng thích Python" in clis("agy")[0]["prompt"]
 
 
 async def test_ask_all_gives_the_same_history_to_each(chat, clis):
@@ -174,7 +177,13 @@ def test_memory_search_ignores_diacritics_and_duplicates(chat):
 
 
 def test_parsers_and_args():
-    assert split_memories("Chào\n<memory> a </memory><memory></memory>") == ("Chào", ["a"])
+    text, edits = split_memories("Chào\n<memory> a </memory><memory></memory><memory pin>b</memory>"
+                                 '<memory_update id="3">c</memory_update><memory_delete id="#4"/>')
+    assert text == "Chào"
+    assert [(e.action, e.id, e.text, e.pin) for e in edits] == [
+        ("add", 0, "a", False), ("add", 0, "b", True), ("update", 3, "c", False), ("delete", 4, "", False)]
+    sample = "Mẫu:\n```xml\n<memory>8GB</memory>\n```\nvà `<memory_delete id=\"1\"/>`"
+    assert split_memories(sample) == (sample, [])
     with pytest.raises(CLIError, match="hết hạn mức"):
         parse_output("claude", json.dumps({"type": "result", "is_error": True, "result": "hết hạn mức"}))
     with pytest.raises(CLIError, match="quota"):
@@ -200,6 +209,10 @@ def test_api_end_to_end(clis):
         assert [m["author"] for m in view["messages"]][0] == "user" and len(view["messages"]) == 3
         assert client.post(path + "/messages", json={"text": "x", "targets": []}).status_code == 422
         assert client.post("/api/chat/memories", json={"text": "Thích trà"}).json()[0]["text"] == "Thích trà"
+        memory = client.get("/api/chat/memories").json()[0]["id"]
+        changed = client.patch(f"/api/chat/memories/{memory}", json={"text": "Thích cà phê", "pinned": True}).json()[0]
+        assert (changed["id"], changed["text"], changed["pinned"]) == (memory, "Thích cà phê", True)
+        assert client.patch("/api/chat/memories/999", json={"pinned": True}).status_code == 404
         assert client.delete(path).status_code == 204 and client.get(path).status_code == 404
         assert "Chat chung" in client.get("/chat").text
 
@@ -229,8 +242,111 @@ def test_mcp_server_shares_the_same_store(tmp_path):
                          input="\n".join(json.dumps({"jsonrpc": "2.0", **r}) for r in requests).encode(),
                          env={**os.environ, "AI_OFFICE_CHAT_DB": str(db)}).stdout.decode()
     replies = {r["id"]: r["result"] for r in map(json.loads, out.splitlines())}
-    assert set(replies) == {1, 2, 3, 4, 5, 6} and len(replies[2]["tools"]) == 3
+    assert set(replies) == {1, 2, 3, 4, 5, 6} and len(replies[2]["tools"]) == 5
     assert "Dùng PostgreSQL" in replies[4]["content"][0]["text"]
     assert "Ra mắt tháng 3" in replies[5]["content"][0]["text"]
     assert replies[6]["isError"]
     assert store.list_memories()[0].source == "codex"
+
+
+def _prompt(store, question):
+    session = store.create_session()
+    store.add_message(session.id, "user", question)
+    return build_prompt(store, session, "gpt", store.messages(session.id))
+
+
+def test_large_memory_keeps_pinned_newest_and_matching(chat):
+    store = chat.store
+    store.add_memory("Luôn trả lời ngắn gọn", "user", pinned=True)
+    store.add_memory("Khách hàng chính là Sao Mai", "user")
+    for n in range(60):
+        store.add_memory(f"Ghi chú số {n}", "user")
+    prompt = _prompt(store, "Viết email cho khách")
+    assert "pinned] Luôn trả lời ngắn gọn" in prompt and "Sao Mai" in prompt and "Ghi chú số 59" in prompt
+    assert "Ghi chú số 5\n" not in prompt and "(50 more entries" in prompt
+
+
+def test_pins_are_bounded(chat):
+    for n in range(MAX_PINNED):
+        chat.store.add_memory(f"ghim {n}", "user", pinned=True)
+    with pytest.raises(PinLimitError):
+        chat.store.add_memory("thêm", "user", pinned=True)
+    assert len(chat.store.list_memories()) == MAX_PINNED  # the refused entry is not half-saved
+
+
+async def test_long_document_is_shortened_and_the_user_is_told(chat, clis):
+    session = chat.store.create_session()
+    await ask(chat, session, "Tên dự án là Sao Mai", "claude")
+    document = "ĐẦU " + "x" * 90_000 + " CUỐI"
+    await ask(chat, session, document, "claude")
+    assert document in clis("claude")[-1]["prompt"]  # the newest message is always sent whole
+    messages = await ask(chat, session, "Điều khoản phạt?", "gpt", "gemini")
+    prompt = clis("codex")[-1]["prompt"]
+    assert "ĐẦU" in prompt and "CUỐI" in prompt and "characters left out here" in prompt
+    assert "Tên dự án là Sao Mai" in prompt and 50_000 < len(prompt) < 70_000
+    question = next(m for m in messages if m.text == "Điều khoản phạt?")
+    assert "1 tin dài" in question.note and question.note not in prompt
+    assert all(not m.note for m in messages if m.id != question.id)
+
+
+async def test_summary_is_announced(chat, clis, monkeypatch):
+    monkeypatch.setattr(hub_module, "HISTORY_CHARS", 2000)
+    session = chat.store.create_session()
+    for n in range(20):
+        chat.store.add_message(session.id, "user", f"tin {n} " + "x" * 200)
+    messages = await ask(chat, session, "Hỏi tiếp", "claude")
+    assert "tóm tắt" in messages[-2].note
+
+
+async def test_assistant_corrects_and_forgets(chat, clis):
+    home = chat.store.add_memory("Sống ở Hà Nội", "claude")
+    tea = chat.store.add_memory("Thích trà", "user")
+    session = chat.store.create_session()
+    reply = (await ask(chat, session, f'ECHO Đã sửa.<memory_update id="{home.id}">Sống ở Đà Nẵng</memory_update>'
+                                      f'<memory_delete id="{tea.id}"/><memory_delete id="999"/>', "gpt"))[-1]
+    assert reply.text == "Đã sửa." and "Sống ở Hà Nội" in reply.note and "Thích trà" in reply.note
+    assert [(m.id, m.text, m.source) for m in chat.store.list_memories()] == [(home.id, "Sống ở Đà Nẵng", "gpt")]
+    assert f"[#{home.id}, {home.day}] Sống ở Đà Nẵng" in _prompt(chat.store, "Tôi sống ở đâu?")
+    assert chat.store.search_memories("Hà") == [] and chat.store.search_memories("Nẵng")
+
+
+def test_stale_edits_and_duplicates(chat):
+    store = chat.store
+    first, second = store.add_memory("a", "user"), store.add_memory("b", "user", pinned=True)
+    assert store.update_memory(first.id, "c", "gpt", expected="cũ") is None
+    assert store.delete_memory(first.id, expected="cũ") is False
+    merged = store.update_memory(first.id, "b", "gpt")
+    assert [m.id for m in store.list_memories()] == [first.id] and merged.pinned
+    assert store.get_memory(second.id) is None
+
+
+def test_old_database_is_upgraded(tmp_path):
+    db = sqlite3.connect(tmp_path / "old.db")
+    db.executescript("""
+CREATE TABLE sessions(id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '',
+  summary_upto INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions(id),
+  author TEXT NOT NULL, text TEXT NOT NULL, error INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE memories(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE, source TEXT NOT NULL,
+  created_at TEXT NOT NULL);
+CREATE VIRTUAL TABLE memories_fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
+INSERT INTO sessions VALUES('s','Cũ','',0,'2026-01-02T03:04:05+00:00');
+INSERT INTO messages VALUES(1,'s','user','chào',0,'2026-01-02T03:04:05+00:00');
+INSERT INTO memories VALUES(1,'Thích trà','user','2026-01-02T03:04:05+00:00');
+INSERT INTO memories_fts(rowid,text) VALUES(1,'Thích trà');""")
+    db.close()
+    ChatStore(tmp_path / "old.db")
+    store = ChatStore(tmp_path / "old.db")
+    assert store.messages("s")[0].text == "chào"
+    assert store.list_memories()[0].day.startswith("2026-01-0") and store.pin_memory(1, True).pinned
+
+
+def test_mcp_tools_update_and_delete(chat):
+    saved = chat.store.add_memory("Dùng MySQL", "claude")
+    listed = call_tool(chat.store, "memory_search", {}, "codex")
+    assert f"#{saved.id}," in listed
+    assert "It was: Dùng MySQL" in call_tool(chat.store, "memory_update", {"id": saved.id, "text": "Dùng PostgreSQL"}, "codex")
+    assert "Dùng PostgreSQL" in call_tool(chat.store, "memory_delete", {"id": saved.id}, "codex")
+    for args in ({"id": saved.id}, {}, {"id": "x"}):
+        with pytest.raises(ValueError):
+            call_tool(chat.store, "memory_delete", args, "codex")

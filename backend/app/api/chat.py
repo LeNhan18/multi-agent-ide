@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.chat.cli import COMMANDS, PROVIDERS, Provider, executable
 from backend.app.chat.hub import ChatHub
-from backend.app.chat.store import Memory, Message, Session
+from backend.app.chat.store import Memory, Message, PinLimitError, Session
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -37,6 +37,11 @@ class SendRequest(BaseModel):
 
 class MemoryRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
+
+
+class MemoryPatch(BaseModel):
+    text: str | None = Field(default=None, min_length=1, max_length=1000)
+    pinned: bool | None = None
 
 
 class SessionView(BaseModel):
@@ -113,6 +118,20 @@ async def memories(chat: ChatHub = Depends(hub)) -> list[Memory]:
 @router.post("/memories", status_code=201)
 async def add_memory(body: MemoryRequest, chat: ChatHub = Depends(hub)) -> list[Memory]:
     chat.store.add_memory(body.text, "user")
+    return chat.store.list_memories()
+
+
+@router.patch("/memories/{memory_id}")
+async def change_memory(memory_id: int, body: MemoryPatch, chat: ChatHub = Depends(hub)) -> list[Memory]:
+    if chat.store.get_memory(memory_id) is None:
+        raise HTTPException(404, "Mục nhớ này không còn nữa.")
+    if body.text is not None and chat.store.update_memory(memory_id, body.text, "user") is None:
+        raise HTTPException(422, "Nội dung trống.")
+    if body.pinned is not None:
+        try:
+            chat.store.pin_memory(memory_id, body.pinned)
+        except PinLimitError as exc:
+            raise HTTPException(409, str(exc)) from exc
     return chat.store.list_memories()
 
 

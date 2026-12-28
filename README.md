@@ -52,12 +52,13 @@ With no custom MCP configuration, select the first agent in **Vận hành chung*
 `run.bat` also serves <http://127.0.0.1:8000/chat>: one conversation and one memory for Claude, GPT and Gemini. It runs the official CLIs with your own sign-in and uses no API key. Install and sign in to the ones you want: `claude` (then `/login`), `codex login`, `agy`.
 
 - Pick one or more assistants per message. Each receives the same history and memory, so switching mid-conversation keeps the thread. Assistants asked together answer independently.
-- An assistant saves a lasting fact when you state one. Add or delete entries in **Bộ nhớ chung**.
-- Long conversations are folded into a summary by the first selected assistant.
+- An assistant saves, corrects or removes a memory when your message calls for it, and the reply lists the change with the old text. Add, edit, pin or delete entries in **Bộ nhớ chung**.
+- Up to 40 entries are sent whole. Beyond that, each question sends the pinned entries (30 at most), the 10 newest and those matching the question. Pin whatever must always apply, such as how to answer.
+- Long conversations are folded into a summary by the first selected assistant. A long message is shortened to its start and end before older messages are left out. A note under your message says when either happens.
 - Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
 - API-key variables are removed from the CLI processes. They start in an empty folder: Claude has no tools, Codex uses its read-only sandbox, and Antigravity uses its terminal sandbox.
 
-To use the same memory inside the CLIs themselves, register the MCP server (`memory_search`, `memory_save`, `chat_history`) with the full path to this repository's Python:
+To use the same memory inside the CLIs themselves, register the MCP server (`memory_search`, `memory_save`, `memory_update`, `memory_delete`, `chat_history`) with the full path to this repository's Python:
 
 ```bash
 claude mcp add --scope user shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.exe -m backend.app.chat.mcp_server

@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 Author = Literal["user", "claude", "gpt", "gemini"]
 MAX_MEMORY_CHARS = 1000
+MAX_PINNED = 30             # pinned entries go into every prompt, so their number is bounded
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
@@ -33,6 +34,16 @@ CREATE TABLE IF NOT EXISTS memories(
   id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE, source TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
 """
+# Columns added after the first release; existing databases gain them on open.
+_ADDED = (
+    ("messages", "note", "TEXT NOT NULL DEFAULT ''"),
+    ("memories", "pinned", "INTEGER NOT NULL DEFAULT 0"),
+    ("memories", "updated_at", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+class PinLimitError(ValueError):
+    """Too many pinned memories; the message is shown to the user."""
 
 
 class Session(BaseModel):
@@ -49,6 +60,7 @@ class Message(BaseModel):
     author: Author
     text: str
     error: bool = False
+    note: str = ""  # shown to the user under the message, never sent to an assistant
     created_at: str
 
 
@@ -56,7 +68,14 @@ class Memory(BaseModel):
     id: int
     text: str
     source: str
+    pinned: bool = False
     created_at: str
+    updated_at: str = ""
+
+    @property
+    def day(self) -> str:
+        """Local date the entry was last written."""
+        return datetime.fromisoformat(self.updated_at or self.created_at).astimezone().date().isoformat()
 
 
 def default_db_path() -> Path:
@@ -67,6 +86,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _clean(text: str) -> str:
+    return " ".join(text.split())[:MAX_MEMORY_CHARS].rstrip()
+
+
 class ChatStore:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else default_db_path()
@@ -74,6 +97,14 @@ class ChatStore:
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
+            for table, column, kind in _ADDED:
+                if column in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
+                    continue
+                try:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column" not in str(exc):  # another process added it first
+                        raise
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -116,13 +147,18 @@ class ChatStore:
             db.execute("UPDATE sessions SET summary=?, summary_upto=? WHERE id=?", (summary, upto, session_id))
 
     # ---------------------------------------------------------------- messages
-    def add_message(self, session_id: str, author: Author, text: str, error: bool = False) -> Message:
+    def add_message(self, session_id: str, author: Author, text: str, error: bool = False, note: str = "") -> Message:
         now = _now()
         with self._db() as db:
-            cur = db.execute("INSERT INTO messages(session_id,author,text,error,created_at) VALUES(?,?,?,?,?)",
-                             (session_id, author, text, int(error), now))
+            cur = db.execute("INSERT INTO messages(session_id,author,text,error,note,created_at) VALUES(?,?,?,?,?,?)",
+                             (session_id, author, text, int(error), note, now))
             db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now, session_id))
-        return Message(id=cur.lastrowid, session_id=session_id, author=author, text=text, error=error, created_at=now)
+        return Message(id=cur.lastrowid, session_id=session_id, author=author, text=text, error=error, note=note,
+                       created_at=now)
+
+    def set_note(self, message_id: int, note: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE messages SET note=? WHERE id=?", (note, message_id))
 
     def messages(self, session_id: str, after: int = 0) -> list[Message]:
         with self._db() as db:
@@ -130,27 +166,89 @@ class ChatStore:
             return [Message(**dict(r)) for r in rows]
 
     # ---------------------------------------------------------------- memory
-    def add_memory(self, text: str, source: str) -> Memory | None:
+    def add_memory(self, text: str, source: str, pinned: bool = False) -> Memory | None:
         """Save one fact. Returns None when it is blank or already stored."""
-        text = " ".join(text.split())[:MAX_MEMORY_CHARS]
+        text = _clean(text)
         if not text:
             return None
         now = _now()
         with self._db() as db:
-            cur = db.execute("INSERT OR IGNORE INTO memories(text,source,created_at) VALUES(?,?,?)", (text, source, now))
+            cur = db.execute("INSERT OR IGNORE INTO memories(text,source,created_at,updated_at) VALUES(?,?,?,?)",
+                             (text, source, now, now))
             if not cur.rowcount:
                 return None
             db.execute("INSERT INTO memories_fts(rowid,text) VALUES(?,?)", (cur.lastrowid, text))
-        return Memory(id=cur.lastrowid, text=text, source=source, created_at=now)
+            if pinned:
+                self._pin(db, cur.lastrowid)
+            return self._memory(db, cur.lastrowid)
+
+    def update_memory(self, memory_id: int, text: str, source: str, expected: str | None = None) -> Memory | None:
+        """Replace an entry's text, keeping its id and pin.
+
+        Returns None when the entry is gone, the text is blank, or it no longer reads ``expected``.
+        If another entry already says the same, that entry is dropped so one remains.
+        """
+        text = _clean(text)
+        if not text:
+            return None
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = self._memory(db, memory_id)
+            if old is None or (expected is not None and old.text != expected):
+                return None
+            twin = db.execute("SELECT id, pinned FROM memories WHERE text=? AND id<>?", (text, memory_id)).fetchone()
+            if twin:
+                self._drop(db, twin["id"])
+            db.execute("UPDATE memories SET text=?, source=?, updated_at=?, pinned=? WHERE id=?",
+                       (text, source, _now(), int(old.pinned or bool(twin and twin["pinned"])), memory_id))
+            db.execute("UPDATE memories_fts SET text=? WHERE rowid=?", (text, memory_id))
+            return self._memory(db, memory_id)
+
+    def pin_memory(self, memory_id: int, pinned: bool) -> Memory | None:
+        """Pinned entries are part of every prompt. Raises PinLimitError when full."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if pinned:
+                self._pin(db, memory_id)
+            else:
+                db.execute("UPDATE memories SET pinned=0 WHERE id=?", (memory_id,))
+            return self._memory(db, memory_id)
+
+    def get_memory(self, memory_id: int) -> Memory | None:
+        with self._db() as db:
+            return self._memory(db, memory_id)
 
     def list_memories(self) -> list[Memory]:
+        """Pinned entries first, then the most recently written."""
         with self._db() as db:
-            return [Memory(**dict(r)) for r in db.execute("SELECT * FROM memories ORDER BY id DESC")]
+            return [Memory(**dict(r)) for r in db.execute(
+                "SELECT * FROM memories ORDER BY pinned DESC, COALESCE(NULLIF(updated_at,''),created_at) DESC, id DESC")]
 
-    def delete_memory(self, memory_id: int) -> None:
+    def delete_memory(self, memory_id: int, expected: str | None = None) -> bool:
         with self._db() as db:
-            db.execute("DELETE FROM memories WHERE id=?", (memory_id,))
-            db.execute("DELETE FROM memories_fts WHERE rowid=?", (memory_id,))
+            db.execute("BEGIN IMMEDIATE")
+            old = self._memory(db, memory_id)
+            if old is None or (expected is not None and old.text != expected):
+                return False
+            self._drop(db, memory_id)
+        return True
+
+    @staticmethod
+    def _memory(db: sqlite3.Connection, memory_id: int) -> Memory | None:
+        row = db.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+        return Memory(**dict(row)) if row else None
+
+    @staticmethod
+    def _drop(db: sqlite3.Connection, memory_id: int) -> None:
+        db.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+        db.execute("DELETE FROM memories_fts WHERE rowid=?", (memory_id,))
+
+    @staticmethod
+    def _pin(db: sqlite3.Connection, memory_id: int) -> None:
+        others = db.execute("SELECT COUNT(*) FROM memories WHERE pinned=1 AND id<>?", (memory_id,)).fetchone()[0]
+        if others >= MAX_PINNED:
+            raise PinLimitError(f"Chỉ ghim được {MAX_PINNED} mục. Hãy bỏ ghim một mục trước.")
+        db.execute("UPDATE memories SET pinned=1 WHERE id=?", (memory_id,))
 
     def search_memories(self, query: str, limit: int = 20) -> list[Memory]:
         """Full-text search that ignores Vietnamese diacritics (except đ/d)."""
