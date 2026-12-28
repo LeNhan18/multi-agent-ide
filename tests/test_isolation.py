@@ -282,3 +282,75 @@ async def test_drafts_stay_out_of_git_status(repo):
     (sub / "a.txt").write_text("a\n")
     await DraftManager(sub).create("chat", "t1")
     assert ".agent-drafts" not in git(repo, "status", "--porcelain", "-uall")
+
+
+async def test_apply_waits_for_conflicts_from_a_stash_or_squash(repo):
+    git(repo, "checkout", "-qb", "other")
+    (repo / "app.py").write_text("other\n")
+    git(repo, "commit", "-qam", "other")
+    git(repo, "checkout", "-q", "main")
+    (repo / "app.py").write_text("main\n")
+    git(repo, "commit", "-qam", "main")
+    manager, draft = await drafted(repo, app__py="ai\n")
+    subprocess.run(["git", "merge", "--squash", "other"], cwd=repo, capture_output=True)
+    (repo / "app.py").write_text("by hand\n")
+    with pytest.raises(DraftBlockedError):
+        await manager.promote(draft, APPROVED, choices={"app.py": "draft"})
+    assert (repo / "app.py").read_text() == "by hand\n"
+
+
+async def test_a_linked_folder_is_not_written_through(folder, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (folder / "link").symlink_to(outside)
+    manager, draft = await drafted(folder)
+    (Path(draft.path) / "link").mkdir()
+    (Path(draft.path) / "link" / "new.txt").write_text("x")
+    with pytest.raises(DraftBlockedError):
+        await manager.promote(draft, APPROVED)
+    assert not list(outside.iterdir())
+
+
+@pytest.mark.parametrize("side, text", [("mine", "MINE=1\n"), ("draft", "AI=1\n")])
+async def test_an_ignored_file_the_user_has_is_a_choice(repo, side, text):
+    (repo / ".gitignore").write_text(".env\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    (repo / ".env").write_text("MINE=1\n")
+    manager, draft = await drafted(repo, __env="AI=1\n", new__txt="x\n")
+    with pytest.raises(DraftConflictError) as exc:
+        await manager.promote(draft, APPROVED)
+    assert exc.value.files == [".env"] and not (repo / "new.txt").exists()
+    await manager.promote(draft, APPROVED, choices={".env": side})
+    assert (repo / ".env").read_text() == text and (repo / "new.txt").exists()
+    assert len(list((repo.parent / "trash").rglob(".env"))) == (side == "draft")
+
+
+async def test_a_retry_after_another_amend_brings_nothing_back(repo):
+    manager, draft = await drafted(repo, new__txt="ai\n")
+    (repo / "z.txt").write_text("z\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "--amend", "-m", "with z")
+    (repo / "new.txt").write_text("in the way\n")
+    with pytest.raises(DraftConflictError):
+        await manager.promote(draft, APPROVED)
+    (repo / "new.txt").unlink()
+    git(repo, "rm", "-q", "z.txt")
+    git(repo, "commit", "-q", "--amend", "-m", "without z")
+    await manager.promote(draft, APPROVED)
+    assert (repo / "new.txt").read_text() == "ai\n" and not (repo / "z.txt").exists()
+    assert "with z" not in git(repo, "log", "--format=%s")
+
+
+async def test_odd_names_can_be_settled(repo):
+    name = 'a "b" ệ.txt'
+    (repo / name).write_text("base\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "odd")
+    manager, draft = await drafted(repo)
+    (Path(draft.path) / name).write_text("ai\n")
+    (repo / name).write_text("mine\n")
+    git(repo, "commit", "-qam", "mine")
+    assert (await manager.changes(draft)).modified == [name]
+    await manager.promote(draft, APPROVED, choices={name: "draft"})
+    assert (repo / name).read_text() == "ai\n"

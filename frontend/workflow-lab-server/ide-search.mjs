@@ -25,8 +25,21 @@ if (replacement !== undefined) {
   for (const name of files) {
     const before = await text(name);
     if (before === null) continue;
-    const count = [...before.matchAll(pattern)].length;
-    const after = before.replace(pattern, regex ? replacement : () => replacement);
+    // Line by line and without empty matches, exactly as the search shows them
+    let count = 0;
+    const after = before.split(/(\r?\n)/).map((line, n) => {
+      if (n % 2) return line;
+      let out = '', at = 0;
+      for (const found of line.matchAll(pattern)) {
+        if (!found[0].length) continue;
+        count++;
+        const names = found.groups ?? {};
+        out += line.slice(at, found.index) + (regex ? replacement.replace(/\$(?:(\$)|(&)|(\d{1,2})|<([^>]+)>)/g, (all, dollar, whole, group, name) =>
+          dollar ? '$' : whole ? found[0] : group ? (Number(group) && Number(group) < found.length ? found[Number(group)] ?? '' : all) : names[name] ?? '') : replacement);
+        at = found.index + found[0].length;
+      }
+      return out + line.slice(at);
+    }).join('');
     if (count && after !== before) parentPort.postMessage({ path: name, before, after, count });
   }
   parentPort.postMessage({ done: true });

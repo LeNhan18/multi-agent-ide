@@ -771,3 +771,21 @@ async def test_unexpected_failure_is_shown_in_the_chat(chat, clis, monkeypatch):
     monkeypatch.setattr(chat, "_choose", broken)
     reply = (await ask(chat, chat.store.create_session(), "chào", "claude"))[-1]
     assert reply.error and "ngoài dự kiến" in reply.text
+
+
+async def test_two_chats_apply_to_one_project_in_turn(chat, clis, tmp_path):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (project / name).write_text("gốc\n", encoding="utf-8")
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+        subprocess.run(["git", *args], cwd=project, check=True)
+    chat.workspaces.grant(str(project))
+    sessions = [chat.store.create_session() for _ in "ab"]
+    for session, name in zip(sessions, ("a.txt", "b.txt")):
+        chat.workspaces.set(session, Workspace(path=str(project), access="edit"))
+        draft, _ = await chat.workspaces.open_draft(chat.store.get_session(session.id))
+        (tmp_path / draft.path / name).write_text("ai\n", encoding="utf-8")
+    await asyncio.gather(*(chat.workspaces.apply(chat.store.get_session(s.id)) for s in sessions))
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout == ""
+    assert [(project / n).read_text() for n in ("a.txt", "b.txt")] == ["ai\n", "ai\n"]

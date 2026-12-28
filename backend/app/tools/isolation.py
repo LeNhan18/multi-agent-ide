@@ -286,10 +286,9 @@ class DraftManager:
         if draft.kind is DraftKind.GIT_WORKTREE:
             await self._own_worktree(path)
             await self._git(path, "add", "-A")
-            _, status, _ = await self._git(path, "diff", "--cached", "--name-status", "--no-renames", draft.base_ref or "HEAD")
-            change = ChangeSet()
-            for line in status.splitlines():
-                code, _, rel = line.partition("\t")
+            _, status, _ = await self._git(path, "diff", "--cached", "--name-status", "--no-renames", "-z", draft.base_ref or "HEAD")
+            change, parts = ChangeSet(), status.split("\0")
+            for code, rel in zip(parts[::2], parts[1::2]):
                 {"A": change.added, "D": change.deleted}.get(code[:1], change.modified).append(rel)
             _, change.diff, _ = await self._git(path, "diff", "--cached", "--no-renames", draft.base_ref or "HEAD")
             # A fresh worktree holds no ignored files, so any found here were made in the draft.
@@ -334,9 +333,11 @@ class DraftManager:
             raise DraftError("Draft can only be promoted after the reviewer verdict is APPROVE.")
         change = await self.changes(draft)
         try:
+            await asyncio.to_thread(self._stay_inside, change)
             if draft.kind is DraftKind.GIT_WORKTREE and not change.is_empty:
+                await asyncio.to_thread(self._check_ignored, draft, change, choices or {})
                 await self._promote_git(draft, approval, message, choices or {})
-                await asyncio.to_thread(self._copy_ignored, draft, change)
+                await asyncio.to_thread(self._copy_ignored, draft, change, choices or {})
             elif not change.is_empty:
                 await asyncio.to_thread(self._promote_snapshot, draft, change, choices or {})
         except OSError as exc:
@@ -357,6 +358,8 @@ class DraftManager:
             where = Path((await self._git(self.root, "rev-parse", "--git-path", state))[1].strip())
             if (where if where.is_absolute() else self.root / where).exists():
                 raise DraftBlockedError("Dự án đang gộp nhánh (merge, rebase hoặc cherry-pick) dở. Hãy làm xong hoặc hủy việc đó rồi áp dụng lại.")
+        if (await self._git(self.root, "ls-files", "--unmerged"))[1].strip():  # from a stash or a squash merge
+            raise DraftBlockedError("Dự án còn tệp đang xung đột chưa xử lý xong. Hãy xử lý và commit rồi áp dụng lại.")
         _, head, _ = await self._git(self.root, "rev-parse", "HEAD")
         follows = (await self._git(self.root, "merge-base", "--is-ancestor", draft.base_ref or "HEAD", "HEAD", check=False))[0] == 0
         now = await self._branch()
@@ -376,15 +379,18 @@ class DraftManager:
                 await self._git(path, "rebase", "--abort", check=False)
                 raise DraftBlockedError("Lịch sử Git của dự án đã đổi ở đúng chỗ AI sửa, nên không áp dụng tự động được. "
                                         "Hãy bỏ bản nháp và nhờ AI làm lại trên bản mới.")
+            draft.base_ref = head.strip()  # the caller stores it, so a retry starts from here
         code, out, err = await self._git(
-            self.root, *identity, "merge", "--no-ff", "--no-edit", "--no-verify", draft.branch or "", check=False
+            self.root, *identity, "-c", "merge.autostash=false", "merge", "--no-ff", "--no-edit", "--no-verify", draft.branch or "", check=False
         )
         if code == 0:
             return
-        _, listed, _ = await self._git(self.root, "diff", "--name-only", "--diff-filter=U", check=False)
-        conflicted = listed.splitlines()
-        if not conflicted:  # refused before starting, usually because of uncommitted work in the same files
-            await self._git(self.root, "merge", "--abort", check=False)
+        _, listed, _ = await self._git(self.root, "diff", "--name-only", "--diff-filter=U", "-z", check=False)
+        conflicted = [rel for rel in listed.split("\0") if rel]
+        merging = (await self._git(self.root, "rev-parse", "--verify", "-q", "MERGE_HEAD", check=False))[0] == 0
+        if not conflicted or not merging:  # refused before starting, usually because of uncommitted work in the same files
+            if merging:
+                await self._git(self.root, "merge", "--abort", check=False)
             blocking = [line.strip() for line in err.splitlines() if line.startswith("\t")]
             raise DraftConflictError(f"Merging {draft.branch} failed: {err.strip() or out.strip()}", blocking)
         if not all(rel in choices for rel in conflicted):
@@ -402,12 +408,42 @@ class DraftManager:
             await self._git(self.root, "merge", "--abort", check=False)
             raise
 
-    def _copy_ignored(self, draft: Draft, change: ChangeSet) -> None:
-        for rel in change.ignored:
-            target = self.root / rel
-            if not target.exists():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(Path(draft.path) / rel, target)
+    def _stay_inside(self, change: ChangeSet) -> None:
+        """A linked folder in the workspace could lead a new file somewhere else."""
+        for rel in change.files:
+            if not (self.root / rel).parent.resolve().is_relative_to(self.root):
+                raise DraftBlockedError(f"Tệp {rel} nằm trong một thư mục liên kết ra ngoài dự án nên không áp dụng được.")
+
+    def _differs(self, draft: Draft, rel: str) -> bool:
+        target = self.root / rel
+        return target.exists() and (not target.is_file() or _sha256(target) != _sha256(Path(draft.path) / rel))
+
+    def _check_ignored(self, draft: Draft, change: ChangeSet, choices: dict[str, str]) -> None:
+        """Git never compares ignored files, so the user's own version is looked at here."""
+        if clash := [rel for rel in change.ignored if rel not in choices and self._differs(draft, rel)]:
+            raise DraftConflictError("Ignored files exist in the main workspace.", clash, True)
+
+    def _copy_ignored(self, draft: Draft, change: ChangeSet, choices: dict[str, str]) -> None:
+        wanted = [rel for rel in change.ignored if not (self._differs(draft, rel) and choices.get(rel) == "mine")]
+        place = self._backup_place()
+        kept = [rel for rel in wanted if (self.root / rel).is_file()]
+        for rel in kept if self.backup else ():
+            (place / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(self.root / rel, place / rel)
+        for rel in wanted:
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(Path(draft.path) / rel, self.root / rel)
+        self._note_backup(place, kept)
+
+    def _backup_place(self) -> Path:
+        stamp = f"{time.strftime('%Y-%m-%dT%H-%M-%S')}-{uuid.uuid4().hex[:8]}"
+        return (self.backup or self.root / SNAPSHOT_DIR / ".backup") / stamp / self.root.name
+
+    def _note_backup(self, place: Path, kept: list[str]) -> None:
+        """Lets the editor list and restore what was overwritten."""
+        if self.backup and kept:
+            (place.parent / "origin.json").write_text(
+                json.dumps({"root": str(self.root), "at": time.time(), "paths": sorted(kept)}), encoding="utf-8")
 
     def _promote_snapshot(self, draft: Draft, change: ChangeSet, choices: dict[str, str]) -> None:
         """All or nothing: new contents are written beside the originals first, and a failure puts them back."""
@@ -427,7 +463,7 @@ class DraftManager:
         if conflicts:
             raise DraftConflictError("Files changed in the main workspace since the draft was created.", conflicts, True)
         mark, staged, kept, done = uuid.uuid4().hex[:8], {}, {}, []
-        place = (self.backup or draft_root.parent / f".{mark}.backup") / f"{time.strftime('%Y-%m-%dT%H-%M-%S')}-{mark}" / self.root.name
+        place = self._backup_place()
         try:
             for rel in wanted:
                 target = self.root / rel
@@ -445,9 +481,7 @@ class DraftManager:
                 else:
                     (self.root / rel).unlink(missing_ok=True)
                 done.append(rel)
-            if self.backup and kept:  # lets the editor list and restore them
-                (place.parent / "origin.json").write_text(json.dumps({"root": str(self.root), "at": time.time(),
-                                                                    "paths": sorted(kept)}), encoding="utf-8")
+            self._note_backup(place, list(kept))
         except OSError:
             for rel in done:
                 if rel in kept:
@@ -459,7 +493,7 @@ class DraftManager:
             for temporary in staged.values():
                 temporary.unlink(missing_ok=True)
             if self.backup is None:
-                shutil.rmtree(draft_root.parent / f".{mark}.backup", ignore_errors=True)
+                shutil.rmtree(place.parent, ignore_errors=True)
 
     async def clear(self, agent_id: str, task_id: str) -> None:
         """Remove whatever a draft left behind when the app was closed before anyone recorded it."""

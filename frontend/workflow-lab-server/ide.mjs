@@ -309,7 +309,10 @@ export function createIde(origin, {
       }
       if (tracked.length) await listed(['checkout', '-q'], tracked);
     } else if (action === 'ours' || action === 'theirs') {
-      for (const p of paths) {
+      const clash = new Set((await status(root)).changed.filter(c => c.state === '!').map(c => c.path));
+      for (const p of paths.filter(p => clash.has(p))) {
+        const target = await locate(root, p, { write: true });
+        if (await lstat(target).catch(() => null)) await toTrash(root, target, true); // it may hold work done by hand
         // A side that deleted the file has no version to check out.
         const taken = await git(root, ['checkout', '--' + action, '--', p]).then(() => true, () => false);
         await git(root, taken ? ['add', '--', p] : ['rm', '-q', '--force', '--', p]);
@@ -398,15 +401,15 @@ export function createIde(origin, {
     if (typeof body.replacement !== 'string' || body.replacement.length > 10_000 || !Array.isArray(body.paths)) throw new Problem('Yêu cầu không hợp lệ.');
     for (const p of body.paths) await locate(root, p, { write: true });
     const { results } = await look(root, { ...body, include: '' });
-    let count = 0;
+    let count = 0, files = 0;
     for (const r of results) {
       const target = await locate(root, r.path, { write: true }), current = await readFile(target);
       if (current.toString('utf8') !== r.before || !Buffer.from(r.before).equals(current)) continue; // changed meanwhile, or not UTF-8
       await toTrash(root, target, true);
       await save(root, { path: r.path, text: r.after });
-      count += r.count;
+      count += r.count; files++;
     }
-    return { files: results.length, count };
+    return { files, count, skipped: results.length - files };
   }
 
   // ------------------------------------------------------- events, terminals

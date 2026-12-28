@@ -93,10 +93,21 @@ try {
   assert.equal((await get('search', { q: 'm.t = \\d', regex: '1' })).results.length, 1);
   await get('search', { q: '(', regex: '1' }, 400);
   writeFileSync(path.join(root, 'thay.txt'), 'gia $1 GIA\r\ngia_x');
-  assert.deepEqual(await act('replace', { q: 'gia', word: true, replacement: '$& giá', paths: ['thay.txt'] }), { files: 1, count: 2 });
+  assert.deepEqual(await act('replace', { q: 'gia', word: true, replacement: '$& giá', paths: ['thay.txt'] }), { files: 1, count: 2, skipped: 0 });
   assert.equal(readFileSync(path.join(root, 'thay.txt'), 'utf8'), '$& giá $1 $& giá\r\ngia_x');
   await act('replace', { q: '(\\w+)_x', regex: true, replacement: '[$1]', paths: ['thay.txt'] });
   assert.match(readFileSync(path.join(root, 'thay.txt'), 'utf8'), /\[gia\]$/);
+  // Replacing changes exactly what the search shows, line by line
+  const rows = 'foo; \r\nfoo;\nfoo\n';
+  for (const [q, to, wanted] of [['^foo', 'x', 'x; \r\nx;\nx\n'], ['\\s+$', '', 'foo;\r\nfoo;\nfoo\n'], [';$', '', 'foo; \r\nfoo\nfoo\n'], ['x*', '-', rows], ['(?<a>f)(o+)', '$2$<a>$$$&$9', 'oof$foo$9; \r\noof$foo$9;\noof$foo$9\n']]) {
+    writeFileSync(path.join(root, 'dong.txt'), rows);
+    const shown = (await get('search', { q, regex: '1', include: 'dong.txt' })).results[0]?.matches.length ?? 0;
+    assert.equal((await act('replace', { q, regex: true, replacement: to, paths: ['dong.txt'] })).count, shown);
+    assert.equal(readFileSync(path.join(root, 'dong.txt'), 'utf8'), wanted);
+  }
+  writeFileSync(path.join(root, 'dong.txt'), Buffer.from([0x66, 0x6f, 0x6f, 0xe9]));
+  assert.deepEqual(await act('replace', { q: 'foo', replacement: 'x', paths: ['dong.txt'] }), { files: 0, count: 0, skipped: 1 });
+  rmSync(path.join(root, 'dong.txt'));
   await act('replace', { q: 'a', replacement: 'b', paths: ['../khác/mat.txt'] }, 403);
   rmSync(path.join(root, 'thay.txt'));
   writeFileSync(path.join(root, 'vi.txt'), 'con đường mòn, đường\nđườngray');
@@ -142,7 +153,10 @@ try {
   assert.match(merging.message, /^Merge branch/);
   assert.equal((await act('git', { action: 'abort' })).doing, '');
   await act('git', { action: 'merge', name: 'tinh-nang/x' });
+  writeFileSync(path.join(root, 'src/a.js'), 'sửa tay');
   merging = await act('git', { action: 'theirs', paths: ['src/a.js'] });
+  const [kept] = (await get('trash')).items;
+  assert.equal(readFileSync(path.join(trash, kept.from, 'dự án', kept.path), 'utf8'), 'sửa tay');
   assert.equal(readFileSync(path.join(root, 'src/a.js'), 'utf8'), 'nhánh\n');
   assert.equal((await act('git', { action: 'commit', message: merging.message })).doing, '');
   await act('git', { action: 'merge', name: '--abort' }, 400);

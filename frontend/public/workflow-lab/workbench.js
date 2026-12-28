@@ -136,16 +136,20 @@ const docs = new Map();
 const isDirty = doc => doc && doc.model.getAlternativeVersionId() !== doc.savedAt;
 const uri = path => monaco.Uri.from({scheme: 'file', path: '/' + path});
 // Unsaved text is also kept in the browser, so a crash or a closed window does not lose it.
-const backupKey = () => 'unsaved:' + (root?.path ?? ''); let backupTimer = 0;
-function backup() {
- clearTimeout(backupTimer); backupTimer = setTimeout(() => {
+// Each browser tab keeps its own copy; a tab holds a lock while it is open, so only those of closed tabs are restored.
+const tabName = Math.random().toString(36).slice(2, 10), alive = navigator.locks ? new Promise(ok => navigator.locks.request('ai-office-tab-' + tabName, () => { ok(); return new Promise(() => {}); })) : null;
+const backupKey = () => 'unsaved:' + (root?.path ?? '') + '|' + tabName; let backupTimer = 0;
+function backupNow() {
+  clearTimeout(backupTimer);
   const kept = [...docs.values()].filter(isDirty).map(d => ({path: d.path, text: d.model.getValue(), hash: d.hash, bom: d.bom, untitled: d.untitled})).filter(d => d.text.length < 1e6);
   if (kept.length) store(backupKey(), kept); else try { localStorage.removeItem('ai-office-wb-' + backupKey()); } catch {}
- }, 400);
 }
+function backup() { clearTimeout(backupTimer); backupTimer = setTimeout(backupNow, 400); }
+addEventListener('pagehide', () => { if (docs.size) backupNow(); });
 async function restoreUnsaved() {
- let count = 0;
- for (const kept of load(backupKey()) ?? []) {
+ let count = 0; const found = [], open = new Set(((await navigator.locks?.query())?.held ?? []).map(l => l.name));
+ try { for (const name of Object.keys(localStorage)) { const prefix = 'ai-office-wb-unsaved:' + root.path; if (name !== prefix && !name.startsWith(prefix + '|')) continue; if (open.has('ai-office-tab-' + name.slice(prefix.length + 1))) continue; found.push(...load(name.slice('ai-office-wb-'.length)) ?? []); localStorage.removeItem(name); } } catch {}
+ for (const kept of found) {
   if (docs.has(kept.path)) continue;
   try {
    const file = kept.untitled ? {kind: 'text', text: ''} : await get('file', {path: kept.path}).catch(() => ({kind: 'text', text: '', bom: kept.bom}));
@@ -154,14 +158,14 @@ async function restoreUnsaved() {
    const doc = makeDoc(kept.path, {...file, hash: kept.untitled ? undefined : kept.hash, untitled: kept.untitled}); doc.model.setValue(kept.text); doc.savedAt = -1; addTab({kind: 'file', path: kept.path}); count++;
   } catch {}
  }
- if (count) say(`Đã khôi phục ${count} tệp chưa lưu từ lần trước.`);
+ backupNow(); if (count) say(`Đã khôi phục ${count} tệp chưa lưu từ lần trước.`);
 }
 function makeDoc(path, file) {
  monaco.editor.getModel(uri(path))?.dispose();
  const doc = {path, model: monaco.editor.createModel(file.text, undefined, uri(path)), hash: file.hash, bom: file.bom, view: null, untitled: file.untitled};
  doc.savedAt = file.untitled && file.text ? -1 : doc.model.getAlternativeVersionId();
  let timer = 0;
- doc.model.onDidChangeContent(() => { if (isDirty(doc) && !doc.untitled && !tabs.some(t => t.path === path)) tabs.push({kind: 'file', path}); drawTabs(); backup(); markSoon(); if (active?.kind === 'preview' && active.path === path) drawPreview(path); clearTimeout(timer); if (prefs.autosave && !doc.untitled) timer = setTimeout(() => { if (isDirty(doc)) save(doc); }, 1200); });
+ doc.model.onDidChangeContent(() => { if (!doc.loading && isDirty(doc) && !doc.untitled && !tabs.some(t => t.path === path)) tabs.push({kind: 'file', path}); drawTabs(); backup(); markSoon(); if (active?.kind === 'preview' && active.path === path) drawPreview(path); clearTimeout(timer); if (prefs.autosave && !doc.untitled) timer = setTimeout(() => { if (isDirty(doc)) save(doc); }, 1200); });
  docs.set(path, doc); return doc;
 }
 // Rename, references and Go to Definition need the other JavaScript and TypeScript files too.
@@ -279,16 +283,19 @@ async function saveAs(doc) {
  catch (error) { say(error.code === 'changed' ? 'Đã có tệp trùng tên.' : error.message, true); return false; }
  const tab = tabs.find(t => t.path === doc.path); doc.savedAt = doc.model.getAlternativeVersionId(); await close(tab, true); await openFile(path); refreshTree(); return true;
 }
+// Files read only for their symbols have no tab. When one goes away on disk, so does its copy here.
+function forget(doc) { if (docs.get(doc.path) === doc) docs.delete(doc.path); doc.model.dispose(); }
+const forgetUnder = path => { for (const d of [...docs.values()]) if ((d.path === path || d.path.startsWith(path + '/')) && !tabs.some(t => t.path === d.path)) forget(d); };
 async function reload(doc, force = false) {
  if (doc.untitled || (isDirty(doc) && !force && !doc.gone)) return false;
- let file; try { file = await get('file', {path: doc.path}); } catch (error) { if (error.code === 'missing') { if (!doc.gone) { doc.gone = true; doc.wasClean = !isDirty(doc); doc.was = doc.hash; doc.hash = null; doc.savedAt = -1; drawTabs(); } } return false; }
+ let file; try { file = await get('file', {path: doc.path}); } catch (error) { if (error.code === 'missing' && !tabs.some(t => t.path === doc.path)) forget(doc); else if (error.code === 'missing') { if (!doc.gone) { doc.gone = true; doc.wasClean = !isDirty(doc); doc.was = doc.hash; doc.hash = null; doc.savedAt = -1; drawTabs(); } } return false; }
  if (doc.gone) { doc.gone = false; doc.hash = doc.was; if (doc.wasClean) force = true; drawTabs(); }
  if (file.kind !== 'text' || (file.hash === doc.hash && !force) || (isDirty(doc) && !force) || doc.model.isDisposed()) return false;
  const at = active?.path === doc.path ? code.saveViewState() : null;
  doc.hash = file.hash; doc.bom = file.bom;
  // An edit instead of a new value, so the change can be undone
- if (doc.model.getValue() !== file.text) { doc.model.pushStackElement(); doc.model.pushEditOperations([], [{range: doc.model.getFullModelRange(), text: file.text}], () => null); doc.model.pushStackElement(); }
- doc.savedAt = doc.model.getAlternativeVersionId(); if (at) code.restoreViewState(at); drawTabs(); return true;
+ doc.loading = true; if (doc.model.getValue() !== file.text) { doc.model.pushStackElement(); doc.model.pushEditOperations([], [{range: doc.model.getFullModelRange(), text: file.text}], () => null); doc.model.pushStackElement(); }
+ doc.loading = false; doc.savedAt = doc.model.getAlternativeVersionId(); if (at) code.restoreViewState(at); drawTabs(); return true;
 }
 async function newFile(text = '', name) {
  await start(); let path = name; while (!path || docs.has(path)) path = 'Chưa đặt tên ' + ++untitled + (name ? ' ' + name : '.txt');
@@ -326,13 +333,14 @@ async function copy(text) { try { await navigator.clipboard.writeText(text); say
 
 /* ---------- Preview ---------- */
 // Markdown becomes DOM nodes and text, never HTML, so a file cannot run anything here.
+const decoded = text => { try { return decodeURIComponent(text); } catch { return text; } };
 function inline(text, from) {
  const out = [], pattern = /`([^`\n]+)`|!\[([^\]\n]*)\]\(([^)\s]+)[^)]*\)|\[([^\]\n]+)\]\(([^)\s]+)[^)]*\)|\*\*(.+?)\*\*|~~(.+?)~~|(?<![\w*])[*_]([^*_\n]+)[*_](?![\w*])|(https?:\/\/[^\s<>()]+)/g; let at = 0, m;
  const local = link => { const parts = (link[0] === '/' ? '' : dir(from)).split('/'); for (const p of link.split('#')[0].split('/')) if (p === '..') parts.pop(); else if (p && p !== '.') parts.push(p); return parts.filter(Boolean).join('/'); };
- const link = (label, href) => /^https?:/i.test(href) ? el('a', {href, target: '_blank', rel: 'noopener noreferrer'}, ...label) : href[0] === '#' || /^[a-z][a-z0-9+.-]*:/i.test(href) ? el('span', {}, ...label) : el('a', {href: '#', onclick: e => { e.preventDefault(); openFile(decodeURIComponent(local(href))); }}, ...label);
+ const link = (label, href) => /^https?:/i.test(href) ? el('a', {href, target: '_blank', rel: 'noopener noreferrer'}, ...label) : href[0] === '#' || /^[a-z][a-z0-9+.-]*:/i.test(href) ? el('span', {}, ...label) : el('a', {href: '#', onclick: e => { e.preventDefault(); openFile(decoded(local(href))); }}, ...label);
  while ((m = pattern.exec(text))) {
   out.push(text.slice(at, m.index)); at = pattern.lastIndex;
-  out.push(m[1] !== undefined ? el('code', {textContent: m[1]}) : m[3] !== undefined ? /^https?:/i.test(m[3]) ? link([m[2] || m[3]], m[3]) : el('img', {alt: m[2], loading: 'lazy', src: '/api/ide/raw?' + new URLSearchParams({id: root?.id ?? '', path: decodeURIComponent(local(m[3]))})}) : m[5] !== undefined ? link(inline(m[4], from), m[5]) : m[6] !== undefined ? el('strong', {}, ...inline(m[6], from)) : m[7] !== undefined ? el('del', {}, ...inline(m[7], from)) : m[8] !== undefined ? el('em', {}, ...inline(m[8], from)) : link([m[9]], m[9]));
+  out.push(m[1] !== undefined ? el('code', {textContent: m[1]}) : m[3] !== undefined ? /^https?:/i.test(m[3]) ? link([m[2] || m[3]], m[3]) : el('img', {alt: m[2], loading: 'lazy', src: '/api/ide/raw?' + new URLSearchParams({id: root?.id ?? '', path: decoded(local(m[3]))})}) : m[5] !== undefined ? link(inline(m[4], from), m[5]) : m[6] !== undefined ? el('strong', {}, ...inline(m[6], from)) : m[7] !== undefined ? el('del', {}, ...inline(m[7], from)) : m[8] !== undefined ? el('em', {}, ...inline(m[8], from)) : link([m[9]], m[9]));
  }
  return [...out, text.slice(at)].filter(x => x !== '');
 }
@@ -360,10 +368,10 @@ function markdown(text, from) {
  }
  flush(); return out;
 }
-let previewUrl = '';
 function drawPreview(path) {
- const doc = docs.get(path), box = by('wb-read'); if (!doc) return; URL.revokeObjectURL(previewUrl);
- if (/\.svg$/i.test(path)) { previewUrl = URL.createObjectURL(new Blob([doc.model.getValue()], {type: 'image/svg+xml'})); box.replaceChildren(el('img', {src: previewUrl, alt: base(path)})); return; }
+ const doc = docs.get(path), box = by('wb-read'); if (!doc) return;
+ if (/\.svg$/i.test(path)) { box.replaceChildren(el('img', {src: 'data:image/svg+xml,' + encodeURIComponent(doc.model.getValue()), // never a blob: address, which could run the file's script as this page
+   alt: base(path)})); return; }
  const top = box.scrollTop; box.replaceChildren(el('article', {}, ...markdown(doc.model.getValue(), path))); box.scrollTop = top;
 }
 
@@ -394,7 +402,7 @@ function drawTree() {
  body.scrollTop = top; if (focused) body.focus({preventScroll: true});
 }
 const dropZone = folder => ({ondragover: e => { if (e.dataTransfer.types.includes('text/x-office-path')) { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.add('drop'); } }, ondragleave: e => e.currentTarget.classList.remove('drop'),
- ondrop: e => { const path = e.dataTransfer.getData('text/x-office-path'); e.currentTarget.classList.remove('drop'); if (!path) return; e.preventDefault(); e.stopPropagation(); const to = (folder ? folder + '/' : '') + base(path); if (to !== path && !folder.startsWith(path)) moveEntry(path, to); }});
+ ondrop: e => { const path = e.dataTransfer.getData('text/x-office-path'); e.currentTarget.classList.remove('drop'); if (!path) return; e.preventDefault(); e.stopPropagation(); const to = (folder ? folder + '/' : '') + base(path); if (to !== path && folder !== path && !folder.startsWith(path + '/')) moveEntry(path, to); }});
 function treeKeys(e) {
  const rows = [...e.currentTarget.querySelectorAll('.wb-row')], n = rows.findIndex(r => r.dataset.path === picked), row = rows[n], open = row?.getAttribute('aria-expanded');
  const go = r => { if (!r) return; picked = r.dataset.path; drawTree(); by('wb-files').querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest'}); };
@@ -418,7 +426,7 @@ const renameEntry = guard(async path => {
 const moveEntry = guard(async (path, to) => {
  const affected = tabs.filter(t => t.path === path || t.path.startsWith(path + '/'));
  if (affected.some(t => isDirty(docs.get(t.path)))) throw new Failed('Hãy lưu tệp trước khi đổi tên.');
- await call('move', {from: path, to}); const again = affected.filter(t => t.kind === 'file').map(t => to + t.path.slice(path.length)); await closeAll(affected);
+ await call('move', {from: path, to}); const again = affected.filter(t => t.kind === 'file').map(t => to + t.path.slice(path.length)); await closeAll(affected); forgetUnder(path);
  for (const p of again) await openFile(p); if (opened.delete(path)) opened.add(to); branches.delete(path); picked = to; await refreshTree(); refreshGit();
 });
 const duplicate = guard(async path => { const name = base(path), dot = name.lastIndexOf('.'), start = path.slice(0, path.length - name.length) + (dot > 0 ? name.slice(0, dot) : name), end = dot > 0 ? name.slice(dot) : ''; const to = await ask({title: 'Nhân bản ' + name, value: start + ' - bản sao' + end, actions: [['ok', 'Tạo bản sao']]}); if (to) { await call('copy', {from: path, to}); await refreshTree(); refreshGit(); } });
@@ -426,7 +434,7 @@ const deleteEntry = guard(async path => {
  if (!await ask({title: 'Xóa ' + base(path) + '?', text: 'Lấy lại được bằng lệnh Khôi phục tệp đã xóa.', actions: [['ok', 'Xóa']]})) return;
  const doc = docs.get(path), inside = [...docs.values()].filter(d => d.path.startsWith(path + '/') && isDirty(d));
  if (inside.length) { for (const d of inside) if (!await save(d)) return; }
- await call('remove', {path, text: isDirty(doc) ? doc.model.getValue() : undefined}); for (const t of tabs.filter(t => t.path === path || t.path.startsWith(path + '/'))) await close(t, true); opened.delete(path); picked = dir(path); await refreshTree(); refreshGit(); say('Đã xóa ' + path);
+ await call('remove', {path, text: isDirty(doc) ? doc.model.getValue() : undefined}); for (const t of tabs.filter(t => t.path === path || t.path.startsWith(path + '/'))) await close(t, true); forgetUnder(path); opened.delete(path); picked = dir(path); await refreshTree(); refreshGit(); say('Đã xóa ' + path);
 });
 async function reveal(path) {
  if (!path || !root || docs.get(path)?.untitled) return; picked = path;
@@ -447,7 +455,7 @@ const replaceIn = guard(async paths => {
  const dirty = [...docs.values()].filter(d => paths.includes(d.path) && isDirty(d));
  if (!await ask({title: `Thay ${cut ? 'mọi chỗ khớp' : total + ' chỗ'} trong ${paths.length} tệp?`, text: `"${q}" thành "${replacement}"` + (dirty.length ? `\n${dirty.length} tệp chưa lưu sẽ được lưu trước.` : '') + '\nBản cũ lấy lại được bằng lệnh Khôi phục tệp đã xóa.', actions: [['ok', 'Thay']]})) return;
  for (const d of dirty) if (!await save(d)) return;
- const done = await call('replace', {q, replacement, paths, ...flags}); await Promise.all([...docs.values()].map(d => reload(d))); await search(); refreshGit(); say(`Đã thay ${done.count} chỗ trong ${done.files} tệp.`);
+ const done = await call('replace', {q, replacement, paths, ...flags}); await Promise.all([...docs.values()].map(d => reload(d))); await search(); refreshGit(); say(`Đã thay ${done.count} chỗ trong ${done.files} tệp.` + (done.skipped ? ` Bỏ qua ${done.skipped} tệp không phải UTF-8 hoặc vừa thay đổi.` : ''));
 });
 const search = guard(async () => {
  found = []; by('wb-replace-all').disabled = true;
@@ -476,7 +484,7 @@ function setGit(state) {
 }
 // Git works on what is on disk, so unsaved tabs are settled first.
 async function settle(action) {
- const dirty = [...docs.values()].filter(d => !d.untitled && isDirty(d)); if (!dirty.length || !['stage', 'commit', 'checkout', 'track', 'branch', 'merge', 'pull', 'continue', 'stash', 'unstash'].includes(action)) return true;
+ const dirty = [...docs.values()].filter(d => !d.untitled && !d.gone && isDirty(d)); if (!dirty.length || !['stage', 'commit', 'checkout', 'track', 'branch', 'merge', 'pull', 'continue', 'stash', 'unstash'].includes(action)) return true;
  const choice = await ask({title: `Lưu ${dirty.length} tệp trước khi tiếp tục?`, text: dirty.map(d => d.path).join('\n') + '\n\nGit chỉ thấy phần đã lưu.', actions: [['save', 'Lưu rồi tiếp tục'], ['skip', 'Bỏ qua phần chưa lưu']]});
  if (choice === 'save') { for (const d of dirty) if (!await save(d)) return false; } return Boolean(choice);
 }
@@ -685,7 +693,7 @@ function offer() {
 /* ---------- Commands and quick open ---------- */
 const COMMANDS = {
  open: ['Mở thư mục…', () => quick('folders'), 'Ctrl+O'], file: ['Tìm tệp theo tên', () => quick('files'), 'Ctrl+P'], commands: ['Hiện mọi lệnh', () => quick('commands'), 'Ctrl+Shift+P'], new: ['Tệp mới', () => newFile(), 'Alt+N'],
- save: ['Lưu', () => save(docs.get(active?.path)), 'Ctrl+S'], 'save-all': ['Lưu tất cả', async () => { for (const d of docs.values()) if (isDirty(d) && !await save(d)) return; }, 'Ctrl+Alt+S'], close: ['Đóng tab', () => active && close(active), 'Alt+W'], line: ['Đi tới dòng…', () => quick('line'), 'Ctrl+G'], symbol: ['Đi tới hàm, lớp trong tệp', () => { code.focus(); code.trigger('', 'editor.action.quickOutline'); }, 'Ctrl+Shift+O'],
+ save: ['Lưu', () => save(docs.get(active?.path)), 'Ctrl+S'], 'save-all': ['Lưu tất cả', async () => { for (const d of [...docs.values()]) if (isDirty(d) && !d.gone && !await save(d)) return; }, 'Ctrl+Alt+S'], close: ['Đóng tab', () => active && close(active), 'Alt+W'], line: ['Đi tới dòng…', () => quick('line'), 'Ctrl+G'], symbol: ['Đi tới hàm, lớp trong tệp', () => { code.focus(); code.trigger('', 'editor.action.quickOutline'); }, 'Ctrl+Shift+O'],
  files: ['Xem: Tệp', () => side('files'), 'Ctrl+Shift+E'], search: ['Tìm trong dự án', () => { const s = selection(); side('search'); if (s?.some && !s.text.includes('\n')) { by('wb-query').value = s.text; search(); } by('wb-query').select(); }, 'Ctrl+Shift+F'], git: ['Xem: Git', () => side('git'), 'Ctrl+Shift+G'], sidebar: ['Ẩn hoặc hiện thanh bên', () => side(wb.classList.contains('no-side') ? prefs.view : false), 'Ctrl+B'],
  terminal: ['Ẩn hoặc hiện terminal', togglePanel, 'Ctrl+`'], 'new-terminal': ['Terminal mới', () => openTerm()], script: ['Chạy script của dự án (package.json)…', () => quick('scripts')], preview: ['Xem trước Markdown hoặc SVG', () => { if (/\.(md|markdown|svg)$/i.test(active.path)) return show(addTab({kind: 'preview', path: active.path})); say('Chỉ xem trước được Markdown và SVG.', true); }, 'Ctrl+Shift+V'], 'file-history': ['Git: Lịch sử tệp đang mở', () => quick('history', '', active.path)], reopen: ['Mở lại tab vừa đóng', () => { const p = shut.pop(); if (p) openFile(p); }, 'Alt+Shift+T'], back: ['Về tệp trước', () => go(-1), 'Alt+Left'], forward: ['Tới tệp sau', () => go(1), 'Alt+Right'], 'next-tab': ['Tab kế tiếp', () => turn(1), 'Alt+PageDown'], 'last-tab': ['Tab trước đó', () => turn(-1), 'Alt+PageUp'],
  claude: ['Chạy Claude Code trong terminal', () => openTerm('claude')], codex: ['Chạy Codex trong terminal', () => openTerm('codex')], agy: ['Chạy Antigravity (Gemini) trong terminal', () => openTerm('agy')],
@@ -759,6 +767,7 @@ async function openRoot(path, quiet = false) {
  const next = await call('open', {path}); if (root?.id === next.id) return;
  if (!await closeAll([...tabs])) return;
  events?.close(); for (const t of [...terms.values()]) { t.ended = true; dropTerm(t); }
+ if (root) backupNow(); for (const doc of docs.values()) doc.model.dispose(); docs.clear(); shut.length = trail.length = 0; step = -1; recent.clear();
  root = {id: next.id, path: next.path, name: next.name}; branches.clear(); opened = new Set(load('dirs:' + root.path) ?? []); picked = ''; gitState = null; marks = new Map(); message = load('message:' + root.path) ?? ''; by('wb-hits').replaceChildren(); by('wb-found').textContent = '';
  store('root', root.path); if (!quiet) side('files'); listen(); refreshTree(); refreshGit(); hello(); if (chatReady) post({type: 'ai-office:project', path: root.path});
  for (const t of next.terminals) { const view = attach(t); shownTerm = view; replay(view); } if (next.terminals.length) { by('wb-panel').hidden = false; panelView = 'term'; } drawPanel();

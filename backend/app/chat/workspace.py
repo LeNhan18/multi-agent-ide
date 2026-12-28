@@ -6,6 +6,7 @@ and only when they equal a line the user wrote.
 """
 from __future__ import annotations
 
+import asyncio
 import getpass
 import json
 import os
@@ -203,6 +204,7 @@ class Workspaces:
 
     def __init__(self, store: ChatStore) -> None:
         self.store = store
+        self._locks: dict[str, asyncio.Lock] = {}
         with store._db() as db:
             known = db.execute("SELECT 1 FROM sqlite_master WHERE name='folder_grants'").fetchone()
             db.execute("CREATE TABLE IF NOT EXISTS folder_grants(path TEXT PRIMARY KEY)")
@@ -242,6 +244,10 @@ class Workspaces:
     def _manager(self, session: Session) -> DraftManager:
         return DraftManager(json.loads(session.workspace)["path"], backup=self.store.path.parent / "trash")
 
+    def _project(self, session: Session) -> asyncio.Lock:
+        """Two chats may work on one project; what touches its files and Git index takes turns."""
+        return self._locks.setdefault(os.path.normcase(json.loads(session.workspace)["path"]), asyncio.Lock())
+
     def set(self, session: Session, workspace: Workspace | None) -> None:
         if session.draft:
             raise WorkspaceError("Bản nháp đang chờ duyệt. Hãy áp dụng hoặc bỏ bản nháp trước khi đổi thư mục hay quyền.")
@@ -255,8 +261,9 @@ class Workspaces:
         if draft := self.draft(session):
             return draft, ""
         manager = self._manager(session)
-        await manager.clear("chat", session.id[:12])  # none is recorded, so a leftover holds no work
-        draft = await manager.create("chat", session.id[:12])
+        async with self._project(session):
+            await manager.clear("chat", session.id[:12])  # none is recorded, so a leftover holds no work
+            draft = await manager.create("chat", session.id[:12])
         self.store.set_draft(session.id, draft.model_dump_json())
         unsaved = await manager.uncommitted() if draft.kind is DraftKind.GIT_WORKTREE else 0
         return draft, (f"Bản nháp lấy từ commit mới nhất; {unsaved} tệp chưa commit của bạn không có trong đó."
@@ -264,8 +271,9 @@ class Workspaces:
 
     async def temporary(self, session: Session, name: str) -> tuple[DraftManager, Draft]:
         manager = self._manager(session)
-        await manager.clear(name, session.id[:12])
-        return manager, await manager.create(name, session.id[:12])
+        async with self._project(session):
+            await manager.clear(name, session.id[:12])
+            return manager, await manager.create(name, session.id[:12])
 
     async def changes(self, session: Session) -> ChangeSet | None:
         draft = self.draft(session)
@@ -292,7 +300,11 @@ class Workspaces:
             raise WorkspaceError("Không còn bản nháp nào.")
         approval = Approval(reviewer_role="user", reviewer_verdict="APPROVE", approved_by=getpass.getuser())
         try:
-            change = await self._manager(session).promote(draft, approval, f"AI Office: {session.title}", choices)
+            async with self._project(session):
+                try:
+                    change = await self._manager(session).promote(draft, approval, f"AI Office: {session.title}", choices)
+                finally:
+                    self.store.set_draft(session.id, draft.model_dump_json())  # its base may have moved
         except DraftConflictError as exc:
             if exc.choosable:
                 raise ConflictError(exc.files) from exc
@@ -309,7 +321,8 @@ class Workspaces:
     async def discard(self, session: Session) -> None:
         if draft := self.draft(session):
             try:
-                await self._manager(session).discard(draft)
+                async with self._project(session):
+                    await self._manager(session).discard(draft)
             except DraftError as exc:
                 if Path(draft.path).exists():
                     raise WorkspaceError(f"Chưa xóa được bản nháp: {exc}") from exc
