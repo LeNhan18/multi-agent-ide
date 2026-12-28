@@ -158,7 +158,7 @@ dialog::backdrop{background:#0008}
 </form></dialog>
 <dialog id="changes" aria-labelledby="changes-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="changes-title" class="grow">Thay đổi chờ duyệt</h2><button type="button" id="changes-close">Đóng</button></div>
-  <p class="hint" id="changes-note"></p><div id="diff" tabindex="0"></div><div class="hint" id="changes-status" role="status"></div>
+  <p class="hint" id="changes-note"></p><div id="sides" style="display:grid;gap:8px"></div><div id="diff" tabindex="0"></div><div class="hint" id="changes-status" role="status"></div>
   <div class="row" style="padding:0"><button type="button" class="primary" id="apply">Áp dụng vào thư mục</button><button type="button" id="discard">Bỏ bản nháp</button></div>
 </div></dialog>
 <dialog id="skills" aria-labelledby="skills-title"><div class="dlg">
@@ -384,11 +384,16 @@ $('place-clear').onclick=placeGuard(async()=>{await api('/sessions/'+current+'/w
 const changeGuard=fn=>async(...a)=>{$('changes-status').textContent='';$('apply').disabled=$('discard').disabled=true;try{return await fn(...a)}catch(e){$('changes-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}finally{$('apply').disabled=$('discard').disabled=false}};
 $('review-open').onclick=guard(async()=>{
   const d=await api('/sessions/'+current+'/draft');if(!d){await refresh();return}
-  $('changes-note').textContent=d.files.length+' tệp: '+d.files.map(f=>f+(d.added.includes(f)?' (mới)':d.deleted.includes(f)?' (xóa)':'')).join(', ')+(d.cut?'. Phần xem trước đã cắt bớt vì quá dài.':'')+(d.git?'. Áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':'');
+  $('changes-note').textContent=d.files.length+' tệp: '+d.files.map(f=>f+(d.added.includes(f)?' (mới)':d.deleted.includes(f)?' (xóa)':(d.ignored||[]).includes(f)?' (.gitignore bỏ qua, chỉ chép vào thư mục)':'')).join(', ')+(d.cut?'. Phần xem trước đã cắt bớt vì quá dài.':'')+(d.git?'. Áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':'');
   $('diff').replaceChildren(...d.diff.split('\n').map(l=>el('span',{textContent:l||' ',className:/^(diff|index|---|\+\+\+|@@)/.test(l)?'head':l[0]==='+'?'add':l[0]==='-'?'cut':''})));
-  $('changes-status').textContent='';$('discard').textContent='Bỏ bản nháp';$('changes').showModal()});
+  $('sides').replaceChildren();$('changes-status').textContent='';$('discard').textContent='Bỏ bản nháp';$('changes').showModal()});
 $('changes-close').onclick=()=>$('changes').close();
-$('apply').onclick=changeGuard(async()=>{const r=await api('/sessions/'+current+'/draft/apply','POST');$('changes').close();await refresh();$('status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'});
+const chosenSides=()=>Object.fromEntries([...$('sides').querySelectorAll('select')].map(x=>[x.dataset.file,x.value]));
+$('apply').onclick=changeGuard(async()=>{const r=await api('/sessions/'+current+'/draft/apply','POST',{choices:chosenSides()});
+  if(r.conflicts.length){$('sides').replaceChildren(el('p',{className:'hint',textContent:'Bạn và AI cùng sửa những tệp này. Chọn bản muốn giữ cho từng tệp rồi bấm Áp dụng lần nữa. Các tệp khác vẫn được gộp bình thường.'}),
+      ...r.conflicts.map(f=>{const pick=el('select',{ariaLabel:'Bản muốn giữ cho '+f},el('option',{value:'mine',textContent:'Giữ bản của tôi'}),el('option',{value:'draft',textContent:'Lấy bản của AI'}));pick.dataset.file=f;return el('label',{style:'display:flex;gap:10px;align-items:center'},el('span',{className:'grow',textContent:f}),pick)}));
+    $('changes-status').textContent='Chưa áp dụng gì. Hãy chọn ở trên.';return}
+  $('changes').close();await refresh();$('status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'});
 $('discard').onclick=async()=>{if($('discard').textContent!=='Bỏ hết thay đổi?'){$('discard').textContent='Bỏ hết thay đổi?';return}
   await changeGuard(async()=>{await api('/sessions/'+current+'/draft','DELETE');$('changes').close();await refresh()})()};
 const inOffice=window.parent!==window;document.documentElement.classList.toggle('beside',inOffice);

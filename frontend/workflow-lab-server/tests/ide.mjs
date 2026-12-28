@@ -84,6 +84,9 @@ try {
   assert.deepEqual((await get('search', { q: 'mot', case: '1', include: '*.js' })).results[0].matches[1], { line: 2, column: 13, length: 3, before: 'const hai = ', hit: 'mot', after: ';' });
   assert.equal((await get('search', { q: 'm.t = \\d', regex: '1' })).results.length, 1);
   await get('search', { q: '(', regex: '1' }, 400);
+  writeFileSync(path.join(root, 'vi.txt'), 'con đường mòn, đường\nđườngray');
+  assert.equal((await get('search', { q: 'đường', word: '1' })).results[0].matches.length, 2);
+  rmSync(path.join(root, 'vi.txt'));
 
   // Git
   assert.deepEqual(await get('git'), { repo: false, git: true });
@@ -102,6 +105,14 @@ try {
   assert.deepEqual(after.changed.map(c => c.path), ['anh.bin']);
   assert.match(readFileSync(path.join(root, 'src/a.js'), 'utf8'), /^const mot/);
   assert.ok(execFileSync('find', [trash, '-type', 'f']).toString().includes('src/a.js') || process.platform === 'win32');
+  // More paths than one command line holds, and drafts are never listed
+  const many = Array.from({ length: 6000 }, (_, n) => 'nhieu/tep-co-ten-kha-dai-' + n + '.txt');
+  mkdirSync(path.join(root, 'nhieu')); for (const file of many) writeFileSync(path.join(root, file), '');
+  mkdirSync(path.join(root, '.agent-drafts/chat-1'), { recursive: true }); writeFileSync(path.join(root, '.agent-drafts/chat-1/a'), '');
+  assert.equal((await act('git', { action: 'stage', paths: many })).staged.length, 6000);
+  const state = await act('git', { action: 'unstage', paths: many });
+  assert.ok(!state.staged.length && !state.changed.some(c => c.path.startsWith('.agent')));
+  rmSync(path.join(root, 'nhieu'), { recursive: true }); rmSync(path.join(root, '.agent-drafts'), { recursive: true });
   await act('git', { action: 'branch', name: 'tinh-nang/x' });
   assert.equal((await get('git')).branch, 'tinh-nang/x');
   await act('git', { action: 'checkout', name: '--orphan' }, 400);

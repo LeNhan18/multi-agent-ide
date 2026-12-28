@@ -7,6 +7,7 @@ import os
 import re
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
@@ -18,7 +19,7 @@ from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
 from backend.app.chat.store import Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 from backend.app.chat.runs import Run, RunEvent, Squad, squads
-from backend.app.chat.workspace import DraftView, Grant, Workspace, WorkspaceError, pick_folder
+from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
 from backend.app.tools.isolation import DraftError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
@@ -87,6 +88,10 @@ class CompleteRequest(BaseModel):
     instructions: str = Field(max_length=8000)
     prompt: str = Field(min_length=1, max_length=200_000)
     json_schema: dict
+
+
+class ApplyRequest(BaseModel):
+    choices: dict[str, Literal["mine", "draft"]] = Field(default_factory=dict, max_length=1000)
 
 
 class StarterResult(BaseModel):
@@ -205,7 +210,8 @@ async def delete_session(session: Session = Depends(known), chat: ChatHub = Depe
     await chat.cancel(session.id)
     await chat.wait(session.id)
     try:
-        await chat.workspaces.discard(chat.store.get_session(session.id))
+        with chat.changing(session.id):
+            await chat.workspaces.discard(chat.store.get_session(session.id))
     except (WorkspaceError, DraftError) as exc:
         raise HTTPException(409, str(exc)) from exc
     await chat.forget(session.id)
@@ -305,7 +311,8 @@ def idle(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Ses
 @router.put("/sessions/{session_id}/workspace")
 async def set_workspace(body: Workspace, session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> Workspace:
     try:
-        chat.workspaces.set(session, body)
+        with chat.changing(session.id):
+            chat.workspaces.set(session, body)
     except WorkspaceError as exc:
         raise HTTPException(409, str(exc)) from exc
     return chat.workspaces.get(chat.store.get_session(session.id))
@@ -314,7 +321,8 @@ async def set_workspace(body: Workspace, session: Session = Depends(idle), chat:
 @router.delete("/sessions/{session_id}/workspace", status_code=204)
 async def clear_workspace(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> None:
     try:
-        chat.workspaces.set(session, None)
+        with chat.changing(session.id):
+            chat.workspaces.set(session, None)
     except WorkspaceError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -322,15 +330,23 @@ async def clear_workspace(session: Session = Depends(idle), chat: ChatHub = Depe
 @router.get("/sessions/{session_id}/draft")
 async def read_draft(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> DraftView | None:
     try:
-        return await chat.workspaces.view(session)
+        with chat.changing(session.id):
+            return await chat.workspaces.view(session)
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except DraftError as exc:
         raise HTTPException(409, f"Không đọc được bản nháp: {exc}") from exc
 
 
 @router.post("/sessions/{session_id}/draft/apply")
-async def apply_draft(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> dict[str, list[str]]:
+async def apply_draft(body: ApplyRequest | None = None, session: Session = Depends(idle),
+                      chat: ChatHub = Depends(hub)) -> dict[str, list[str]]:
+    """``conflicts`` lists files both sides changed; nothing was applied, and the page asks again with ``choices``."""
     try:
-        return {"files": await chat.workspaces.apply(session)}
+        with chat.changing(session.id):
+            return {"files": await chat.workspaces.apply(chat.store.get_session(session.id), body.choices if body else None), "conflicts": []}
+    except ConflictError as exc:
+        return {"files": [], "conflicts": exc.files}
     except WorkspaceError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -338,8 +354,9 @@ async def apply_draft(session: Session = Depends(idle), chat: ChatHub = Depends(
 @router.delete("/sessions/{session_id}/draft", status_code=204)
 async def discard_draft(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> None:
     try:
-        await chat.workspaces.discard(session)
-    except WorkspaceError as exc:
+        with chat.changing(session.id):
+            await chat.workspaces.discard(chat.store.get_session(session.id))
+    except (WorkspaceError, DraftError) as exc:
         raise HTTPException(409, str(exc)) from exc
 
 

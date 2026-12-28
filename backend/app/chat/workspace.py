@@ -23,6 +23,7 @@ from backend.app.tools.isolation import (
     Approval,
     ChangeSet,
     Draft,
+    DraftBlockedError,
     DraftConflictError,
     DraftError,
     DraftKind,
@@ -44,6 +45,14 @@ _RUN = re.compile(r"```.*?(?:```|\Z)|`[^`\n]+`|<run>(?P<command>.*?)</run>", re.
 
 class WorkspaceError(ValueError):
     """The message is shown to the user."""
+
+
+class ConflictError(WorkspaceError):
+    """The user and the assistant changed the same files; the user picks a version of each."""
+
+    def __init__(self, files: list[str]) -> None:
+        super().__init__("Bạn và AI cùng sửa những tệp này. Hãy chọn bản muốn giữ cho từng tệp.")
+        self.files = files
 
 
 class Workspace(BaseModel):
@@ -181,6 +190,7 @@ class DraftView(BaseModel):
     files: list[str]
     added: list[str]
     deleted: list[str]
+    ignored: list[str] = Field(default_factory=list)
     diff: str
     cut: bool
     git: bool
@@ -228,7 +238,7 @@ class Workspaces:
         return Draft.model_validate_json(session.draft) if session.draft else None
 
     def _manager(self, session: Session) -> DraftManager:
-        return DraftManager(json.loads(session.workspace)["path"])
+        return DraftManager(json.loads(session.workspace)["path"], backup=self.store.path.parent / "trash")
 
     def set(self, session: Session, workspace: Workspace | None) -> None:
         if session.draft:
@@ -271,20 +281,24 @@ class Workspaces:
         change = await self.changes(session)
         if change is None:
             return None
-        return DraftView(files=change.files, added=change.added, deleted=change.deleted, diff=change.diff[:MAX_DIFF],
+        return DraftView(files=change.files, added=change.added, deleted=change.deleted, ignored=change.ignored, diff=change.diff[:MAX_DIFF],
                          cut=len(change.diff) > MAX_DIFF, git=self.draft(session).kind is DraftKind.GIT_WORKTREE)
 
-    async def apply(self, session: Session) -> list[str]:
+    async def apply(self, session: Session, choices: dict[str, Literal["mine", "draft"]] | None = None) -> list[str]:
         draft = self.draft(session)
         if draft is None:
             raise WorkspaceError("Không còn bản nháp nào.")
         approval = Approval(reviewer_role="user", reviewer_verdict="APPROVE", approved_by=getpass.getuser())
         try:
-            change = await self._manager(session).promote(draft, approval, f"AI Office: {session.title}")
+            change = await self._manager(session).promote(draft, approval, f"AI Office: {session.title}", choices)
         except DraftConflictError as exc:
-            names = f" Tệp bị trùng: {', '.join(exc.files)}." if exc.files else ""
-            raise WorkspaceError("Chưa áp dụng được vì thư mục thật đã thay đổi hoặc còn tệp đang sửa dở. Thư mục thật "
+            if exc.choosable:
+                raise ConflictError(exc.files) from exc
+            names = f" Tệp đang sửa dở: {', '.join(exc.files)}." if exc.files else ""
+            raise WorkspaceError("Chưa áp dụng được vì bạn đang sửa dở cùng tệp mà chưa commit. Thư mục thật "
                                  f"vẫn giữ nguyên.{names} Hãy commit phần đang làm rồi thử lại.") from exc
+        except DraftBlockedError as exc:
+            raise WorkspaceError(str(exc)) from exc
         except DraftError as exc:
             raise WorkspaceError(f"Chưa áp dụng được bản nháp: {exc}") from exc
         self.store.set_draft(session.id, "")

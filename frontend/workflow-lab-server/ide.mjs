@@ -135,7 +135,7 @@ export function createIde(origin, {
     const target = await locate(root, name, { write: true });
     const data = Buffer.from((bom ? '\uFEFF' : '') + text);
     if (data.length > MAX_FILE) throw new Problem('Tệp lớn hơn 5 MB.');
-    const current = await readFile(target).catch(() => null);
+    const current = await readFile(target).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     if (expected !== undefined && (current ? hash(current) : null) !== expected) throw new Problem('Tệp trên máy đã thay đổi sau khi bạn mở.', 409, 'changed');
     const real = current ? await realpath(target) : target;
     if (!current) await mkdir(path.dirname(target), { recursive: true });
@@ -204,12 +204,13 @@ export function createIde(origin, {
     const prefix = (await git(root, ['rev-parse', '--show-prefix'])).toString().trim();
     const local = name => prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
     const state = { repo: true, branch: '', upstream: '', ahead: 0, behind: 0, staged: [], changed: [] };
-    const parts = out.split('\0');
+    const parts = out.split('\0'), own = name => name.split('/').some(part => HIDDEN.has(part)); // drafts are not the user's files
     for (let n = 0; n < parts.length; n++) {
       const line = parts[n];
       if (line.startsWith('# branch.head ')) state.branch = line.slice(14);
       else if (line.startsWith('# branch.upstream ')) state.upstream = line.slice(18);
       else if (line.startsWith('# branch.ab ')) [state.ahead, state.behind] = line.slice(12).split(' ').map(v => Math.abs(Number(v)));
+      else if (line.startsWith('? ') && own(line.slice(2))) continue;
       else if (line.startsWith('? ')) state.changed.push({ path: local(line.slice(2)), state: 'U' });
       else if (line.startsWith('u ')) state.changed.push({ path: local(line.split(' ').slice(10).join(' ')), state: '!' });
       else if (/^[12] /.test(line)) {
@@ -238,14 +239,16 @@ export function createIde(origin, {
     });
   }
   async function gitAction(root, { action, paths = [], message = '', name = '' }) {
-    if (!Array.isArray(paths) || paths.length > 5000) throw new Problem('Danh sách tệp không hợp lệ.');
+    if (!Array.isArray(paths) || paths.length > 200_000) throw new Problem('Danh sách tệp không hợp lệ.');
     for (const p of paths) await locate(root, p);
+    // Paths go through stdin: Windows limits a command line to about 32,000 characters.
+    const listed = (args, names, extra) => git(root, [...args, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: names.join('\0'), timeout: 180_000, ...extra });
     const born = async () => (await git(root, ['rev-parse', '--verify', '-q', 'HEAD'], { ok: [0, 1] })).length > 0;
     const remote = { timeout: 180_000 };
     if (['stage', 'unstage', 'discard'].includes(action) && !paths.length) throw new Problem('Chưa chọn tệp nào.');
     if (action === 'init') await git(root, ['init']);
-    else if (action === 'stage') await git(root, ['add', '-A', '--', ...paths]);
-    else if (action === 'unstage') await git(root, await born() ? ['reset', '-q', 'HEAD', '--', ...paths] : ['rm', '-r', '-q', '--cached', '--', ...paths]);
+    else if (action === 'stage') await listed(['add', '-A'], paths);
+    else if (action === 'unstage') await listed(await born() ? ['reset', '-q'] : ['rm', '-r', '-q', '--cached'], paths);
     else if (action === 'discard') {
       const changed = new Map((await status(root)).changed.map(c => [c.path, c.state])), tracked = [];
       for (const p of paths) {
@@ -254,14 +257,14 @@ export function createIde(origin, {
         if (exists) await toTrash(root, target, changed.get(p) !== 'U');
         if (changed.get(p) !== 'U') tracked.push(p);
       }
-      if (tracked.length) await git(root, ['checkout', '-q', '--', ...tracked]);
+      if (tracked.length) await listed(['checkout', '-q'], tracked);
     } else if (action === 'commit') {
       if (typeof message !== 'string' || !message.trim() || message.length > 20_000) throw new Problem('Hãy viết nội dung commit.');
       await git(root, ['commit', '-q', '-F', '-'], { input: message, timeout: 180_000 }); // hooks may take a while
     } else if (action === 'checkout' || action === 'branch') {
       if (typeof name !== 'string' || name.startsWith('-') || name.length > 200) throw new Problem('Tên nhánh không hợp lệ.');
       await git(root, ['check-ref-format', '--branch', name]).catch(() => { throw new Problem('Tên nhánh không hợp lệ.'); });
-      await git(root, action === 'branch' ? ['checkout', '-q', '-b', name] : ['checkout', '-q', name, '--']);
+      await git(root, action === 'branch' ? ['checkout', '-q', '-b', name] : ['checkout', '-q', name, '--'], { timeout: 180_000 });
     } else if (action === 'fetch') await git(root, ['fetch', '--prune'], remote);
     else if (action === 'pull') await git(root, ['pull', '--ff-only'], remote);
     else if (action === 'push') {

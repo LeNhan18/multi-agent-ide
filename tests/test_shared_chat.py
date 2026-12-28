@@ -751,3 +751,23 @@ async def test_draft_left_by_a_closed_window_does_not_block_the_chat(chat, clis,
     reply = (await ask(chat, session, "EDIT", "gemini"))[-1]
     assert not reply.error, reply.text
     assert (project / "a.txt").read_text(encoding="utf-8") == "gốc\n"
+
+
+async def test_nothing_starts_while_a_draft_is_applied(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    with chat.changing(session.id):
+        with pytest.raises(RuntimeError):
+            chat.send(session.id, "chen ngang", ["claude"], {})
+        with pytest.raises(WorkspaceError):
+            with chat.changing(session.id):
+                pass
+    assert (await ask(chat, session, "lại", "claude"))[-1].text == "xin chào từ claude"
+
+
+async def test_unexpected_failure_is_shown_in_the_chat(chat, clis, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise KeyError("lạ")
+
+    monkeypatch.setattr(chat, "_choose", broken)
+    reply = (await ask(chat, chat.store.create_session(), "chào", "claude"))[-1]
+    assert reply.error and "ngoài dự kiến" in reply.text

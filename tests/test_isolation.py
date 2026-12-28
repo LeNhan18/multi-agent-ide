@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,6 +9,7 @@ from pydantic import ValidationError
 from backend.app.tools.files import FileToolkit
 from backend.app.tools.isolation import (
     Approval,
+    DraftBlockedError,
     DraftConflictError,
     DraftError,
     DraftKind,
@@ -142,3 +144,141 @@ async def test_folder_inside_repo_uses_snapshot(repo):
     (sub / "a.txt").write_text("a\n")
     draft = await DraftManager(sub).create("writer", "t1")
     assert draft.kind is DraftKind.SNAPSHOT
+
+
+async def drafted(root: Path, **files: str):
+    manager = DraftManager(root, backup=root.parent / "trash")
+    draft = await manager.create("chat", "t1")
+    for name, text in files.items():
+        (Path(draft.path) / name.replace("__", ".")).write_text(text)
+    return manager, draft
+
+
+async def test_apply_leaves_a_merge_in_progress_alone(repo):
+    git(repo, "checkout", "-qb", "other")
+    (repo / "app.py").write_text("other\n")
+    git(repo, "commit", "-qam", "other")
+    git(repo, "checkout", "-q", "main")
+    (repo / "app.py").write_text("main\n")
+    git(repo, "commit", "-qam", "main")
+    manager, draft = await drafted(repo, new__txt="x\n")
+    subprocess.run(["git", "merge", "other"], cwd=repo, capture_output=True)
+    (repo / "app.py").write_text("resolved by hand\n")
+    with pytest.raises(DraftBlockedError):
+        await manager.promote(draft, APPROVED)
+    assert (repo / ".git" / "MERGE_HEAD").exists() and (repo / "app.py").read_text() == "resolved by hand\n"
+
+
+async def test_apply_never_carries_another_branch_along(repo):
+    git(repo, "checkout", "-qb", "feature")
+    (repo / "wip.py").write_text("wip\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "unfinished")
+    manager, draft = await drafted(repo, new__txt="x\n")
+    git(repo, "checkout", "-q", "main")
+    with pytest.raises(DraftBlockedError, match="feature"):
+        await manager.promote(draft, APPROVED)
+    assert not (repo / "wip.py").exists()
+    git(repo, "checkout", "-q", "feature")
+    git(repo, "commit", "-q", "--amend", "-m", "unfinished, reworded")  # the draft's base is no longer in history
+    await manager.promote(draft, APPROVED)
+    assert (repo / "new.txt").exists() and "unfinished\n" not in git(repo, "log", "--format=%s")
+
+
+async def test_a_broken_draft_never_reaches_the_users_repo(repo):
+    manager, draft = await drafted(repo, new__txt="x\n")
+    (Path(draft.path) / ".git").unlink()
+    (repo / "mine.txt").write_text("not committed\n")
+    for attempt in (manager.changes(draft), manager.promote(draft, APPROVED)):
+        with pytest.raises(DraftBlockedError):
+            await attempt
+    assert "?? mine.txt" in git(repo, "status", "--porcelain")
+    await manager.discard(draft)
+    assert not Path(draft.path).exists()
+
+
+@pytest.mark.parametrize("side, text", [("mine", "mine\n"), ("draft", "ai\n")])
+@pytest.mark.parametrize("kind", ["repo", "folder"])
+async def test_conflicts_are_settled_file_by_file(request, kind, side, text):
+    root = request.getfixturevalue(kind)
+    name = "app.py" if kind == "repo" else "report.md"
+    manager, draft = await drafted(root, new__txt="x\n", **{name.replace(".", "__"): "ai\n"})
+    (root / name).write_text("mine\n")
+    if kind == "repo":
+        git(root, "commit", "-qam", "mine")
+    with pytest.raises(DraftConflictError) as exc:
+        await manager.promote(draft, APPROVED)
+    assert exc.value.files == [name] and exc.value.choosable
+    assert (root / name).read_text() == "mine\n" and not (root / "new.txt").exists()
+    await manager.promote(draft, APPROVED, choices={name: side})
+    assert (root / name).read_text() == text and (root / "new.txt").exists()
+    if kind == "repo":
+        assert git(root, "status", "--porcelain").strip() == ""
+    elif side == "draft":
+        assert [p.read_text() for p in (root.parent / "trash").rglob(name)] == ["mine\n"]
+
+
+async def test_conflict_with_a_deleted_file(repo):
+    manager, draft = await drafted(repo, app__py="ai\n")
+    git(repo, "rm", "-q", "app.py")
+    git(repo, "commit", "-qm", "gone")
+    await manager.promote(draft, APPROVED, choices={"app.py": "mine"})
+    assert not (repo / "app.py").exists() and git(repo, "status", "--porcelain").strip() == ""
+
+
+async def test_folder_apply_is_all_or_nothing(folder, monkeypatch):
+    manager, draft = await drafted(folder, report__md="ai\n", a__md="ai\n", z__md="ai\n")
+    (Path(draft.path) / "old.md").unlink()
+    real = os.replace
+
+    def locked(source, target):
+        if Path(target).name == "z.md":
+            raise PermissionError(13, "in use", str(target))
+        return real(source, target)
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(DraftBlockedError, match="z.md"):
+        await manager.promote(draft, APPROVED)
+    assert sorted(p.name for p in folder.iterdir() if p.is_file()) == ["old.md", "report.md"]
+    assert "Revenue: 10" in (folder / "report.md").read_text()
+    monkeypatch.undo()
+    await manager.promote(draft, APPROVED)
+    assert (folder / "report.md").read_text() == "ai\n" and not (folder / "old.md").exists()
+
+
+async def test_ignored_files_are_reported_and_copied(repo):
+    (repo / ".gitignore").write_text(".env\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    manager, draft = await drafted(repo, __env="A=1\n")
+    change = await manager.changes(draft)
+    assert change.ignored == [".env"] and "+A=1" in change.diff
+    await manager.promote(draft, APPROVED)
+    assert (repo / ".env").read_text() == "A=1\n" and git(repo, "status", "--porcelain").strip() == ""
+
+
+async def test_project_hooks_do_not_block_apply(repo):
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    manager, draft = await drafted(repo, new__txt="x\n")
+    await manager.promote(draft, APPROVED)
+    assert (repo / "new.txt").exists()
+
+
+async def test_leftover_branch_and_locked_worktree_are_cleared(repo):
+    manager, draft = await drafted(repo)
+    git(repo, "worktree", "lock", draft.path)
+    await manager.clear("chat", "t1")
+    git(repo, "branch", "agent/chat/t1")
+    await manager.clear("chat", "t1")
+    assert (await manager.create("chat", "t1")).branch == "agent/chat/t1"
+
+
+async def test_drafts_stay_out_of_git_status(repo):
+    sub = repo / "sub"
+    sub.mkdir()
+    (sub / "a.txt").write_text("a\n")
+    await DraftManager(sub).create("chat", "t1")
+    assert ".agent-drafts" not in git(repo, "status", "--porcelain", "-uall")

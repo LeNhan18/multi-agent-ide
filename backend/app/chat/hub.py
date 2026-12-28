@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
+import logging
 import re
 import shutil
 import tempfile
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Literal
 
@@ -66,6 +68,7 @@ If a message is marked as shortened and the missing part matters, say so and ask
 
 Call = Callable[..., CLIReply]
 Record = Callable[..., None]  # adds an event to the current run
+log = logging.getLogger(__name__)
 _FAILURES = (CLIError, WorkspaceError, DraftError, AttachmentError)
 MAX_REVIEW_DIFF = 60_000
 
@@ -219,9 +222,21 @@ class ChatHub:
         self.store, self.runner, self.workspaces = store, runner, Workspaces(store)
         self._tasks: dict[str, asyncio.Task] = {}
         self._waiting: dict[str, set[Provider]] = {}
+        self._changing: set[str] = set()
 
     def busy(self, session_id: str) -> bool:
-        return session_id in self._tasks
+        return session_id in self._tasks or session_id in self._changing
+
+    @contextlib.contextmanager
+    def changing(self, session_id: str) -> Iterator[None]:
+        """Hold the session's draft and settings still: no message, apply or folder change can start meanwhile."""
+        if self.busy(session_id):
+            raise WorkspaceError("AI đang làm việc hoặc bản nháp đang được áp dụng. Hãy chờ xong rồi thử lại.")
+        self._changing.add(session_id)
+        try:
+            yield
+        finally:
+            self._changing.discard(session_id)
 
     def waiting(self, session_id: str) -> list[Provider]:
         return sorted(self._waiting.get(session_id, ()))
@@ -233,7 +248,7 @@ class ChatHub:
         ``skill`` is "auto" to pick from the enabled skills, "off", or one skill's id.
         ``squad`` has that squad's six roles work on the message in turn; empty means the targets answer directly.
         """
-        if session_id in self._tasks:
+        if self.busy(session_id):
             raise RuntimeError("busy")
         for name in files or []:
             self.attachments.path(session_id, name)
@@ -248,7 +263,7 @@ class ChatHub:
     def resume(self, session_id: str) -> Run:
         """Continue an interrupted squad from the step that failed; finished steps are not paid for twice."""
         run = self.runs.latest(session_id)
-        if session_id in self._tasks:
+        if self.busy(session_id):
             raise RuntimeError("busy")
         if run is None or not run.squad or run.status not in ("failed", "stopped"):
             raise WorkspaceError("Không có lượt làm việc nào để chạy tiếp.")
@@ -266,6 +281,11 @@ class ChatHub:
         status = "failed"
         try:
             status = await work
+        except Exception as exc:  # anything unforeseen: say so instead of ending in silence
+            log.exception("run %s failed", run.id)
+            author = next((a for a in run.agents if a), "claude").split(",")[0]
+            self.store.add_message(run.session_id, author, f"Có lỗi ngoài dự kiến: {exc}. Hãy thử lại; chi tiết nằm trong "
+                                   ".ai-office/backend.log.", error=True)
         finally:
             if status == "failed" and run.session_id in self._stopped:
                 status = "stopped"
@@ -361,7 +381,11 @@ class ChatHub:
 
         async def inspect() -> tuple[str, str]:
             change = await self.workspaces.changes(self.store.get_session(run.session_id))
-            return (change.diff[:MAX_REVIEW_DIFF], digest(change.diff)) if change else ("", "")
+            if not change:
+                return "", ""
+            cut = len(change.diff) - MAX_REVIEW_DIFF
+            missing = f"\n[... {cut} more characters of the diff are not shown; open the files to check them ...]" if cut > 0 else ""
+            return change.diff[:MAX_REVIEW_DIFF] + missing, digest(change.diff)
 
         def checks() -> list[str]:
             events = self.runs.events(run.id)
@@ -494,6 +518,8 @@ class ChatHub:
                            + ("" if left > 1 else " No more commands can be run for this message."))
         finally:
             change = await self.workspaces.drop_if_empty(self.store.get_session(session.id))
+        if change and change.ignored:
+            notes.append("Bị .gitignore bỏ qua nên sẽ không vào commit: " + ", ".join(change.ignored[:10]) + ".")
         if change:
             notes.append(f"Bản nháp có {len(change.files)} tệp thay đổi, chờ bạn duyệt.")
         return Reply(text=text, tokens=tokens, notes=notes)

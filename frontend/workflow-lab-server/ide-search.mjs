@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const { root, files, query, matchCase, word, regex, maxBytes, maxMatches } = workerData;
 const escaped = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const pattern = new RegExp(word ? '\\b(?:' + escaped + ')\\b' : escaped, matchCase ? 'gu' : 'giu');
+const pattern = new RegExp(word ? '(?<![\\p{L}\\p{M}\\p{N}_])(?:' + escaped + ')(?![\\p{L}\\p{M}\\p{N}_])' : escaped, matchCase ? 'gu' : 'giu');
 let total = 0;
 
 async function text(name) {
