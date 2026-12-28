@@ -1,0 +1,186 @@
+# Developer guide
+
+How AI Office is built and configured. To install and use it, read the [README](../README.md). Architecture and engineering rules are in [`CLAUDE.md`](../CLAUDE.md).
+
+## Dev
+
+No service from `docker-compose.yml` is needed to run AI Office on one computer; the compose file is for the squad runtime.
+
+```bash
+docker compose -f docker/docker-compose.yml up -d
+pip install -e ".[dev]"
+uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+pytest
+```
+
+## Agent file tools and drafts
+
+`backend/app/tools/files.py` gives each agent `list_directory`, `grep_search`, `read_file_lines`, `apply_search_replace_diff` and `write_file`, all confined to the agent's draft. Tools return a `ToolResult` instead of raising; failures carry an error code and a fix hint for the model. `write_file` refuses to overwrite files longer than 100 lines.
+
+`backend/app/tools/isolation.py` creates one draft per agent task. A Git repository root gets a worktree in `.agent-worktrees/<agent>-<task>` on branch `agent/<agent>/<task>`; any other folder gets a snapshot copy in `.agent-drafts/<agent>-<task>`. `promote()` needs an `Approval` with the reviewer's `APPROVE` verdict and a human approver. It merges the branch or copies changed files back, and stops with `DraftConflictError` if the same files changed in the main workspace.
+
+## Squad governance
+
+`templates/*.yaml` are checked when loaded (`backend/app/agents/spec.py`, `catalog.py`):
+
+- Models come from the shared catalog (same ids as the Workflow Lab); the provider is derived from the model.
+- Each tool needs a permission: `read`, `write_draft`, `execute` or `external`. Unknown tools are denied.
+- `delete_file`, `install_system_package` and `notion_append` must be listed in `hitl_tools`, so they stop for human approval.
+- The supervisor only reads and routes. Reviewers read and run checks; they cannot edit. No agent can merge: drafts reach the main workspace only through `DraftManager.promote()`.
+- Every worker has a reviewer on a different provider, and agent budgets must fit inside `budget_limit_usd`.
+
+## LLM calls and budget
+
+`backend/app/agents/llm.py` calls Claude, GPT and Gemini with structured output. Agents use `MeteredLLM`, which checks the agent and squad budget before each call, records the real cost from the provider's token usage, and publishes `TOKEN_USAGE_UPDATE`. A call that could exceed the budget is refused before it is sent.
+
+Fill `config/model_prices.yaml` with USD per million tokens from each provider's pricing page. Models without a price cannot be called through `MeteredLLM`. Keys come from `<PROVIDER>_API_KEY`, or `<PROVIDER>_API_KEY_<SQUAD>_<ROLE>` for a dedicated key, which never falls back to the shared one.
+
+## Event stream
+
+`/ws/events?token=<session token>` streams `AgentEventPayload` from the runtime and replays the last 200 events on connect. Clients cannot send events. Allowed origins default to `localhost:3000`, `127.0.0.1:3000` and the Workflow Lab at `127.0.0.1:8080`; override with `WS_ALLOWED_ORIGINS`. Set `AI_OFFICE_SESSION_TOKEN` to keep the token stable across restarts.
+
+## Run on Windows
+
+`run.bat` is two programs in one file. The batch half finds Python 3.11+ (or installs it with `winget`), creates `.venv` and installs the dependencies again whenever `pyproject.toml` changes. The Python half installs missing Node.js, Git and AI CLIs, starts both servers and opens the sign-in page when no CLI is signed in. `AI_OFFICE_NO_SETUP=1` skips the installs and `AI_OFFICE_NO_BROWSER=1` leaves the browser closed. Keep the batch half in ASCII and the file in CRLF; `tests/test_launcher.py` covers the Python half.
+
+The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then opens <http://127.0.0.1:8080/workflow-lab/>. Press Ctrl+C to stop both servers. For port conflicts, set `AI_OFFICE_BACKEND_PORT` or `WORKFLOW_LAB_PORT` before running.
+
+With no custom MCP configuration, select **Chuyên viên vận hành** in **Vận hành chung** under **Đội agent** and open **Công cụ** to use Word in `.ai-office/word`. Put DOCX files in that folder and use **Tải công cụ**. The launcher keeps the workspace and backend log under `.ai-office/`. AI planning, Notion and Outlook use the server credentials described below.
+
+## Shared chat
+
+`run.bat` also serves <http://127.0.0.1:8000/chat>: one conversation and one memory for Claude, GPT and Gemini. It runs the official CLIs with your own sign-in and uses no API key. Install and sign in to the ones you want: `claude` (then `/login`), `codex login`, `agy`.
+
+- Pick one or more assistants per message. Each receives the same history and memory, so switching mid-conversation keeps the thread. Assistants asked together answer independently.
+- An assistant saves, corrects or removes a memory when your message calls for it, and the reply lists the change with the old text. Add, edit, pin or delete entries in **Bộ nhớ chung**.
+- Up to 40 entries are sent whole. Beyond that, each question sends the pinned entries (30 at most), the 10 newest and those matching the question. Pin whatever must always apply, such as how to answer.
+- Long conversations are folded into a summary by the first selected assistant. A long message is shortened to its start and end before older messages are left out. A note under your message says when either happens.
+- **Skills:** with **Tự chọn kỹ năng**, the first selected assistant names the task and picks up to two installed [Agent Skills](https://agentskills.io/specification) for it. The note under your message says which. This costs one short extra run per message; pick a skill by hand or turn skills off to avoid it.
+- Install skills under **Quản lý kỹ năng**: the suggested set in one click (pinned commits, listed in `backend/app/chat/skills.py`), or any public GitHub repository with `SKILL.md` files. Skills are third-party text, so read them first. Only the instructions are kept; bundled scripts are never downloaded to disk or run.
+- **Cách làm:** *Trả lời trực tiếp* sends the message to the selected AIs. *Cả đội* has six roles work on it in turn (`backend/app/graphs/office.py`): intake divides the work, a specialist gathers inputs, the producer makes it, the reviewer approves or sends it back (after 3 rejections it asks you), delivery writes the answer, and an audit step checks by code that what was delivered is what was approved. With two or more AIs selected, the producer and the reviewer are different AIs. A squad costs at least 5 CLI runs per message. If a step fails or you stop it, **Chạy tiếp** continues from that step.
+- **Chọn dự án** works in two steps. First grant a folder on this computer (the system's folder dialog opens, or paste a path such as `E:\`); then choose a project inside it for this chat. Nothing outside granted folders can be opened, and withdrawing a grant stops the AIs from using it. *Chỉ đọc* lets the AIs read it. *Sửa tệp* has them edit a draft (a git worktree from the latest commit, or a copy); nothing reaches your folder until you press **Áp dụng vào thư mục**. In a git repository that creates a merge commit on the current branch and never pushes. Uncommitted work, `node_modules` and `.venv` are not in a git draft.
+- *Sửa tệp và chạy lệnh* adds a list of commands. AI Office runs a command only when it equals a line you wrote. It runs in the draft but with your own Windows permissions, and it can execute code an AI just wrote. This list does not govern Codex, which may also run commands inside its own sandbox, or Antigravity, which follows its own `settings.json`.
+- **Đính kèm:** choose, drop or paste files and images (10 per message, 25 MB each). They are stored next to `chat.db` and removed with the chat.
+- Type **/** for commands and skills: `/model`, `/project`, `/folder`, `/permission`, `/team`, `/file`, `/skills`, `/new`, and `/skill-name` followed by your request to use one installed skill for that message. GPT and Gemini model lists come from `codex debug models` and `agy models`; Claude Code has no such command, so its latest-version aliases are listed.
+- Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
+- API-key variables are removed from the CLI processes. Without a project folder they start in an empty one: Claude has no tools, Codex uses its read-only sandbox, and Antigravity uses its terminal sandbox.
+
+To use the same memory inside the CLIs themselves, register the MCP server (`memory_search`, `memory_save`, `memory_update`, `memory_delete`, `chat_history`) with the full path to this repository's Python:
+
+```bash
+claude mcp add --scope user shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.exe -m backend.app.chat.mcp_server
+codex mcp add shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.exe -m backend.app.chat.mcp_server
+```
+
+For `agy`, add the same command and arguments to its MCP configuration.
+
+## AI Office Workflow Lab
+
+Start the loopback-only demo server with Node.js 22 or later:
+
+```bash
+node frontend/workflow-lab-server/local.mjs
+```
+
+Open <http://127.0.0.1:8080/workflow-lab/>. The task board starts empty and reads previously saved browser data. **Tổng quan** shows the state of the backend, AI connections, MCP tools, tasks, shared chat and squads. **Chat chung** opens the shared chat inside the app. Under **Đội agent**, choose a squad and an agent to set its model, read its skills and constraints, and use its tools.
+
+The short task form works without credentials. To enable AI planning, provide `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` in the server process environment. The key is read on the server. Keep this local server bound to loopback. The optional `WORKFLOW_LAB_PORT` defaults to 8080.
+
+Add industry profiles in `frontend/public/workflow-lab/squads.js` and corresponding role policies in `policies.js`. The backend reads squad and role names from `squads.js`.
+
+### Agent network
+
+**Mạng agent** shows real runs, live or afterwards. It also sits under **Chat chung**: press **Xem mạng agent** or scroll down while the agents work. Each agent is a card with its AI and state, a handoff runs between two cards, and rejected work turns red. Select an agent to read its task, the files and commands it touched, and what it handed over. Select **Quản lý yêu cầu** (or that squad's intake role) to see how the work was divided. Drag to orbit, Ctrl+scroll to zoom, scrub the timeline to replay. Steps are drawn at a readable pace; the event list has the real durations.
+
+The Python backend records the events in `chat.db` (last 60 runs) and also publishes them on `/ws/events`; the local server reads them through `/api/local/runs`.
+
+### Handoff board for local agents
+
+Open **Bàn giao agent** in the local Workflow Lab and select a Git project. Enter one instruction, choose an agent, and assign a repository-relative file or directory. AI Office creates a detached worktree from the project's current commit and prevents overlapping assignments while a task is active, including during review. Commit the baseline to Git first if agents need to see changes from the primary worktree.
+
+Open **Mở hướng dẫn giao việc**, open the assigned worktree in the agent's own tool, and copy the instructions into that tool. Agents can read the shared board to see assignments, messages, and accepted handoffs. Each agent writes its result to its own handoff file. Click **Nhận bàn giao** to publish the note to the shared board after AI Office checks the committed, staged, unstaged and untracked Git changes against the assigned scope. Review and integrate the worktree manually, then click **Đóng và nhả phạm vi**.
+
+The local board and worktrees live in the OS user's application data. This feature does not launch third-party tools, manage their login, or merge changes. Git worktrees isolate normal edits, but are not an OS sandbox. Grant external tools access to their own worktree and the specific handoff paths shown in the instructions.
+
+### Web IDE and API keys
+
+The **Soạn thảo** tab edits text files and saves them in the current browser. Use **Mở tệp** to import a local file and **Tải xuống** to export a copy.
+
+Paste a shared OpenAI, Anthropic or Gemini key under **Kết nối**. For an agent-specific key, select the agent under **Đội agent**, open **Model & kết nối**, then choose **Dùng key riêng cho agent**. Pasted keys live in page memory and reset on reload. The server uses them for the current provider request. Environment-based keys remain available as a fallback for the selected connection type.
+
+### Sign in with ChatGPT on localhost
+
+Open **Kết nối** → **Tiếp tục bằng ChatGPT** and authorize AI Office in the browser. This requires a ChatGPT plan eligible for [plan usage in local apps](https://developers.openai.com/siwc/token-sharing-open-source). Use **Thêm tài khoản ChatGPT** to connect more accounts. The first connected account becomes the default for planning and the file assistant. Set **Tài khoản mặc định** to change it, or assign a specific account to an agent under **Model & kết nối**. Requests for different agents can run concurrently and use their assigned accounts. An account reaching its limit never triggers an automatic account switch.
+
+Credentials are stored in the current OS user's application data on the machine running Workflow Lab, outside the repository and browser storage. Connect only on a machine you control. **Ngắt kết nối** clears the local session and attempts to revoke it. This login applies to the local Workflow Lab. The hosted Site and the Python runtime use their existing connections. Google AI Pro (Antigravity) and Claude subscriptions are separate from the Gemini and Anthropic API connections.
+
+### Sign in with Claude, Gemini or Codex
+
+**Kết nối** → **Claude, Gemini và Codex** opens each vendor's own sign-in through its official CLI (`claude auth login`, `agy login`, `codex login`). Finish in the browser. On Windows a console window opens too, in case the CLI asks for a code. AI Office never reads the credentials: the CLI keeps them, and Shared chat uses the same sign-in. Choose the account under **Tài khoản mặc định** or per agent under **Model & kết nối**; it then answers planning and file-assistant requests with the CLI's default model.
+
+The sign-in survives restarts because the CLI stores it. The browser remembers only the last known state (name, signed in or not, Claude email), so accounts appear at once while the real check runs.
+
+Each CLI holds one account per machine, so **Đăng xuất** signs that CLI out everywhere. This needs the Python backend (`run.bat`) and is not available on the hosted Site.
+
+### Per-agent models and terminals
+
+Select an agent, open **Model & kết nối**, and choose its model, reasoning level, and shared or dedicated connection. Dedicated keys use `<PROVIDER>_API_KEY_<SQUAD>_<ROLE>` (for example `ANTHROPIC_API_KEY_CONSTRUCTION_REVIEW`). Role suffixes are `PRODUCE`, `REVIEW`, `DELIVERY`, `AUDIT`, `INTAKE`, and `SPECIALIST`. A missing dedicated key never falls back to the shared key. Model availability and supported parameters depend on provider access; adapter tests do not establish live model availability.
+
+The terminal follows the selected agent and industry, with filters for submitted prompts, AI outputs, API lifecycle logs, and explicitly labelled simulated events. Logs stay in sessionStorage in the current tab, bounded to 300 entries across the office; export JSON or clear one agent's history. The terminal is a viewer, not an operating-system shell or an internal reasoning stream. No keys are included in API catalog responses or application-generated terminal entries. User-entered prompts and outputs are stored verbatim, so avoid including secrets in task descriptions.
+
+Planning supports cancel/timeout handling and preserves edits made while a request is pending. Saved AI proposals retain agent/model provenance; this is not completion evidence.
+
+Run the focused tests from the repository root:
+
+```bash
+node frontend/workflow-lab-server/tests/planner.mjs
+node frontend/workflow-lab-server/tests/terminal.mjs
+```
+
+Provider adapters are verified with mocked responses. Live provider calls and visual browser QA are not covered by these tests. On local runs, configure the process environment; the Site-specific environment-variable instructions in the shared UI apply only to hosted Sites.
+
+### MCP tools for Word, Notion and Outlook
+
+The Workflow Lab and hosted Site use the same Streamable HTTP MCP gateway. The selected agent determines the tools listed and allowed by the gateway. Calls start from the **Công cụ** tab under **Công cụ & nhật ký** and require confirmation of the exact arguments. The terminal keeps the call and result in the current tab. The planner and the squads in Shared chat do not invoke MCP tools automatically.
+
+The FastAPI server exposes three MCP endpoints when `MCP_BRIDGE_TOKEN` is set to a strong secret of at least 32 characters:
+
+| Endpoint | Tools | Backend environment |
+| --- | --- | --- |
+| `/mcp/word` | `word_list`, `word_read`, `word_create_draft` | `MCP_WORD_WORKSPACE` points to an existing directory. New DOCX drafts go in `.agent-drafts/`. |
+| `/mcp/notion` | `notion_search`, `notion_read`, `notion_append` | `NOTION_API_KEY` belongs to an integration with access to the target pages. Appending requires write access. |
+| `/mcp/outlook` | `outlook_list`, `outlook_create_draft` | `OUTLOOK_ACCESS_TOKEN` is a valid delegated Microsoft Graph token. Use `Mail.ReadBasic` to list metadata or `Mail.ReadWrite` to create drafts. |
+
+Install backend dependencies and start FastAPI as shown above. Give the server a dedicated Word workspace. It reads DOCX text and tables and writes only new drafts. Outlook only creates drafts. OAuth sign-in and token refresh are managed outside AI Office in this version.
+
+Set `MCP_SERVERS_JSON` in the Node server environment or the hosted Site's **Environment variables**. The Site panel generates a read-only example for the selected agent. The example below gives the first agent in **Vận hành chung** permission to list, read and create Word drafts:
+
+```json
+[
+  {
+    "id": "word",
+    "name": "Word / DOCX",
+    "url": "https://office-backend.example.com/mcp/word",
+    "tokenEnv": "MCP_OFFICE_TOKEN",
+    "grants": {
+      "general:0": {
+        "word_list": "read",
+        "word_read": "read",
+        "word_create_draft": "write"
+      }
+    }
+  }
+]
+```
+
+Set `MCP_OFFICE_TOKEN` as a server secret equal to the bridge token. Keep provider credentials in FastAPI's environment. Agent keys use `squad_id:role_index` (0–5). Grant individual tool names and classify each tool as `read` or `write`. Unknown tools are denied. A trusted external Streamable HTTP server can be configured using its endpoint and the same grants format. The client handles JSON and SSE responses and MCP session cleanup. It does not launch stdio processes.
+
+For a local bridge, set `MCP_ALLOW_LOOPBACK=true` in the Node server process and use `http://127.0.0.1:8000/mcp/word`. The hosted Site needs a reachable HTTPS endpoint with valid TLS. When publishing the bridge behind a reverse proxy, route only the MCP paths needed by the Site. After configuring, select the agent, choose a connection, then click **Tải công cụ**. Listing tools verifies the MCP bridge. Running a provider tool verifies the actual account connection.
+
+```bash
+python -m unittest discover -s tests -p test_mcp_office.py
+node frontend/workflow-lab-server/tests/mcp.mjs
+node frontend/workflow-lab-server/tests/mcp-e2e.mjs
+```
+
+The end-to-end check starts a local FastAPI bridge, then creates and reads a real DOCX through the JavaScript gateway. Notion and Graph API tests use mocked responses.

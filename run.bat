@@ -1,51 +1,78 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
+rem One command: installs what is missing, starts AI Office and opens the sign-in page.
+rem Everything after the virtual environment is ready lives in the Python launcher below.
 pushd "%~dp0" || exit /b 1
+chcp 65001 >nul
 set "EXIT_CODE=1"
 set "VENV_PYTHON=.venv\Scripts\python.exe"
-
-node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 22 ? 0 : 1)" >nul 2>&1
-if errorlevel 1 (
-    echo Node.js 22 or newer is required. Install it and run run.bat again.
-    goto :finish
-)
+set "PYTHONUTF8=1"
+set "PYTHON="
 
 if exist "%VENV_PYTHON%" goto :check_venv
 
-py -3 -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
-if not errorlevel 1 goto :create_with_launcher
-python -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
-if errorlevel 1 (
-    echo Python 3.11 or newer is required. Install it and run run.bat again.
-    goto :finish
-)
-echo Creating .venv...
-python -m venv .venv
-if errorlevel 1 goto :finish
-goto :check_venv
+call :find_python
+if defined PYTHON goto :create_venv
+echo [1/4] Chua co Python. Dang tai va cai Python 3.13...
+where winget >nul 2>&1
+if errorlevel 1 goto :python_missing
+winget install --id Python.Python.3.13 -e --source winget --scope user --silent --accept-package-agreements --accept-source-agreements
+call :find_python
+if not defined PYTHON goto :python_missing
 
-:create_with_launcher
-echo Creating .venv...
-py -3 -m venv .venv
+:create_venv
+echo [1/4] Dang tao moi truong Python...
+%PYTHON% -m venv .venv
 if errorlevel 1 goto :finish
 
 :check_venv
 "%VENV_PYTHON%" -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
 if errorlevel 1 (
-    echo The existing .venv is invalid. Rename it and run run.bat again.
+    echo Thu muc .venv bi hong. Hay doi ten hoac xoa .venv roi chay lai run.bat.
     goto :finish
 )
 fc /b "pyproject.toml" ".venv\ai-office-deps.toml" >nul 2>&1
 if not errorlevel 1 goto :launch
 
-echo Installing Python dependencies...
-"%VENV_PYTHON%" -m pip install -e .
-if errorlevel 1 goto :finish
+echo [2/4] Dang tai thu vien Python. Lan dau mat vai phut...
+"%VENV_PYTHON%" -m pip install --disable-pip-version-check -q -e .
+if errorlevel 1 (
+    echo Chua tai duoc thu vien. Kiem tra mang roi chay lai run.bat.
+    goto :finish
+)
 copy /y "pyproject.toml" ".venv\ai-office-deps.toml" >nul
 if errorlevel 1 goto :finish
 
 :launch
 "%VENV_PYTHON%" -c "from pathlib import Path; source = Path('run.bat').read_text(encoding='utf-8'); exec(compile(source.split('\n# PYTHON_LAUNCHER\n', 1)[1], 'run.bat launcher', 'exec'))"
+set "EXIT_CODE=%ERRORLEVEL%"
+goto :finish
+
+:python_missing
+echo Chua cai duoc Python. Hay cai Python 3.11 tro len tu https://www.python.org/downloads/ roi chay lai run.bat.
+
+:finish
+if not "%EXIT_CODE%"=="0" (
+    echo AI Office da dung vi loi. Xem thong bao o tren.
+    if not defined CI pause
+)
+popd
+exit /b %EXIT_CODE%
+
+:find_python
+call :try_python py -3
+call :try_python python
+call :try_python "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
+call :try_python "%ProgramFiles%\Python313\python.exe"
+exit /b 0
+
+:try_python
+if defined PYTHON exit /b 0
+%* -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+if not errorlevel 1 set PYTHON=%*
+exit /b 0
+
+# PYTHON_LAUNCHER\n', 1)[1], 'run.bat launcher', 'exec'))"
 set "EXIT_CODE=%ERRORLEVEL%"
 
 :finish
@@ -62,16 +89,126 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import webbrowser
 
 
 HOST = "127.0.0.1"
 LOCAL = Path(".ai-office")
+SKIP_CLIS = LOCAL / "skip-clis"  # written when the user declines; delete it to be asked again
+WINGET = ["winget", "install", "-e", "--source", "winget", "--silent",
+          "--accept-package-agreements", "--accept-source-agreements", "--id"]
+POWERSHELL = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
+# command: (name shown, path override, how its vendor says to install it)
+CLIS = {
+    "claude": ("Claude", "AI_OFFICE_CLAUDE_BIN", [*POWERSHELL, "irm https://claude.ai/install.ps1 | iex"]),
+    "codex": ("GPT (Codex)", "AI_OFFICE_CODEX_BIN", ["npm", "install", "-g", "@openai/codex"]),
+    "agy": ("Gemini (Antigravity)", "AI_OFFICE_AGY_BIN",
+            [*POWERSHELL, "irm https://antigravity.google/cli/install.ps1 | iex"]),
+}
+
+
+def refresh_path():
+    """Pick up folders that installers added to PATH after this window was opened."""
+    found = os.environ.get("PATH", "").split(os.pathsep)
+    if os.name == "nt":
+        import winreg
+        for root, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                          (winreg.HKEY_CURRENT_USER, "Environment")):
+            try:
+                with winreg.OpenKey(root, key) as handle:
+                    found += os.path.expandvars(winreg.QueryValueEx(handle, "Path")[0]).split(os.pathsep)
+            except OSError:
+                pass
+        found += [os.path.expandvars(p) for p in (
+            r"%USERPROFILE%\.local\bin", r"%LOCALAPPDATA%\agy\bin", r"%APPDATA%\npm",
+            r"%ProgramFiles%\nodejs", r"%ProgramFiles%\Git\cmd")]
+    os.environ["PATH"] = os.pathsep.join(dict.fromkeys(p for p in found if p))
+
+
+def install(command):
+    """Run an installer in this window. True when it reports success."""
+    program = shutil.which(command[0])
+    if program is None:
+        return False
+    try:
+        done = subprocess.run([program, *command[1:]]).returncode == 0
+    except OSError:
+        done = False
+    refresh_path()
+    return done
+
+
+def node_ready():
+    program = shutil.which("node")
+    if program is None:
+        return False
+    try:
+        version = subprocess.run([program, "--version"], capture_output=True, text=True).stdout
+        return int(version.strip().lstrip("v").split(".")[0]) >= 22
+    except (OSError, ValueError):
+        return False
+
+
+def declined(seconds=10):
+    """Wait a moment for N. Anything else, or no key at all, means go ahead."""
+    if os.name != "nt" or not sys.stdin.isatty():
+        return False
+    import msvcrt
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if msvcrt.kbhit():
+            return msvcrt.getwch().lower() == "n"
+        time.sleep(0.05)
+    return False
+
+
+def setup():
+    refresh_path()
+    if not node_ready():
+        print("[3/4] Chưa có Node.js 22. Đang tải và cài. Nếu Windows hỏi quyền, chọn Yes...", flush=True)
+        install([*WINGET, "OpenJS.NodeJS.LTS"])
+        if not node_ready():
+            raise RuntimeError("Chưa cài được Node.js. Hãy cài bản 22 trở lên từ https://nodejs.org rồi chạy lại run.bat.")
+    if shutil.which("git") is None:
+        print("[3/4] Chưa có Git. Đang tải và cài...", flush=True)
+        install([*WINGET, "Git.Git"])
+        if shutil.which("git") is None:
+            print("Chưa cài được Git. AI Office vẫn chạy, nhưng AI chưa sửa được dự án Git.", flush=True)
+    missing = [c for c, (_, override, _) in CLIS.items() if not os.environ.get(override) and shutil.which(c) is None]
+    if not missing or SKIP_CLIS.exists():
+        return
+    print("[4/4] Sẽ cài từ trang chính thức: " + ", ".join(CLIS[c][0] for c in missing) + ".", flush=True)
+    print("      Nhấn N trong 10 giây để bỏ qua, phím khác để cài ngay.", flush=True)
+    if declined():
+        SKIP_CLIS.touch()
+        print(f"Đã bỏ qua. Muốn được hỏi lại, xóa tệp {SKIP_CLIS}.", flush=True)
+        return
+    for command in missing:
+        name, _, installer = CLIS[command]
+        print(f"Đang cài {name}...", flush=True)
+        install(installer)
+        print(f"{name}: " + ("đã cài." if shutil.which(command) else "chưa cài được, lần chạy sau sẽ thử lại."), flush=True)
+
+
+def show_sign_ins(backend_url):
+    """Print who is signed in. True when at least one assistant is ready."""
+    try:
+        request = Request(backend_url + "/api/chat/logins", headers={"X-AI-Office": "1"})
+        with urlopen(request, timeout=60) as response:
+            accounts = json.load(response)
+    except (OSError, ValueError):
+        return True  # the page itself shows what is wrong
+    names = {"claude": "Claude", "gpt": "GPT", "gemini": "Gemini"}
+    for account in accounts:
+        state = "đã đăng nhập" if account["signed_in"] else "chưa đăng nhập" if account["installed"] else "chưa cài"
+        print(f"  {names[account['id']]}: {state}", flush=True)
+    return any(account["signed_in"] for account in accounts)
 
 
 def available_port(port):
@@ -79,25 +216,26 @@ def available_port(port):
         try:
             listener.bind((HOST, port))
         except OSError as error:
-            raise RuntimeError(f"Port {port} is unavailable. Stop the other server or choose another port.") from error
+            raise RuntimeError(f"Cổng {port} đang được dùng. Hãy đóng cửa sổ run.bat cũ hoặc đổi cổng.") from error
 
 
 def wait_for_server(process, url, name):
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f"{name} exited before startup.")
+            raise RuntimeError(f"{name} tắt trước khi khởi động xong.")
         try:
             with urlopen(url, timeout=1) as response:
                 if response.status == 200:
                     return
         except OSError:
             time.sleep(0.25)
-    raise RuntimeError(f"{name} did not start within 30 seconds.")
+    raise RuntimeError(f"{name} không khởi động được trong 30 giây.")
 
 
 def local_environment(backend_port):
     env = os.environ.copy()
+    env.pop("PYTHONUTF8", None)  # only for this window's messages
     if "MCP_SERVERS_JSON" not in env:
         if not env.get("MCP_WORD_WORKSPACE"):
             workspace = LOCAL / "word"
@@ -127,10 +265,12 @@ def main():
         backend_port = int(os.getenv("AI_OFFICE_BACKEND_PORT", "8000"))
         frontend_port = int(os.getenv("WORKFLOW_LAB_PORT", "8080"))
         if backend_port == frontend_port or not all(1 <= port <= 65535 for port in (backend_port, frontend_port)):
-            raise ValueError("Choose two different ports in the range 1-65535.")
+            raise ValueError("Hãy chọn hai cổng khác nhau từ 1 đến 65535.")
         available_port(backend_port)
         available_port(frontend_port)
         LOCAL.mkdir(exist_ok=True)
+        if os.getenv("AI_OFFICE_NO_SETUP") != "1":
+            setup()
         env = local_environment(backend_port)
         backend_url = f"http://{HOST}:{backend_port}"
         frontend_url = f"http://{HOST}:{frontend_port}/workflow-lab/"
@@ -143,21 +283,24 @@ def main():
         processes.append(backend)
         wait_for_server(backend, backend_url + "/health", "Backend")
         frontend = subprocess.Popen(
-            ["node", "frontend/workflow-lab-server/local.mjs"], env=env,
+            [shutil.which("node") or "node", "frontend/workflow-lab-server/local.mjs"], env=env,
         )
         processes.append(frontend)
         wait_for_server(frontend, frontend_url, "Frontend")
-        print(f"AI Office ready: {frontend_url}", flush=True)
-        print(f"Shared chat: {backend_url}/chat", flush=True)
-        print("Press Ctrl+C to stop both servers.", flush=True)
+        print("Tài khoản AI:", flush=True)
+        if not show_sign_ins(backend_url):
+            frontend_url += "#accounts"
+            print("Trang Kết nối sẽ mở. Bấm Đăng nhập ở AI bạn muốn dùng.", flush=True)
+        print(f"AI Office đã sẵn sàng: {frontend_url}", flush=True)
+        print("Giữ cửa sổ này trong lúc dùng. Nhấn Ctrl+C để tắt.", flush=True)
         if os.getenv("AI_OFFICE_NO_BROWSER") != "1":
             try:
                 webbrowser.open(frontend_url)
             except webbrowser.Error:
-                print("Open the URL above in your browser.", flush=True)
+                print("Hãy mở địa chỉ trên trong trình duyệt.", flush=True)
         while True:
             if backend.poll() is not None:
-                raise RuntimeError("Backend stopped.")
+                raise RuntimeError("Backend đã dừng.")
             if frontend.poll() is not None:
                 return frontend.returncode
             time.sleep(0.5)
@@ -165,7 +308,7 @@ def main():
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"AI Office: {error}", file=sys.stderr)
-        print("Backend log: .ai-office/backend.log", file=sys.stderr)
+        print("Nhật ký backend: .ai-office/backend.log", file=sys.stderr)
         return 1
     finally:
         for process in reversed(processes):
