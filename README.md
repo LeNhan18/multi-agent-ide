@@ -87,7 +87,7 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Tell the AIs about your business once.** **Hồ sơ doanh nghiệp** (Company profile) in the memory panel, or `/company`, holds your products, customers, tone of voice and number conventions. Every AI reads it in every conversation.
 
-**Search the web.** Turn on the globe button and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Check important figures at their source.
+**Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
 

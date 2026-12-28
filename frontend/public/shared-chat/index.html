@@ -123,7 +123,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
 .live>div::after{content:'';display:inline-block;width:7px;height:7px;margin-left:4px;border-radius:50%;background:var(--c);animation:beat 1s infinite alternate}@keyframes beat{to{opacity:.2}}@media(prefers-reduced-motion:reduce){.live>div::after{animation:none}}
 .found{white-space:normal}.found span,.found small{display:block;overflow:hidden;text-overflow:ellipsis}.found small{font-weight:400;max-height:2.9em}
 #usage{width:100%;border-collapse:collapse;font-size:14px}#usage td,#usage th{text-align:right;padding:4px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}#usage :is(td,th):first-child{text-align:left}
-.ico[aria-pressed=true]{background:var(--action);color:var(--on-action)}.ico[aria-pressed=true]:hover{background:var(--action);color:var(--on-action)}
+.ico.named{width:auto;padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:14px}.ico[aria-pressed=true]{background:var(--action);color:var(--on-action)}.ico[aria-pressed=true]:hover{background:var(--action);color:var(--on-action)}
 #fields button{padding:4px 12px;border-radius:99px;font-size:14px}#fields button[aria-pressed=true]{background:var(--me);border-color:var(--action);font-weight:600}
 #tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}#tasks button{text-align:left;padding:11px 13px;display:grid;gap:3px;align-content:start}#tasks button:hover{border-color:var(--action)}#tasks strong{font-size:15px}
 #fill,#company-fields{display:grid;gap:12px}#fill label,#company-fields label{display:grid;gap:4px;font-weight:600;font-size:14px}:is(#fill,#company-fields) :is(input,textarea){font-weight:400;border:1px solid var(--line);border-radius:7px;padding:8px 11px;background:var(--bg);min-height:0;width:100%}
@@ -171,7 +171,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
       <textarea id="text" rows="2" aria-label="Tin nhắn" placeholder="Nhắn cho AI, gõ @ để chỉ tệp, / để mở lệnh" title="Enter để gửi, Shift+Enter để xuống dòng" aria-controls="slash"></textarea>
       <div class="tools">
         <button type="button" class="ico" id="attach" title="Đính kèm tệp, ảnh" aria-label="Đính kèm tệp, ảnh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11.500l-7.300 7.300a4.600 4.600 0 0 1-6.500-6.500l7.600-7.600a3 3 0 0 1 4.300 4.300l-7.600 7.600a1.500 1.500 0 0 1-2.100-2.100l6.900-6.900"/></svg></button>
-        <button type="button" class="ico" id="web" aria-pressed="false" title="Tìm trên web" aria-label="Tìm trên web"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M3.5 12h17M12 3.500c2.500 2.300 3.800 5.200 3.800 8.500s-1.300 6.200-3.800 8.500c-2.500-2.300-3.800-5.200-3.800-8.500s1.300-6.200 3.800-8.500z"/></svg></button>
+        <button type="button" class="ico named" id="web" aria-pressed="false" title="Tìm trên web" aria-label="Tìm trên web"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M3.5 12h17M12 3.500c2.500 2.300 3.800 5.200 3.800 8.500s-1.300 6.200-3.800 8.500c-2.500-2.300-3.800-5.200-3.800-8.500s1.300-6.200 3.800-8.500z"/></svg><span>Web</span></button>
         <button type="button" class="ico" id="samples" title="Mẫu việc theo ngành" aria-label="Mẫu việc theo ngành"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h6v6H5zM13.500 5H19v6h-5.500zM5 13.500h6V19H5zM13.500 13.500H19V19h-5.500z"/></svg></button>
         <select id="squad" aria-label="Cách làm" title="Cách làm"><option value="">Trả lời trực tiếp</option><option value="plan">Lập kế hoạch trước</option></select>
         <select id="skill" aria-label="Kỹ năng" title="Kỹ năng"></select>
@@ -584,8 +584,9 @@ function drawDoing(view){
 }
 // Ready-made tasks by field; the user's own are kept in this browser
 let gallery=null,field=saved('field')||'finance';
-const setWeb=on=>{$('web').setAttribute('aria-pressed',on);$('web').title=on?'Đang cho AI tìm trên web. Bấm để tắt':'Tìm trên web'};
-$('web').onclick=()=>{const on=$('web').getAttribute('aria-pressed')!=='true';setWeb(on);$('status').textContent=on?'AI được tìm trên web và phải ghi nguồn.':'Đã tắt tìm trên web.'};
+const setWeb=on=>{$('web').setAttribute('aria-pressed',on);keep('web',on);$('web').title=on?'Đang cho AI tìm trên web. Bấm để tắt':'Tìm trên web'};
+$('web').onclick=()=>{const on=$('web').getAttribute('aria-pressed')!=='true';setWeb(on);$('status').textContent=on?'AI được tìm trên internet và phải ghi nguồn.':'Đã tắt tìm trên web.'};
+if(saved('web'))setWeb(true);
 const mineOf=()=>saved('samples')||[];
 const showGallery=guard(async()=>{gallery??=(await api('/templates')).fields;$('gallery').showModal();drawGallery()});
 function drawGallery(){
@@ -604,7 +605,7 @@ function fillSample(t,from){
   $('fill').onsubmit=e=>{e.preventDefault();useSample(t,t.text.replace(/\{(\w+)\}/g,(_,id)=>boxes[id].value.trim()||'[chưa rõ, hãy hỏi tôi nếu cần]'),from)};
   Object.values(boxes)[0]?.focus();
 }
-function useSample(t,text,from){$('gallery').close();setWeb(Boolean(t.web));if(squads.some(s=>s.id===from.squad)||t.plan||!t.squad)setSquad(t.squad?from.squad:t.plan?'plan':'');
+function useSample(t,text,from){$('gallery').close();if(t.web)setWeb(true);if(squads.some(s=>s.id===from.squad)||t.plan||!t.squad)setSquad(t.squad?from.squad:t.plan?'plan':'');
   $('text').value=text;ready();$('status').textContent='Xem lại rồi bấm gửi.'+(t.web?' Đã bật tìm trên web.':'');setTimeout(()=>{$('text').focus();$('text').scrollTop=0},60)}
 const saveSample=m=>{const title=m.text.split('\n')[0].slice(0,60);keep('samples',[{title,text:m.text},...mineOf().filter(t=>t.text!==m.text)].slice(0,40));$('status').textContent='Đã lưu vào Mẫu việc, mục Của tôi.'};
 $('samples').onclick=()=>showGallery();$('gallery-close').onclick=()=>$('gallery').close();
