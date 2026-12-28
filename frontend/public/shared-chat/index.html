@@ -389,11 +389,14 @@ $('review-open').onclick=guard(async()=>{
   const d=await api('/sessions/'+current+'/draft');if(!d){await refresh();return}
   $('changes-note').textContent=d.files.length+' tệp: '+d.files.map(f=>f+(d.added.includes(f)?' (mới)':d.deleted.includes(f)?' (xóa)':(d.ignored||[]).includes(f)?' (.gitignore bỏ qua, chỉ chép vào thư mục)':'')).join(', ')+(d.cut?'. Phần xem trước đã cắt bớt vì quá dài.':'')+(d.git?'. Áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':'');
   $('diff').replaceChildren(...d.diff.split('\n').map(l=>el('span',{textContent:l||' ',className:/^(diff|index|---|\+\+\+|@@)/.test(l)?'head':l[0]==='+'?'add':l[0]==='-'?'cut':''})));
-  $('sides').replaceChildren();$('changes-status').textContent='';$('discard').textContent='Bỏ bản nháp';$('changes').showModal()});
+  sides={};$('sides').replaceChildren();$('changes-status').textContent='';$('discard').textContent='Bỏ bản nháp';$('changes').showModal()});
 $('changes-close').onclick=()=>$('changes').close();
-const chosenSides=()=>Object.fromEntries([...$('sides').querySelectorAll('select')].map(x=>[x.dataset.file,x.value]));
+// Git and ignored files are checked one after the other, so earlier answers are kept and sent again.
+let sides={};const chosenSides=()=>sides={...sides,...Object.fromEntries([...$('sides').querySelectorAll('select')].map(x=>[x.dataset.file,x.value]))};
+const pickAll=value=>$('sides').querySelectorAll('select').forEach(x=>{x.value=value});
 $('apply').onclick=changeGuard(async()=>{const r=await api('/sessions/'+current+'/draft/apply','POST',{choices:chosenSides()});
   if(r.conflicts.length){$('sides').replaceChildren(el('p',{className:'hint',textContent:'Bạn và AI cùng sửa những tệp này. Chọn bản muốn giữ cho từng tệp rồi bấm Áp dụng lần nữa. Các tệp khác vẫn được gộp bình thường.'}),
+      ...(r.conflicts.length>1?[el('div',{className:'row',style:'padding:0'},el('button',{type:'button',textContent:'Giữ hết bản của tôi',onclick:()=>pickAll('mine')}),el('button',{type:'button',textContent:'Lấy hết bản của AI',onclick:()=>pickAll('draft')}))]:[]),
       ...r.conflicts.map(f=>{const pick=el('select',{ariaLabel:'Bản muốn giữ cho '+f},el('option',{value:'mine',textContent:'Giữ bản của tôi'}),el('option',{value:'draft',textContent:'Lấy bản của AI'}));pick.dataset.file=f;return el('label',{style:'display:flex;gap:10px;align-items:center'},el('span',{className:'grow',textContent:f}),pick)}));
     $('changes-status').textContent='Chưa áp dụng gì. Hãy chọn ở trên.';return}
   $('changes').close();await refresh();$('status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'});

@@ -354,3 +354,27 @@ async def test_odd_names_can_be_settled(repo):
     assert (await manager.changes(draft)).modified == [name]
     await manager.promote(draft, APPROVED, choices={name: "draft"})
     assert (repo / name).read_text() == "ai\n"
+
+
+async def test_ignored_and_git_conflicts_together(repo):
+    (repo / ".gitignore").write_text(".env\ncfg\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    manager, draft = await drafted(repo, __env="AI=1\n", app__py="ai\n")
+    (repo / ".env").write_text("MINE=1\n")
+    (repo / "app.py").write_text("mine\n")
+    git(repo, "commit", "-qam", "mine")
+    choices, asked = {}, []
+    for _ in range(2):
+        with pytest.raises(DraftConflictError) as exc:
+            await manager.promote(draft, APPROVED, choices=choices)
+        asked += exc.value.files
+        choices |= dict.fromkeys(exc.value.files, "draft")
+    assert sorted(asked) == [".env", "app.py"]
+    (repo / "cfg").mkdir()
+    (Path(draft.path) / "cfg").write_text("x")
+    with pytest.raises(DraftBlockedError, match="cfg"):
+        await manager.promote(draft, APPROVED, choices=choices)
+    (repo / "cfg").rmdir()
+    await manager.promote(draft, APPROVED, choices=choices)
+    assert (repo / ".env").read_text() == "AI=1\n" and (repo / "app.py").read_text() == "ai\n"

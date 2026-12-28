@@ -180,7 +180,7 @@ class DraftManager:
     # ------------------------------------------------------------------ git
     async def _git(self, cwd: Path, *args: str, check: bool = True) -> tuple[int, str, str]:
         proc = await asyncio.create_subprocess_exec(
-            "git", "-c", "core.quotepath=off", *args,
+            "git", "-c", "core.quotepath=off", "-c", "core.longpaths=true", *args,
             cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"},
         )
@@ -420,6 +420,8 @@ class DraftManager:
 
     def _check_ignored(self, draft: Draft, change: ChangeSet, choices: dict[str, str]) -> None:
         """Git never compares ignored files, so the user's own version is looked at here."""
+        if folders := [rel for rel in change.ignored if (self.root / rel).is_dir()]:
+            raise DraftBlockedError(f"Dự án đã có thư mục trùng tên với tệp AI tạo: {', '.join(folders)}.")
         if clash := [rel for rel in change.ignored if rel not in choices and self._differs(draft, rel)]:
             raise DraftConflictError("Ignored files exist in the main workspace.", clash, True)
 

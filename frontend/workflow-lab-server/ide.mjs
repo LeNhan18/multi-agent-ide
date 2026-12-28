@@ -73,7 +73,7 @@ export function createIde(origin, {
     if (!await granted(root, true)) throw new Problem('Chưa cấp quyền cho thư mục này. Bấm Mở thư mục khác để cấp quyền.', 403);
     let id = [...roots].find(([, r]) => r.root === root)?.[0];
     if (!id) { id = randomUUID(); roots.set(id, { root, watcher: null }); }
-    return { id, path: root, name: path.basename(root) || root,
+    return { id, path: root, name: path.basename(root) || root, windows: process.platform === 'win32',
       terminals: [...terminals.values()].filter(t => t.rootId === id && !t.ended).map(t => ({ id: t.id, title: t.title })) };
   }
   async function rootOf(id) {
@@ -217,7 +217,7 @@ export function createIde(origin, {
   // -------------------------------------------------------------------- git
   function git(root, args, { input, ok = [0], timeout = 30_000, literal = '1' } = {}) {
     return new Promise((resolve, reject) => {
-      const child = execFile('git', ['-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', ...args], {
+      const child = execFile('git', ['-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'core.fsmonitor=false', ...args], {
         cwd: root, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'buffer', windowsHide: true,
         env: childEnv({ GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: literal, GIT_OPTIONAL_LOCKS: '0' }),
       }, (error, out, err) => {

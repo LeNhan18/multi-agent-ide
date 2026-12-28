@@ -20,6 +20,12 @@ async function text(name) {
   } catch { return null; } finally { await file.close(); }
 }
 
+// As in JavaScript: $12 is group 12, or group 1 and a 2 when there are fewer groups.
+function groupText(found, digits, all) {
+  const n = Number(digits), first = Number(digits[0]);
+  if (n && n < found.length) return found[n] ?? '';
+  return digits.length === 2 && first && first < found.length ? (found[first] ?? '') + digits[1] : all;
+}
 // Replacing: hand back each file's new text and what it was, and leave the writing to the main thread.
 if (replacement !== undefined) {
   for (const name of files) {
@@ -35,7 +41,7 @@ if (replacement !== undefined) {
         count++;
         const names = found.groups ?? {};
         out += line.slice(at, found.index) + (regex ? replacement.replace(/\$(?:(\$)|(&)|(\d{1,2})|<([^>]+)>)/g, (all, dollar, whole, group, name) =>
-          dollar ? '$' : whole ? found[0] : group ? (Number(group) && Number(group) < found.length ? found[Number(group)] ?? '' : all) : names[name] ?? '') : replacement);
+          dollar ? '$' : whole ? found[0] : group ? groupText(found, group, all) : names[name] ?? '') : replacement);
         at = found.index + found[0].length;
       }
       return out + line.slice(at);
@@ -52,7 +58,8 @@ async function work() {
     const lines = (await text(name))?.split(/\r?\n/) ?? [];
     for (let line = 0; line < lines.length && total < maxMatches; line++) {
       for (const found of lines[line].matchAll(pattern)) {
-        if (!found[0].length || total >= maxMatches) break;
+        if (!found[0].length) continue;
+        if (total >= maxMatches) break;
         total++;
         const from = Math.max(0, found.index - 60);
         matches.push({ line: line + 1, column: found.index + 1, length: found[0].length,

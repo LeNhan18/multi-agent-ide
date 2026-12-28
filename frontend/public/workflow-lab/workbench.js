@@ -133,6 +133,8 @@ const change = (name, value) => { prefs[name] = value; keep(); applyPrefs(); };
 // docs: an open text file, shared by its editor tab and its diff tab. tabs: what the strip shows.
 let root = null, tabs = [], active = null, untitled = 0;
 const docs = new Map();
+// Deleted on disk and not edited: nothing of the user's to save.
+const onlyGone = doc => doc.gone && doc.wasClean && doc.goneAt === doc.model.getAlternativeVersionId();
 const isDirty = doc => doc && doc.model.getAlternativeVersionId() !== doc.savedAt;
 const uri = path => monaco.Uri.from({scheme: 'file', path: '/' + path});
 // Unsaved text is also kept in the browser, so a crash or a closed window does not lose it.
@@ -147,18 +149,22 @@ function backupNow() {
 function backup() { clearTimeout(backupTimer); backupTimer = setTimeout(backupNow, 400); }
 addEventListener('pagehide', () => { if (docs.size) backupNow(); });
 async function restoreUnsaved() {
- let count = 0; const found = [], open = new Set(((await navigator.locks?.query())?.held ?? []).map(l => l.name));
- try { for (const name of Object.keys(localStorage)) { const prefix = 'ai-office-wb-unsaved:' + root.path; if (name !== prefix && !name.startsWith(prefix + '|')) continue; if (open.has('ai-office-tab-' + name.slice(prefix.length + 1))) continue; found.push(...load(name.slice('ai-office-wb-'.length)) ?? []); localStorage.removeItem(name); } } catch {}
- for (const kept of found) {
-  if (docs.has(kept.path)) continue;
-  try {
-   const file = kept.untitled ? {kind: 'text', text: ''} : await get('file', {path: kept.path}).catch(() => ({kind: 'text', text: '', bom: kept.bom}));
-   if (file.kind !== 'text' || file.text === kept.text) continue;
-   // The version it was based on is kept, so saving still notices a change made on disk since.
-   const doc = makeDoc(kept.path, {...file, hash: kept.untitled ? undefined : kept.hash, untitled: kept.untitled}); doc.model.setValue(kept.text); doc.savedAt = -1; addTab({kind: 'file', path: kept.path}); count++;
-  } catch {}
+ const prefix = 'ai-office-wb-unsaved:' + root.path, from = root, open = new Set(((await navigator.locks?.query())?.held ?? []).map(l => l.name)); let count = 0, names = [];
+ try { names = Object.keys(localStorage).filter(n => (n === prefix || n.startsWith(prefix + '|')) && !open.has('ai-office-tab-' + n.slice(prefix.length + 1))); } catch {}
+ for (const kept of names.flatMap(n => load(n.slice('ai-office-wb-'.length)) ?? [])) {
+  const file = kept.untitled ? {kind: 'text', text: ''} : await get('file', {path: kept.path}).catch(() => ({kind: 'text', text: '', bom: kept.bom}));
+  if (from !== root) return;
+  if (file.kind === 'text' && file.text === kept.text) continue;
+  // A second version of the same file, or one that is no longer text on disk, opens as a copy of its own.
+  let path = kept.path, untitled = kept.untitled;
+  if (docs.get(path)?.model.getValue() === kept.text) continue;
+  if (docs.has(path) || file.kind !== 'text') { untitled = true; for (let n = 1; docs.has(path = base(kept.path).replace(/(\.[^.]*)?$/, ` - bản chưa lưu${n > 1 ? ' ' + n : ''}$1`)); n++); }
+  // The version it was based on is kept, so saving still notices a change made on disk since.
+  const doc = makeDoc(path, {text: untitled ? '' : file.text, bom: file.bom, hash: untitled ? undefined : kept.hash, untitled}); doc.model.setValue(kept.text); doc.savedAt = -1; addTab({kind: 'file', path}); count++;
  }
- backupNow(); if (count) say(`Đã khôi phục ${count} tệp chưa lưu từ lần trước.`);
+ backupNow(); // this tab holds the text now, so only then do the old copies go
+ try { for (const n of names) localStorage.removeItem(n); } catch {}
+ if (count) say(`Đã khôi phục ${count} tệp chưa lưu từ lần trước.`);
 }
 function makeDoc(path, file) {
  monaco.editor.getModel(uri(path))?.dispose();
@@ -288,8 +294,8 @@ function forget(doc) { if (docs.get(doc.path) === doc) docs.delete(doc.path); do
 const forgetUnder = path => { for (const d of [...docs.values()]) if ((d.path === path || d.path.startsWith(path + '/')) && !tabs.some(t => t.path === d.path)) forget(d); };
 async function reload(doc, force = false) {
  if (doc.untitled || (isDirty(doc) && !force && !doc.gone)) return false;
- let file; try { file = await get('file', {path: doc.path}); } catch (error) { if (error.code === 'missing' && !tabs.some(t => t.path === doc.path)) forget(doc); else if (error.code === 'missing') { if (!doc.gone) { doc.gone = true; doc.wasClean = !isDirty(doc); doc.was = doc.hash; doc.hash = null; doc.savedAt = -1; drawTabs(); } } return false; }
- if (doc.gone) { doc.gone = false; doc.hash = doc.was; if (doc.wasClean) force = true; drawTabs(); }
+ let file; try { file = await get('file', {path: doc.path}); } catch (error) { if (error.code === 'missing' && !tabs.some(t => t.path === doc.path)) forget(doc); else if (error.code === 'missing') { if (!doc.gone) { doc.gone = true; doc.wasClean = !isDirty(doc); doc.goneAt = doc.model.getAlternativeVersionId(); doc.was = doc.hash; doc.hash = null; doc.savedAt = -1; drawTabs(); } } return false; }
+ if (doc.gone) { doc.gone = false; doc.hash = doc.was; if (onlyGone({...doc, gone: true})) force = true; drawTabs(); }
  if (file.kind !== 'text' || (file.hash === doc.hash && !force) || (isDirty(doc) && !force) || doc.model.isDisposed()) return false;
  const at = active?.path === doc.path ? code.saveViewState() : null;
  doc.hash = file.hash; doc.bom = file.bom;
@@ -427,7 +433,7 @@ const moveEntry = guard(async (path, to) => {
  const affected = tabs.filter(t => t.path === path || t.path.startsWith(path + '/'));
  if (affected.some(t => isDirty(docs.get(t.path)))) throw new Failed('Hãy lưu tệp trước khi đổi tên.');
  await call('move', {from: path, to}); const again = affected.filter(t => t.kind === 'file').map(t => to + t.path.slice(path.length)); await closeAll(affected); forgetUnder(path);
- for (const p of again) await openFile(p); if (opened.delete(path)) opened.add(to); branches.delete(path); picked = to; await refreshTree(); refreshGit();
+ for (const p of again) await openFile(p); if (opened.delete(path)) opened.add(to); branches.delete(path); learned = null; learnProject(); picked = to; await refreshTree(); refreshGit();
 });
 const duplicate = guard(async path => { const name = base(path), dot = name.lastIndexOf('.'), start = path.slice(0, path.length - name.length) + (dot > 0 ? name.slice(0, dot) : name), end = dot > 0 ? name.slice(dot) : ''; const to = await ask({title: 'Nhân bản ' + name, value: start + ' - bản sao' + end, actions: [['ok', 'Tạo bản sao']]}); if (to) { await call('copy', {from: path, to}); await refreshTree(); refreshGit(); } });
 const deleteEntry = guard(async path => {
@@ -484,7 +490,7 @@ function setGit(state) {
 }
 // Git works on what is on disk, so unsaved tabs are settled first.
 async function settle(action) {
- const dirty = [...docs.values()].filter(d => !d.untitled && !d.gone && isDirty(d)); if (!dirty.length || !['stage', 'commit', 'checkout', 'track', 'branch', 'merge', 'pull', 'continue', 'stash', 'unstash'].includes(action)) return true;
+ const dirty = [...docs.values()].filter(d => !d.untitled && !onlyGone(d) && isDirty(d)); if (!dirty.length || !['stage', 'commit', 'checkout', 'track', 'branch', 'merge', 'pull', 'continue', 'stash', 'unstash'].includes(action)) return true;
  const choice = await ask({title: `Lưu ${dirty.length} tệp trước khi tiếp tục?`, text: dirty.map(d => d.path).join('\n') + '\n\nGit chỉ thấy phần đã lưu.', actions: [['save', 'Lưu rồi tiếp tục'], ['skip', 'Bỏ qua phần chưa lưu']]});
  if (choice === 'save') { for (const d of dirty) if (!await save(d)) return false; } return Boolean(choice);
 }
@@ -579,7 +585,9 @@ const replay = guard(async t => { t.ready = false; early.set(t.id, early.get(t.i
 function termEvent(e) { const t = terms.get(e.term); if (!t?.ready) { early.set(e.term, [...early.get(e.term) ?? [], e].slice(-2000)); return; } if (e.seq > t.seq) { t.seq = e.seq; t.view.write(bytes(e.data)); } }
 function endTerm(t, codeNumber, text) { if (t.ended) return; t.ended = true; if (text) t.view.write('\r\n' + text + '\r\n'); else dropTerm(t); if (text) say(text, true); drawPanel(); }
 function dropTerm(t) { terms.delete(t.id); t.view.dispose(); t.host.remove(); if (shownTerm === t) { shownTerm = [...terms.values()].at(-1) ?? null; if (!shownTerm && panelView === 'term') by('wb-panel').hidden = true; } drawPanel(); }
+// PowerShell refuses npm's .ps1 starters by default, but not the .cmd ones beside them.
 const openTerm = guard(async command => {
+ if (command && root?.windows) command = command.replace(/^(npm|codex)\b/, '$1.cmd');
  if (!root) { say('Hãy mở thư mục trước.', true); return; }
  await start(); by('wb-panel').hidden = false; panelView = 'term'; by('wb-terms').hidden = false;
  const t = attach(await call('terminal', {action: 'open', cols: 100, rows: 24})); shownTerm = t; await replay(t); drawPanel(); t.view.focus();
@@ -693,7 +701,7 @@ function offer() {
 /* ---------- Commands and quick open ---------- */
 const COMMANDS = {
  open: ['Mở thư mục…', () => quick('folders'), 'Ctrl+O'], file: ['Tìm tệp theo tên', () => quick('files'), 'Ctrl+P'], commands: ['Hiện mọi lệnh', () => quick('commands'), 'Ctrl+Shift+P'], new: ['Tệp mới', () => newFile(), 'Alt+N'],
- save: ['Lưu', () => save(docs.get(active?.path)), 'Ctrl+S'], 'save-all': ['Lưu tất cả', async () => { for (const d of [...docs.values()]) if (isDirty(d) && !d.gone && !await save(d)) return; }, 'Ctrl+Alt+S'], close: ['Đóng tab', () => active && close(active), 'Alt+W'], line: ['Đi tới dòng…', () => quick('line'), 'Ctrl+G'], symbol: ['Đi tới hàm, lớp trong tệp', () => { code.focus(); code.trigger('', 'editor.action.quickOutline'); }, 'Ctrl+Shift+O'],
+ save: ['Lưu', () => save(docs.get(active?.path)), 'Ctrl+S'], 'save-all': ['Lưu tất cả', async () => { for (const d of [...docs.values()].sort((a, b) => Boolean(a.untitled) - Boolean(b.untitled))) if (isDirty(d) && !onlyGone(d)) await save(d); }, 'Ctrl+Alt+S'], close: ['Đóng tab', () => active && close(active), 'Alt+W'], line: ['Đi tới dòng…', () => quick('line'), 'Ctrl+G'], symbol: ['Đi tới hàm, lớp trong tệp', () => { code.focus(); code.trigger('', 'editor.action.quickOutline'); }, 'Ctrl+Shift+O'],
  files: ['Xem: Tệp', () => side('files'), 'Ctrl+Shift+E'], search: ['Tìm trong dự án', () => { const s = selection(); side('search'); if (s?.some && !s.text.includes('\n')) { by('wb-query').value = s.text; search(); } by('wb-query').select(); }, 'Ctrl+Shift+F'], git: ['Xem: Git', () => side('git'), 'Ctrl+Shift+G'], sidebar: ['Ẩn hoặc hiện thanh bên', () => side(wb.classList.contains('no-side') ? prefs.view : false), 'Ctrl+B'],
  terminal: ['Ẩn hoặc hiện terminal', togglePanel, 'Ctrl+`'], 'new-terminal': ['Terminal mới', () => openTerm()], script: ['Chạy script của dự án (package.json)…', () => quick('scripts')], preview: ['Xem trước Markdown hoặc SVG', () => { if (/\.(md|markdown|svg)$/i.test(active.path)) return show(addTab({kind: 'preview', path: active.path})); say('Chỉ xem trước được Markdown và SVG.', true); }, 'Ctrl+Shift+V'], 'file-history': ['Git: Lịch sử tệp đang mở', () => quick('history', '', active.path)], reopen: ['Mở lại tab vừa đóng', () => { const p = shut.pop(); if (p) openFile(p); }, 'Alt+Shift+T'], back: ['Về tệp trước', () => go(-1), 'Alt+Left'], forward: ['Tới tệp sau', () => go(1), 'Alt+Right'], 'next-tab': ['Tab kế tiếp', () => turn(1), 'Alt+PageDown'], 'last-tab': ['Tab trước đó', () => turn(-1), 'Alt+PageUp'],
  claude: ['Chạy Claude Code trong terminal', () => openTerm('claude')], codex: ['Chạy Codex trong terminal', () => openTerm('codex')], agy: ['Chạy Antigravity (Gemini) trong terminal', () => openTerm('agy')],
@@ -772,7 +780,7 @@ async function openRoot(path, quiet = false) {
  if (!await closeAll([...tabs])) return;
  events?.close(); for (const t of [...terms.values()]) { t.ended = true; dropTerm(t); }
  if (root) backupNow(); for (const doc of docs.values()) doc.model.dispose(); docs.clear(); shut.length = trail.length = 0; step = -1; recent.clear();
- root = {id: next.id, path: next.path, name: next.name}; branches.clear(); opened = new Set(load('dirs:' + root.path) ?? []); picked = ''; gitState = null; marks = new Map(); message = load('message:' + root.path) ?? ''; by('wb-hits').replaceChildren(); by('wb-found').textContent = '';
+ root = {id: next.id, path: next.path, name: next.name, windows: next.windows}; branches.clear(); opened = new Set(load('dirs:' + root.path) ?? []); picked = ''; gitState = null; marks = new Map(); message = load('message:' + root.path) ?? ''; by('wb-hits').replaceChildren(); by('wb-found').textContent = '';
  store('root', root.path); if (!quiet) side('files'); listen(); refreshTree(); refreshGit(); hello(); if (chatReady) post({type: 'ai-office:project', path: root.path});
  for (const t of next.terminals) { const view = attach(t); shownTerm = view; replay(view); } if (next.terminals.length) { by('wb-panel').hidden = false; panelView = 'term'; } drawPanel();
  await restoreUnsaved();

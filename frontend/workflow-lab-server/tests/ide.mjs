@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -99,7 +99,7 @@ try {
   assert.match(readFileSync(path.join(root, 'thay.txt'), 'utf8'), /\[gia\]$/);
   // Replacing changes exactly what the search shows, line by line
   const rows = 'foo; \r\nfoo;\nfoo\n';
-  for (const [q, to, wanted] of [['^foo', 'x', 'x; \r\nx;\nx\n'], ['\\s+$', '', 'foo;\r\nfoo;\nfoo\n'], [';$', '', 'foo; \r\nfoo\nfoo\n'], ['x*', '-', rows], ['(?<a>f)(o+)', '$2$<a>$$$&$9', 'oof$foo$9; \r\noof$foo$9;\noof$foo$9\n']]) {
+  for (const [q, to, wanted] of [['^foo', 'x', 'x; \r\nx;\nx\n'], ['\\s+$', '', 'foo;\r\nfoo;\nfoo\n'], [';$', '', 'foo; \r\nfoo\nfoo\n'], ['x*', '-', rows], ['o*', '-', 'f-; \r\nf-;\nf-\n'], ['(f)', '$10', 'f0oo; \r\nf0oo;\nf0oo\n'], ['(?<a>f)(o+)', '$2$<a>$$$&$9', 'oof$foo$9; \r\noof$foo$9;\noof$foo$9\n']]) {
     writeFileSync(path.join(root, 'dong.txt'), rows);
     const shown = (await get('search', { q, regex: '1', include: 'dong.txt' })).results[0]?.matches.length ?? 0;
     assert.equal((await act('replace', { q, regex: true, replacement: to, paths: ['dong.txt'] })).count, shown);
@@ -130,7 +130,7 @@ try {
   const after = await act('git', { action: 'discard', paths: ['src/a.js', 'ghi chú.md'] });
   assert.deepEqual(after.changed.map(c => c.path), ['anh.bin']);
   assert.match(readFileSync(path.join(root, 'src/a.js'), 'utf8'), /^const mot/);
-  assert.ok(execFileSync('find', [trash, '-type', 'f']).toString().includes('src/a.js') || process.platform === 'win32');
+  assert.ok(readdirSync(trash, { recursive: true }).some(f => f.endsWith(path.join('src', 'a.js'))));
   // More paths than one command line holds, and drafts are never listed
   const many = Array.from({ length: 6000 }, (_, n) => 'nhieu/tep-co-ten-kha-dai-' + n + '.txt');
   mkdirSync(path.join(root, 'nhieu')); for (const file of many) writeFileSync(path.join(root, file), '');
@@ -196,7 +196,7 @@ try {
   process.env.MCP_OFFICE_TOKEN = 'bimat';
   const term = await act('terminal', { action: 'open', cols: 90, rows: 20 });
   const screen = async () => { const { chunks } = await act('terminal', { action: 'read', term: term.id }); return chunks.map(c => Buffer.from(c, 'base64').toString()).join(''); };
-  const until = async pattern => { for (let n = 0; n < 100; n++) { if (pattern.test(await screen())) return; await sleep(50); } assert.fail('terminal: ' + JSON.stringify(await screen())); };
+  const until = async pattern => { for (let n = 0; n < 400; n++) { if (pattern.test(await screen())) return; await sleep(50); } assert.fail('terminal: ' + JSON.stringify(await screen())); };
   if (process.platform !== 'win32') {
     await act('terminal', { action: 'resize', term: term.id, cols: 101, rows: 33 });
     await act('terminal', { action: 'input', term: term.id, data: 'echo "[$(stty size)][$MCP_OFFICE_TOKEN][$(basename "$PWD")]"\n' });
@@ -206,6 +206,10 @@ try {
     await act('terminal', { action: 'input', term: term.id, data: '\u0003' });
     await act('terminal', { action: 'input', term: term.id, data: 'echo xo$((1+1))ng\n' });
     await until(/xo2ng/);
+  } else {
+    await sleep(3000);
+    await act('terminal', { action: 'input', term: term.id, data: '"xo" + (1+1) + "ng [$env:MCP_OFFICE_TOKEN]"\r' });
+    await until(/xo2ng \[\]/);
   }
   assert.equal((await post('open', { path: root })).terminals.length, 1);
   await act('terminal', { action: 'close', term: term.id });

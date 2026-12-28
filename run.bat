@@ -35,11 +35,13 @@ fc /b "pyproject.toml" ".venv\ai-office-deps.toml" >nul 2>&1
 if not errorlevel 1 goto :launch
 
 echo [2/4] Dang tai thu vien Python. Lan dau mat vai phut...
-"%VENV_PYTHON%" -m pip install --disable-pip-version-check -q -e .
+"%VENV_PYTHON%" -c "import subprocess, sys, tomllib; sys.exit(subprocess.call([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check', '-q', *tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']]))"
 if errorlevel 1 (
-    echo Chua tai duoc thu vien. Kiem tra mang roi chay lai run.bat.
+    echo Chua cai duoc thu vien. Xem loi o tren, kiem tra mang roi chay lai run.bat.
     goto :finish
 )
+rem Only the memory server for other programs needs this. It may fail when the path has Vietnamese letters.
+"%VENV_PYTHON%" -m pip install --disable-pip-version-check -q --no-deps -e . >nul 2>&1
 copy /y "pyproject.toml" ".venv\ai-office-deps.toml" >nul
 if errorlevel 1 goto :finish
 
@@ -60,6 +62,7 @@ popd
 exit /b %EXIT_CODE%
 
 :find_python
+call :try_python py -3.13
 call :try_python py -3
 call :try_python python
 call :try_python "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
@@ -68,20 +71,9 @@ exit /b 0
 
 :try_python
 if defined PYTHON exit /b 0
-%* -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+%* -c "import sys; sys.exit(sys.version_info < (3, 11) or sys.maxsize < 2**32)" >nul 2>&1
 if not errorlevel 1 set PYTHON=%*
 exit /b 0
-
-# PYTHON_LAUNCHER\n', 1)[1], 'run.bat launcher', 'exec'))"
-set "EXIT_CODE=%ERRORLEVEL%"
-
-:finish
-if not "%EXIT_CODE%"=="0" (
-    echo AI Office stopped with an error. Check the message above.
-    if not defined CI pause
-)
-popd
-exit /b %EXIT_CODE%
 
 # PYTHON_LAUNCHER
 # The batch section exits before this code. Its Python command runs the launcher.
@@ -94,11 +86,12 @@ import socket
 import subprocess
 import sys
 import time
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 import webbrowser
 
 
 HOST = "127.0.0.1"
+urlopen = build_opener(ProxyHandler({})).open  # these addresses are on this computer, never behind a proxy
 LOCAL = Path(".ai-office")
 SKIP_CLIS = LOCAL / "skip-clis"  # written when the user declines; delete it to be asked again
 WINGET = ["winget", "install", "-e", "--source", "winget", "--silent",
@@ -257,8 +250,20 @@ def available_port(port):
             raise RuntimeError(f"Cổng {port} đang được dùng. Hãy đóng cửa sổ run.bat cũ hoặc đổi cổng.") from error
 
 
+def already_running(backend_url, frontend_url):
+    """True when both ports are answered by an AI Office that was started before."""
+    try:
+        with urlopen(backend_url + "/health", timeout=2) as response:
+            if json.load(response) != {"status": "ok"}:
+                return False
+        with urlopen(frontend_url, timeout=2) as response:
+            return b"AI Office" in response.read()
+    except (OSError, ValueError):
+        return False
+
+
 def wait_for_server(process, url, name):
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 120  # the first start is slow while Windows scans the new files
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"{name} tắt trước khi khởi động xong.")
@@ -268,7 +273,7 @@ def wait_for_server(process, url, name):
                     return
         except OSError:
             time.sleep(0.25)
-    raise RuntimeError(f"{name} không khởi động được trong 30 giây.")
+    raise RuntimeError(f"{name} không khởi động được trong 2 phút.")
 
 
 def local_environment(backend_port):
@@ -305,14 +310,18 @@ def main():
         frontend_port = int(os.getenv("WORKFLOW_LAB_PORT", "8080"))
         if backend_port == frontend_port or not all(1 <= port <= 65535 for port in (backend_port, frontend_port)):
             raise ValueError("Hãy chọn hai cổng khác nhau từ 1 đến 65535.")
+        backend_url = f"http://{HOST}:{backend_port}"
+        frontend_url = f"http://{HOST}:{frontend_port}/workflow-lab/"
+        if already_running(backend_url, frontend_url):
+            print("AI Office đang chạy sẵn. Mở lại cửa sổ của nó.", flush=True)
+            open_window(frontend_url)
+            return 0
         available_port(backend_port)
         available_port(frontend_port)
         LOCAL.mkdir(exist_ok=True)
         if os.getenv("AI_OFFICE_NO_SETUP") != "1":
             setup()
         env = local_environment(backend_port)
-        backend_url = f"http://{HOST}:{backend_port}"
-        frontend_url = f"http://{HOST}:{frontend_port}/workflow-lab/"
         with (LOCAL / "backend.log").open("w", encoding="utf-8") as log:
             backend = subprocess.Popen(
                 [sys.executable, "-m", "uvicorn", "backend.app.main:app",
@@ -341,10 +350,18 @@ def main():
                 return frontend.returncode
             time.sleep(0.5)
     except KeyboardInterrupt:
+        for process in processes:  # Ctrl+C reached them too; let the backend stop its AI programs first
+            try:
+                process.wait(timeout=8)
+            except (KeyboardInterrupt, subprocess.TimeoutExpired):
+                break
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"AI Office: {error}", file=sys.stderr)
-        print("Nhật ký backend: .ai-office/backend.log", file=sys.stderr)
+        log = LOCAL / "backend.log"
+        if log.exists():
+            print("Cuối nhật ký .ai-office/backend.log:", file=sys.stderr)
+            print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]), file=sys.stderr)
         return 1
     finally:
         for process in reversed(processes):
