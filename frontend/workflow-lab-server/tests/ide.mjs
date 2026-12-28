@@ -117,6 +117,7 @@ try {
   // Git
   assert.deepEqual(await get('git'), { repo: false, git: true });
   await act('git', { action: 'init' });
+  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: root });
   execFileSync('git', ['config', 'user.name', 't'], { cwd: root }); execFileSync('git', ['config', 'user.email', 't@t'], { cwd: root });
   await act('git', { action: 'stage', paths: ['src/a.js', 'ghi chú.md'] });
   assert.deepEqual((await act('git', { action: 'unstage', paths: ['ghi chú.md'] })).staged.map(f => f.path), ['src/a.js']);
@@ -187,6 +188,20 @@ try {
   assert.equal((await get('show', { path: 'src/a.js', ref: last.id + '^' })).text, 'gần\n');
   await get('show', { path: 'src/a.js', ref: '--help' }, 400);
   assert.equal((await act('git', { action: 'undo' })).staged[0].path, 'src/a.js');
+
+  // What an AI gets to read before a commit: the staged part alone, or everything; never the keys
+  writeFileSync(path.join(root, '.env.local'), 'KEY=bimat\n'); writeFileSync(path.join(root, 'moi.txt'), 'chữ mới\n'); writeFileSync(path.join(root, 'anh.bin'), Buffer.from([0, 1, 2]));
+  let change = await get('changes');
+  assert.ok(change.staged && change.diff.includes('src/a.js') && !change.diff.includes('moi.txt'));
+  await act('git', { action: 'unstage', paths: ['src/a.js'] });
+  change = await get('changes');
+  assert.ok(!change.staged && change.diff.includes('+chữ mới') && change.diff.includes('src/a.js') && !change.diff.includes('bimat') && !change.diff.includes('\0'));
+  assert.deepEqual(change.hidden, ['.env.local']);
+  writeFileSync(path.join(root, 'dai.txt'), 'x'.repeat(100_000));
+  change = await get('changes');
+  assert.ok(change.cut && change.diff.length <= 36_000);
+  for (const name of ['.env.local', 'moi.txt', 'anh.bin', 'dai.txt']) rmSync(path.join(root, name));
+  await act('git', { action: 'stage', paths: ['src/a.js'] });
   await act('copy', { from: 'src', to: 'src-ban-sao' });
   assert.ok(existsSync(path.join(root, 'src-ban-sao/a.js')));
   mkdirSync(path.join(root, 'node_modules')); writeFileSync(path.join(root, '.gitignore'), 'node_modules\n'); writeFileSync(path.join(root, 'node_modules/x.js'), 'mot');

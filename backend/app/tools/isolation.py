@@ -294,7 +294,7 @@ class DraftManager:
             # A fresh worktree holds no ignored files, so any found here were made in the draft.
             _, ignored, _ = await self._git(path, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
             change.ignored = [rel for rel in ignored.split("\0")
-                              if rel and not IGNORED_DIRS.intersection(Path(rel).parts) and not rel.endswith((".pyc", ".log"))][:200]
+                              if rel and self._differs_or_new(path, rel) and not IGNORED_DIRS.intersection(Path(rel).parts) and not rel.endswith((".pyc", ".log"))][:200]
             change.diff += "".join(_text_diff(rel, None, path / rel) for rel in change.ignored if (path / rel).is_file())
             return change
         try:
@@ -322,33 +322,79 @@ class DraftManager:
         change.diff = "".join(parts)
         return change
 
+    def _differs_or_new(self, draft_root: Path, rel: str) -> bool:
+        target = self.root / rel
+        return not target.is_file() or _sha256(target) != _sha256(draft_root / rel)
+
+    async def drop(self, draft: Draft, files: list[str]) -> Draft:
+        """Take single files back to how the workspace has them. Returns the draft to store."""
+        change, root = await self.changes(draft), Path(draft.path)
+        if unknown := set(files) - set(change.files):
+            raise DraftBlockedError(f"Bản nháp không có thay đổi ở: {', '.join(sorted(unknown))}.")
+        try:
+            for rel in files:
+                if draft.kind is DraftKind.GIT_WORKTREE and rel not in change.added and rel not in change.ignored:
+                    await self._git(root, "checkout", draft.base_ref or "HEAD", "--", f":(literal){rel}")
+                elif rel in change.added or rel in change.ignored:
+                    (root / rel).unlink(missing_ok=True)
+                elif (self.root / rel).is_file():
+                    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(self.root / rel, root / rel)
+                    draft.snapshot[rel] = _sha256(root / rel)
+                else:
+                    (root / rel).unlink(missing_ok=True)
+                    draft.snapshot.pop(rel, None)
+        except OSError as exc:
+            raise _file_error(exc) from exc
+        return draft
+
     async def promote(self, draft: Draft, approval: Approval, message: str | None = None,
-                      choices: dict[str, Literal["mine", "draft"]] | None = None) -> ChangeSet:
+                      choices: dict[str, Literal["mine", "draft"]] | None = None,
+                      only: list[str] | None = None) -> ChangeSet:
         """Apply an approved draft to the main workspace, then remove the draft.
 
         Files changed on both sides raise DraftConflictError and leave the workspace as it was. ``choices``
-        settles them: "mine" keeps the workspace's version, "draft" takes the draft's.
+        settles them: "mine" keeps the workspace's version, "draft" takes the draft's. With ``only`` those files
+        are applied and the draft goes on with the rest; the caller stores it again, as its base has moved.
         """
         if approval.reviewer_verdict != "APPROVE":
             raise DraftError("Draft can only be promoted after the reviewer verdict is APPROVE.")
         change = await self.changes(draft)
+        if only is not None:
+            if unknown := set(only) - set(change.files):
+                raise DraftBlockedError(f"Bản nháp không có thay đổi ở: {', '.join(sorted(unknown))}.")
+            partly = set(only) != set(change.files)
+            change = ChangeSet(**{kind: [f for f in getattr(change, kind) if f in only]
+                                  for kind in ("added", "modified", "deleted", "ignored")})
+        else:
+            partly = False
         try:
             await asyncio.to_thread(self._stay_inside, change)
             if draft.kind is DraftKind.GIT_WORKTREE and not change.is_empty:
                 await asyncio.to_thread(self._check_ignored, draft, change, choices or {})
-                await self._promote_git(draft, approval, message, choices or {})
+                await self._promote_git(draft, approval, message, choices or {}, change if partly else None)
                 await asyncio.to_thread(self._copy_ignored, draft, change, choices or {})
             elif not change.is_empty:
                 await asyncio.to_thread(self._promote_snapshot, draft, change, choices or {})
         except OSError as exc:
             raise _file_error(exc) from exc
+        if partly:
+            for rel in change.files if draft.kind is DraftKind.SNAPSHOT else ():
+                if (self.root / rel).is_file():
+                    draft.snapshot[rel] = _sha256(self.root / rel)
+                    if choices and choices.get(rel) == "mine":
+                        shutil.copy2(self.root / rel, Path(draft.path) / rel)
+                else:
+                    draft.snapshot.pop(rel, None)
+            return change
         try:
             await self.discard(draft)
         except DraftError:
             pass  # the work is applied; clear() removes the leftover folder before the next draft
         return change
 
-    async def _promote_git(self, draft: Draft, approval: Approval, message: str | None, choices: dict[str, str]) -> None:
+    async def _promote_git(self, draft: Draft, approval: Approval, message: str | None, choices: dict[str, str],
+                           part: ChangeSet | None = None) -> None:
         path = Path(draft.path)
         title = message or f"{draft.agent_id}: {draft.task_id}"
         body = f"Reviewed-by: {approval.reviewer_role}\nApproved-by: {approval.approved_by}"
@@ -368,11 +414,18 @@ class DraftManager:
                                     f"Hãy chuyển về nhánh {draft.base_branch or 'cũ'} rồi áp dụng lại.")
         # A promotion that hit a conflict earlier has already committed the draft. The project's hooks are for
         # the user's own commits, and may need packages that a draft does not have.
+        if part is not None:  # leave the rest of the draft uncommitted
+            await self._git(path, "reset", "-q", draft.base_ref or "HEAD")
+            for rel in (*part.added, *part.modified, *part.deleted):
+                await self._git(path, "add", "-A", "--", f":(literal){rel}")
         staged, _, _ = await self._git(path, "diff", "--cached", "--quiet", check=False)
         if staged:
             await self._git(path, *identity, "commit", "--no-verify", "-m", title, "-m", body)
         if (await self._git(path, "rev-parse", "HEAD"))[1].strip() == (draft.base_ref or "").strip():
             return  # only ignored files
+        done = (await self._git(path, "rev-parse", "HEAD"))[1].strip()
+        if not follows and part is not None:
+            await self._git(path, "stash", "push", "-q", "--include-untracked")  # rebase wants a clean draft
         if not follows:  # the last commit was amended or rebased: carry over the draft's own commits only
             code, _, err = await self._git(path, *identity, "rebase", "--onto", head.strip(), draft.base_ref or "", check=False)
             if code != 0:
@@ -380,10 +433,14 @@ class DraftManager:
                 raise DraftBlockedError("Lịch sử Git của dự án đã đổi ở đúng chỗ AI sửa, nên không áp dụng tự động được. "
                                         "Hãy bỏ bản nháp và nhờ AI làm lại trên bản mới.")
             draft.base_ref = head.strip()  # the caller stores it, so a retry starts from here
+            done = (await self._git(path, "rev-parse", "HEAD"))[1].strip()
+            if part is not None:
+                await self._git(path, "stash", "pop", "-q", check=False)
         code, out, err = await self._git(
             self.root, *identity, "-c", "merge.autostash=false", "merge", "--no-ff", "--no-edit", "--no-verify", draft.branch or "", check=False
         )
         if code == 0:
+            draft.base_ref = done
             return
         _, listed, _ = await self._git(self.root, "diff", "--name-only", "--diff-filter=U", "-z", check=False)
         conflicted = [rel for rel in listed.split("\0") if rel]
@@ -404,6 +461,7 @@ class DraftManager:
                 else:  # that side deleted the file
                     await self._git(self.root, "rm", "-q", "--force", "--", f":(literal){rel}")
             await self._git(self.root, *identity, "commit", "--no-edit", "--no-verify")
+            draft.base_ref = done
         except DraftError:
             await self._git(self.root, "merge", "--abort", check=False)
             raise

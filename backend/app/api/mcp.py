@@ -69,7 +69,7 @@ def word_call(name: str, args: dict) -> dict:
             for filename in files:
                 p = Path(directory) / filename
                 if p.suffix.lower() == ".docx" and not p.is_symlink():
-                    found.append(str(p.relative_to(root)))
+                    found.append(p.relative_to(root).as_posix())
                     if len(found) >= 100:
                         return {"files": found, "truncated": True}
         return {"files": found, "truncated": visited > 200}
@@ -89,7 +89,7 @@ def word_call(name: str, args: dict) -> dict:
         except (KeyError, LxmlError, PackageNotFoundError, zipfile.BadZipFile) as error:
             raise ValueError("DOCX không hợp lệ") from error
         text = "\n".join([p.text for p in doc.paragraphs] + [" | ".join(c.text for c in row.cells) for t in doc.tables for row in t.rows])
-        return {"path": str(path.relative_to(root)), "text": text[:100000], "truncated": len(text) > 100000}
+        return {"path": path.relative_to(root).as_posix(), "text": text[:100000], "truncated": len(text) > 100000}
     draft_dir = root / ".agent-drafts"
     if draft_dir.is_symlink():
         raise ValueError("Thư mục draft không được là symlink")
@@ -103,7 +103,7 @@ def word_call(name: str, args: dict) -> dict:
     path = draft_dir / (uuid.uuid4().hex + ".docx")
     with path.open("xb") as output:
         doc.save(output)
-    return {"path": str(path.relative_to(root)), "status": "draft_created"}
+    return {"path": path.relative_to(root).as_posix(), "status": "draft_created"}
 
 
 async def provider_call(service: str, name: str, args: dict) -> dict:

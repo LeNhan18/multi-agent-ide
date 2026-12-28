@@ -17,6 +17,7 @@ const GRANTS_FOR = 15_000;
 const SKIP = new Set(['.git', '.agent-worktrees', '.agent-drafts', 'node_modules', '.venv', 'venv', '__pycache__', '.next', '.mypy_cache', '.pytest_cache', '.ruff_cache']);
 const HIDDEN = new Set(['.git', '.agent-worktrees', '.agent-drafts']);
 const IMAGES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon' };
+const PRIVATE = /(?:^|\/)(?:\.env(?!\.(?:example|sample|template)$)[^/]*|\.npmrc|\.pypirc|\.netrc|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*(?:credential|secret)s?[^/]*\.(?:json|ya?ml|toml|ini|txt)|[^/]*\.(?:pem|key|p12|pfx|jks|keystore|kdbx))$/i, MAX_CHANGES = 36_000;
 // This app's own secrets, which a shell or Git has no use for.
 const OWN_ENV = ['AI_OFFICE_SESSION_TOKEN', 'MCP_BRIDGE_TOKEN', 'MCP_OFFICE_TOKEN', 'NOTION_API_KEY', 'OUTLOOK_ACCESS_TOKEN'];
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -269,6 +270,26 @@ export function createIde(origin, {
     const data = await git(root, ['show', spec], { ok: [0, 128] });
     return { text: data.subarray(0, 8192).includes(0) || data.length > MAX_FILE ? null : data.toString('utf8').replace(/^\uFEFF/, '') };
   }
+  // What a commit would hold, as text for an AI: staged changes, or everything when nothing is staged.
+  // Files that usually hold keys are named, never read out.
+  async function changesText(root) {
+    const state = await status(root);
+    if (!state.repo) throw new Problem('Thư mục này chưa dùng Git.', 409);
+    const staged = state.staged.length > 0, all = staged ? state.staged : state.changed.filter(c => c.state !== '!'), hidden = all.filter(c => PRIVATE.test(c.path) || PRIVATE.test(c.from ?? ''));
+    const open = all.filter(c => !hidden.includes(c)), tracked = open.filter(c => c.state !== 'U').flatMap(c => c.from ? [c.path, c.from] : [c.path]);
+    const born = (await git(root, ['rev-parse', '--verify', '-q', 'HEAD'], { ok: [0, 1] })).length > 0;
+    let diff = '', cut = false;
+    const add = text => { if (diff.length + text.length > MAX_CHANGES) { cut = true; text = text.slice(0, Math.max(0, MAX_CHANGES - diff.length)); } diff += text; };
+    for (let n = 0; n < tracked.length && !cut; n += 100) add((await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', ...(staged ? ['--cached'] : born ? ['HEAD'] : []), '--relative', '--', ...tracked.slice(n, n + 100)])).toString());
+    for (const c of open.filter(c => c.state === 'U')) {
+      if (cut) break;
+      const target = await locate(root, c.path), info = await lstat(target).catch(() => null);
+      if (!info?.isFile()) continue;
+      const data = info.size > 200_000 ? null : await readFile(target);
+      add(`+++ b/${c.path} (tệp mới)\n` + (!data || data.subarray(0, 8192).includes(0) ? '(tệp lớn hoặc không phải chữ)\n' : data.toString('utf8').replace(/^/gm, '+') + '\n'));
+    }
+    return { diff, cut, staged, files: open.length, hidden: hidden.map(c => c.path), subjects: born ? (await log(root)).map(c => c.subject).filter(s => !/^(?:Merge |AI Office: )/.test(s)).slice(0, 8) : [] };
+  }
   async function branches(root) {
     const rows = (await git(root, ['for-each-ref', '--sort=-committerdate', '--count=400', '--format=%(refname)%09%(HEAD)', 'refs/heads', 'refs/remotes'])).toString();
     const all = rows.split('\n').filter(row => row && !/^refs\/remotes\/[^/]+\/HEAD\t/.test(row)).map(row => {
@@ -495,6 +516,7 @@ export function createIde(origin, {
     show: (root, q) => show(root, q.get('path'), q.get('ref')),
     commit: (root, q) => commitFiles(root, q.get('commit')),
     branches: async root => ({ branches: await branches(root) }),
+    changes: changesText,
     log: async (root, q) => { const name = q.get('path'); if (name) await locate(root, name); return { commits: await log(root, name) }; },
   };
   const WRITE = { save, replace, copy: copyEntry, create, move, remove, restore, git: gitAction };

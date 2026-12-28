@@ -92,6 +92,11 @@ class CompleteRequest(BaseModel):
 
 class ApplyRequest(BaseModel):
     choices: dict[str, Literal["mine", "draft"]] = Field(default_factory=dict, max_length=1000)
+    only: list[str] | None = Field(default=None, min_length=1, max_length=5000)  # the rest stays in the draft
+
+
+class DropRequest(BaseModel):
+    files: list[str] = Field(min_length=1, max_length=5000)
 
 
 class StarterResult(BaseModel):
@@ -344,10 +349,20 @@ async def apply_draft(body: ApplyRequest | None = None, session: Session = Depen
     """``conflicts`` lists files both sides changed; nothing was applied, and the page asks again with ``choices``."""
     try:
         with chat.changing(session.id):
-            return {"files": await chat.workspaces.apply(chat.store.get_session(session.id), body.choices if body else None), "conflicts": []}
+            return {"files": await chat.workspaces.apply(chat.store.get_session(session.id), body.choices if body else None,
+                                                          body.only if body else None), "conflicts": []}
     except ConflictError as exc:
         return {"files": [], "conflicts": exc.files}
     except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/sessions/{session_id}/draft/drop", status_code=204)
+async def drop_from_draft(body: DropRequest, session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> None:
+    try:
+        with chat.changing(session.id):
+            await chat.workspaces.drop(chat.store.get_session(session.id), body.files)
+    except (WorkspaceError, DraftError) as exc:
         raise HTTPException(409, str(exc)) from exc
 
 

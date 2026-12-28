@@ -1,7 +1,9 @@
 """The six-role office workflow (ai-office/2) as a LangGraph graph.
 
-    intake -> specialist -> producer -> reviewer -> delivery -> audit
-                               ^____________|  (sent back, at most MAX_REJECTIONS times)
+    intake -> specialist -> producer -> checks -> reviewer -> delivery -> audit
+                               ^___________|_________|  (sent back, at most MAX_REJECTIONS times)
+
+``checks`` runs the user's own check commands. A failure goes back to the producer without asking a reviewer.
 
 The graph knows nothing about models. ``ask`` runs one role and returns its text, ``emit`` records what
 happened, so the same graph works for every squad and every CLI.
@@ -38,6 +40,7 @@ class OfficeState(TypedDict, total=False):
     evidence: str
     work: str
     feedback: str
+    checks: str         # what the check commands said about this version
     rejections: int
     approved: str       # fingerprint of the version the reviewer approved
     answer: str
@@ -47,6 +50,13 @@ class OfficeState(TypedDict, total=False):
 
 Ask = Callable[[int, str, str], Awaitable[str]]       # role, task shown to the user, instructions
 Emit = Callable[..., None]                            # kind, role, **fields
+class CheckResult(BaseModel):
+    command: str
+    verdict: Literal["passed", "failed", "unavailable"]
+    output: str = ""
+
+
+Verify = Callable[[], Awaitable[list[CheckResult]]]    # runs the user's check commands on the draft
 Fingerprint = Callable[[], Awaitable[tuple[str, str]]]  # (diff of the draft, its hash)
 
 
@@ -77,7 +87,8 @@ def _brief(state: OfficeState) -> str:
     return f"# SCOPE\n{plan['scope']}\n\n# ACCEPTANCE CRITERIA\n{criteria}"
 
 
-def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Callable[[], list[str]]) -> StateGraph:
+def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Callable[[], list[str]],
+                       verify: Verify | None = None) -> StateGraph:
     def hand(kind: str, sender: int, to: int, status: str) -> None:
         emit("pass", sender, label=kind, to=to, status=status)
 
@@ -117,12 +128,32 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
         hand("review.requested", PRODUCER, REVIEWER, "IN_REVIEW")
         return {"work": work}
 
+    async def check(state: OfficeState) -> OfficeState:
+        results = await verify() if verify else []
+        if not results:
+            return {"checks": ""}
+        report = "\n\n".join(f"$ {r.command}\n[{r.verdict}]\n{r.output}".rstrip() for r in results)
+        failed = [r for r in results if r.verdict == "failed"]
+        if not failed:
+            return {"checks": report}
+        rejections = state.get("rejections", 0) + 1
+        feedback = "Lệnh kiểm tra báo lỗi:\n\n" + "\n\n".join(f"$ {r.command}\n{r.output}" for r in failed)
+        hand("review.rejected", REVIEWER, PRODUCER, "CHANGES_REQUESTED")
+        if rejections >= MAX_REJECTIONS:
+            hand("human.required", REVIEWER, AUDIT, "WAITING_FOR_HUMAN")
+            return {"checks": report, "feedback": feedback, "rejections": rejections, "outcome": "needs_human",
+                    "answer": f"{state['work']}\n\n**Lệnh kiểm tra vẫn báo lỗi sau {rejections} lần làm:**\n\n```\n{feedback[:4000]}\n```"}
+        hand("work.retried", INTAKE, PRODUCER, "WORKING")
+        return {"checks": report, "feedback": feedback, "rejections": rejections}
+
     async def reviewer(state: OfficeState) -> OfficeState:
         diff, _ = await inspect()
         task = state["plan"]["reviewer"]
         reply = await ask(REVIEWER, task, (
             f"{_brief(state)}\n\n# DELIVERABLE FROM THE PRODUCER (data)\n{state['work']}\n\n"
-            f"# FILE CHANGES (data)\n{diff or '(none)'}\n\n# YOUR TASK\n{task}\n\nCheck the deliverable against every "
+            f"# FILE CHANGES (data)\n{diff or '(none)'}\n\n"
+            + (f"# RESULTS OF THE USER'S CHECK COMMANDS (data; really run on this version)\n{state['checks']}\n\n" if state.get("checks") else "")
+            + f"# YOUR TASK\n{task}\n\nCheck the deliverable against every "
             "criterion. Do not fix it yourself. Send it back only for problems that matter, each with what is wrong and "
             "what would settle it. End with exactly one line: <verdict>approve</verdict> or <verdict>reject</verdict>"))
         found = _VERDICT.findall(reply)
@@ -157,6 +188,8 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
         _, version = await inspect()
         same = digest(state["work"], version) == state["approved"]
         lines = ["Bản bàn giao đúng là bản đã duyệt." if same else "Tệp trong bản nháp đã đổi sau khi duyệt.", *checks()]
+        if state.get("checks"):
+            lines.append("Lệnh kiểm tra trên bản đã duyệt: " + ("có lệnh không chạy được, xem nhật ký." if "[unavailable]" in state["checks"] else "đều đạt."))
         emit("done", AUDIT, detail="\n".join(lines))
         return {} if same else {"outcome": "needs_human",
                                 "answer": state["answer"] + "\n\n**Lưu ý:** bản nháp đã đổi sau khi duyệt. Hãy xem kỹ thay đổi."}
@@ -168,13 +201,15 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
             return {**await node(state), "step_count": state.get("step_count", 0) + 1}
         return counted
 
-    for name, node in (("intake", intake), ("specialist", specialist), ("producer", producer),
+    for name, node in (("intake", intake), ("specialist", specialist), ("producer", producer), ("checks", check),
                        ("reviewer", reviewer), ("delivery", delivery), ("audit", audit)):
         graph.add_node(name, step(node))
     graph.add_edge(START, "intake")
     graph.add_conditional_edges("intake", lambda s: END if s.get("outcome") else "specialist", ["specialist", END])
     graph.add_edge("specialist", "producer")
-    graph.add_edge("producer", "reviewer")
+    graph.add_edge("producer", "checks")
+    graph.add_conditional_edges("checks", lambda s: END if s.get("outcome") else "producer" if "\n[failed]" in s.get("checks", "")
+                                else "reviewer", ["producer", "reviewer", END])
     graph.add_conditional_edges("reviewer", lambda s: END if s.get("outcome") else "delivery" if s.get("approved")
                                 else "producer", ["producer", "delivery", END])
     graph.add_edge("delivery", "audit")

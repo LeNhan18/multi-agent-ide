@@ -29,6 +29,7 @@ from backend.app.graphs.office import (
     PRODUCER,
     RECURSION_LIMIT,
     REVIEWER,
+    CheckResult,
     build_office_graph,
     digest,
     without_verdict,
@@ -71,6 +72,7 @@ Record = Callable[..., None]  # adds an event to the current run
 log = logging.getLogger(__name__)
 _FAILURES = (CLIError, WorkspaceError, DraftError, AttachmentError)
 MAX_REVIEW_DIFF = 60_000
+_MISSING = re.compile(r"is not recognized as an internal|command not found|No module named|Cannot find module|ERR_MODULE_NOT_FOUND")
 
 TEAM = """# YOUR ROLE IN THE TEAM
 For this message you work as "{role}" in the squad "{squad}" of an AI office. Colleagues, who may be other AIs,
@@ -387,6 +389,21 @@ class ChatHub:
             missing = f"\n[... {cut} more characters of the diff are not shown; open the files to check them ...]" if cut > 0 else ""
             return change.diff[:MAX_REVIEW_DIFF] + missing, digest(change.diff)
 
+        async def verify() -> list[CheckResult]:
+            session = self.store.get_session(run.session_id)
+            workspace, draft, results = self.workspaces.get(session), self.workspaces.draft(session), []
+            if workspace is None or draft is None or workspace.access != "run":
+                return []
+            for command in workspace.checks:
+                self.runs.add(run.id, "tool", REVIEWER, label="Chạy kiểm tra", detail=command)
+                code, output = await asyncio.to_thread(self.runner.command, command, draft.path, run.session_id)
+                # A draft has no node_modules or .venv, so a missing tool says nothing about the work.
+                verdict = "passed" if code == 0 else "unavailable" if code in (127, 9009) or _MISSING.search(output) else "failed"
+                results.append(CheckResult(command=command, verdict=verdict, output=output))
+                say = {"passed": "đạt", "failed": f"báo lỗi, mã {code}", "unavailable": "không chạy được trong bản nháp"}[verdict]
+                notes.append(f"Kiểm tra `{command}`: {say}.")
+            return results
+
         def checks() -> list[str]:
             events = self.runs.events(run.id)
             other = run.agents[PRODUCER] != run.agents[REVIEWER]
@@ -396,7 +413,7 @@ class ChatHub:
 
         try:
             async with AsyncSqliteSaver.from_conn_string(str(self._checkpoints)) as saver:
-                graph = build_office_graph(ask, emit, inspect, checks).compile(checkpointer=saver)
+                graph = build_office_graph(ask, emit, inspect, checks, verify).compile(checkpointer=saver)
                 config = {"configurable": {"thread_id": run.id}, "recursion_limit": RECURSION_LIMIT}
                 state = await graph.ainvoke(None if resume else {"request": run.request}, config)
                 await saver.adelete_thread(run.id)
@@ -504,7 +521,7 @@ class ChatHub:
                     break
                 results = []
                 for command in wanted[:5]:
-                    if command not in workspace.commands:
+                    if command not in (*workspace.commands, *workspace.checks):
                         results.append({"command": command, "error": "not on the user's list, so it was not run"})
                         record("tool", label="Lệnh bị chặn", detail=command)
                         continue

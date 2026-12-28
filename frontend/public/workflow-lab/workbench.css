@@ -5,7 +5,7 @@
 .ide-mode .ide-brand .mark{font-size:14.5px}
 .ide-mode .ide-nav button{font-size:0;gap:0;justify-content:center;padding:10px 0}
 .ide-mode .nav-group{padding:0;margin:8px 10px;height:1px;background:var(--border);font-size:0}
-.ide-mode .nav-foot{padding:12px 0 4px;display:flex;justify-content:center}
+.ide-mode .nav-foot{padding:12px 0 4px;display:grid;justify-items:center}
 .ide-mode .nav-foot b,.ide-mode .nav-foot p{display:none}
 .ide-mode .page-head{display:none}
 .ide-mode .ide-main{padding:0}
@@ -155,3 +155,5 @@ dialog.wb-dlg{border:1px solid var(--border);border-radius:12px;padding:20px;wid
  .wb-grip.x{display:none}
  .wb-status .wide{display:none}
 }
+.wb-pad .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.wb-found{border:1px solid var(--line);border-radius:6px;padding:8px 10px;max-height:40vh;overflow:auto}.wb-found p{white-space:pre-wrap;color:inherit;margin:4px 0 0}

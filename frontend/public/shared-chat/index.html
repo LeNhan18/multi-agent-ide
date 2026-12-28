@@ -78,8 +78,9 @@ form#send>#doing,form#send>#review{margin-bottom:10px;display:flex;gap:8px;align
 #place-list{max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:6px}#place-list button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:7px 12px}
 #grants{display:grid;gap:4px}#grants li{display:flex;gap:8px;align-items:center}#grants span{flex:1;overflow-wrap:anywhere}#grants:empty::after{content:'Chưa có. AI chưa đọc được thư mục nào trên máy.';color:var(--muted);font-size:14px}
 #place-list button[aria-selected=true],#place-list button:hover{background:var(--me)}.dlg label.opt{display:flex;gap:8px;align-items:start}.opt small{display:block}
-#diff{font:13px/1.5 Consolas,ui-monospace,monospace;overflow:auto;max-height:50vh;border:1px solid var(--line);border-radius:6px;padding:10px;margin:0}
-#diff span{display:block;white-space:pre}.add{color:var(--gpt)}.cut{color:var(--bad)}.head{color:var(--muted);font-weight:600}
+#diff{overflow:auto;max-height:50vh;border:1px solid var(--line);border-radius:6px;margin:0}
+#diff details+details{border-top:1px solid var(--line)}#diff summary{display:flex;gap:8px;align-items:center;padding:6px 10px;cursor:pointer;position:sticky;top:0;background:var(--panel,var(--bg,Canvas));overflow-wrap:anywhere}
+#diff .lines{font:13px/1.5 Consolas,ui-monospace,monospace;overflow:auto;padding:6px 10px}#diff .lines span{display:block;white-space:pre}.add{color:var(--gpt)}.cut{color:var(--bad)}.head{color:var(--muted);font-weight:600}
 #skill,#squad{max-width:210px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:14px}
 dialog{width:min(760px,calc(100vw - 24px));max-height:min(86vh,820px);border:1px solid var(--line);border-radius:10px;padding:0;background:var(--panel);color:var(--fg);overflow:auto}
 dialog::backdrop{background:#0008}
@@ -156,13 +157,14 @@ dialog::backdrop{background:#0008}
     <label class="opt"><input type="radio" name="access" value="run"><span>Sửa tệp và chạy lệnh<small>Thêm quyền yêu cầu chạy đúng các lệnh bên dưới, trong bản nháp.</small></span></label>
   </div>
   <label id="commands-box" hidden>Lệnh được phép, mỗi dòng một lệnh<textarea id="commands" placeholder="pytest -q&#10;npm test" spellcheck="false"></textarea><small>Lệnh chạy bằng quyền của bạn trên máy này và có thể chạy mã AI vừa sửa.</small></label>
+  <label id="checks-box" hidden>Lệnh kiểm tra khi giao cả đội<textarea id="checks" placeholder="npm test" spellcheck="false"></textarea><small>Tự chạy mỗi lần đội làm xong một bản. Báo lỗi thì đội phải làm lại. Chỉ ghi lệnh kiểm tra, đừng ghi lệnh đưa lên mạng.</small></label>
   <div class="hint" id="place-status" role="status"></div>
   <div class="row" style="padding:0"><button class="primary" id="place-use">Mở dự án</button><button type="button" id="place-clear">Đóng dự án</button></div>
 </form></dialog>
 <dialog id="changes" aria-labelledby="changes-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="changes-title" class="grow">Thay đổi chờ duyệt</h2><button type="button" id="changes-close">Đóng</button></div>
-  <p class="hint" id="changes-note"></p><div id="sides" style="display:grid;gap:8px"></div><div id="diff" tabindex="0"></div><div class="hint" id="changes-status" role="status"></div>
-  <div class="row" style="padding:0"><button type="button" class="primary" id="apply">Áp dụng vào thư mục</button><button type="button" id="discard">Bỏ bản nháp</button></div>
+  <p class="hint" id="changes-note"></p><div id="sides" style="display:grid;gap:8px"></div><div class="row" id="pick-files" style="padding:0" hidden><label class="grow" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pick-every" checked>Chọn tất cả</label></div><div id="diff" tabindex="0"></div><div class="hint" id="changes-status" role="status"></div>
+  <div class="row" style="padding:0"><button type="button" class="primary" id="apply">Áp dụng vào thư mục</button><button type="button" id="redo">Nhờ AI sửa tiếp</button><span class="grow"></span><button type="button" id="discard">Bỏ bản nháp</button></div>
 </div></dialog>
 <dialog id="skills" aria-labelledby="skills-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="skills-title" class="grow">Kỹ năng</h2><button type="button" id="skills-close">Đóng</button></div>
@@ -251,9 +253,18 @@ const refresh=guard(async()=>{
   const was=busy;let view;
   try{view=await api('/sessions/'+id)}finally{if(id===current&&busy)timer=setTimeout(refresh,1500)}
   if(id!==current)return;
-  draw(view);clearTimeout(timer);
+  draw(view);clearTimeout(timer);if(was&&!busy)tellDone(view);
   if(busy)timer=setTimeout(refresh,1500);else if(was){await listSessions();await listMemories()}
 });
+// The page around this one shows the notice: a framed page may not ask for that permission itself.
+const DONE={needs_human:'Đội agent cần bạn quyết định.',failed:'Có lỗi, chưa làm xong.',stopped:'Đã dừng.'};
+function tellDone(view){
+  if(!inOffice||view.run?.status==='stopped')return;
+  window.parent.postMessage({type:'ai-office:done',title:view.session.title,text:DONE[view.run?.status]||(view.messages.at(-1)?.error?DONE.failed:view.draft?'Xong. Có thay đổi chờ bạn duyệt.':'Đã trả lời xong.')},'*');
+}
+// Chats left while they were still being answered
+const away=new Set();
+setInterval(async()=>{for(const id of away)try{const v=await api('/sessions/'+id);if(!v.waiting.length&&v.run?.status!=='running'){away.delete(id);if(id!==current)tellDone(v)}}catch{away.delete(id)}},5000);
 async function listSessions(){
   const all=await api('/sessions');
   if(!all.some(s=>s.id===current))current=all[0]?.id||null;
@@ -270,7 +281,7 @@ async function listSessions(){
     return el('li',{},open,del)}));
   keep('current',current);
 }
-const select=guard(async id=>{if(id===current&&drawn)return;if(id!==current){pending=[];drawPending()}current=id;drawn='';busy=false;await listSessions();await refresh()});
+const select=guard(async id=>{if(id===current&&drawn)return;if(id!==current){pending=[];drawPending();if(busy&&current)away.add(current)}away.delete(id);current=id;drawn='';busy=false;await listSessions();await refresh()});
 const create=guard(async()=>{const s=await api('/sessions','POST');$('find').value='';await select(s.id);$('text').focus()});
 const day=m=>new Date(m.updated_at||m.created_at).toLocaleDateString('vi-VN');
 async function listMemories(){
@@ -365,41 +376,61 @@ $('grant-add').onclick=()=>{if($('grant-path').value.trim())addGrant($('grant-ad
 $('grant-path').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('grant-add').click()}};
 $('project-find').oninput=drawPlace;$('project-find').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
 // Each project remembers its last permission and commands
-const remembered=path=>(saved('places')||{})[path.toLowerCase()]||{access:'read',commands:[]};
-async function openProject(path,access,commands){
-  const w=await api('/sessions/'+current+'/workspace','PUT',{path,access,commands});
-  keep('places',{...saved('places'),[w.path.toLowerCase()]:{access:w.access,commands:w.commands.length?w.commands:remembered(w.path).commands}});
+const remembered=path=>(saved('places')||{})[path.toLowerCase()]||{access:'read',commands:[],checks:[]};
+async function openProject(path,access,commands,checks=remembered(path).checks||[]){
+  const w=await api('/sessions/'+current+'/workspace','PUT',{path,access,commands,checks:access==='run'?checks:[]});
+  keep('places',{...saved('places'),[w.path.toLowerCase()]:{access:w.access,commands:w.commands.length?w.commands:remembered(w.path).commands,checks:access==='run'?w.checks:remembered(w.path).checks||[]}});
   await refresh();$('status').textContent='Đã mở '+w.path+' · '+ACCESS[w.access]+'.';
 }
-const chosen=()=>document.querySelector('[name=access]:checked').value, showCommands=()=>{$('commands-box').hidden=chosen()!=='run'};
+const chosen=()=>document.querySelector('[name=access]:checked').value, showCommands=()=>{$('commands-box').hidden=$('checks-box').hidden=chosen()!=='run'},lines=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean);
 document.querySelectorAll('[name=access]').forEach(b=>{b.onchange=showCommands});
 async function showPlace(access){
   project=workspace?.path||'';const last=workspace||remembered(project);
-  document.querySelector('[name=access][value='+(access||last.access)+']').checked=true;$('commands').value=(last.commands.length?last:remembered(project)).commands.join('\n');
+  document.querySelector('[name=access][value='+(access||last.access)+']').checked=true;$('commands').value=(last.commands.length?last:remembered(project)).commands.join('\n');$('checks').value=(last.checks?.length?last.checks:remembered(project).checks||[]).join('\n');
   showCommands();$('place-clear').hidden=!workspace;$('project-find').value='';drawPlace();$('place').showModal();await placeGuard(loadGrants)();drawPlace();
 }
 $('folder').onclick=()=>showPlace();
 $('place-close').onclick=()=>$('place').close();
 $('place-form').onsubmit=e=>{e.preventDefault();placeGuard(async()=>{
-  await openProject(project,chosen(),chosen()==='run'?$('commands').value.split('\n').map(x=>x.trim()).filter(Boolean):[]);$('place').close()})()};
+  await openProject(project,chosen(),chosen()==='run'?lines('commands'):[],lines('checks'));$('place').close()})()};
 $('place-clear').onclick=placeGuard(async()=>{await api('/sessions/'+current+'/workspace','DELETE');$('place').close();await refresh()});
 // Review
-const changeGuard=fn=>async(...a)=>{$('changes-status').textContent='';$('apply').disabled=$('discard').disabled=true;try{return await fn(...a)}catch(e){$('changes-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}finally{$('apply').disabled=$('discard').disabled=false}};
-$('review-open').onclick=guard(async()=>{
-  const d=await api('/sessions/'+current+'/draft');if(!d){await refresh();return}
-  $('changes-note').textContent=d.files.length+' tệp: '+d.files.map(f=>f+(d.added.includes(f)?' (mới)':d.deleted.includes(f)?' (xóa)':(d.ignored||[]).includes(f)?' (.gitignore bỏ qua, chỉ chép vào thư mục)':'')).join(', ')+(d.cut?'. Phần xem trước đã cắt bớt vì quá dài.':'')+(d.git?'. Áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':'');
-  $('diff').replaceChildren(...d.diff.split('\n').map(l=>el('span',{textContent:l||' ',className:/^(diff|index|---|\+\+\+|@@)/.test(l)?'head':l[0]==='+'?'add':l[0]==='-'?'cut':''})));
-  sides={};$('sides').replaceChildren();$('changes-status').textContent='';$('discard').textContent='Bỏ bản nháp';$('changes').showModal()});
+const changeGuard=fn=>async(...a)=>{$('changes-status').textContent='';$('apply').disabled=$('discard').disabled=true;try{return await fn(...a)}catch(e){$('changes-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}finally{$('apply').disabled=!chosenFiles().length;$('discard').disabled=false}};
+// One block per file, so each can be read, chosen or dropped by itself
+function fileParts(d){
+  const parts=new Map(d.files.map(f=>[f,[]]));let now=null;
+  const names=[...d.files].sort((a,b)=>b.length-a.length);
+  for(const l of d.diff.split('\n')){
+    if(/^(diff --git |--- |Binary or large file )/.test(l)){const f=names.find(n=>l.endsWith(' b/'+n)||l.endsWith('a/'+n)||l==='Binary or large file '+n+' changed')||(l.startsWith('---')&&now&&!parts.get(now).some(x=>x.startsWith('@@'))?now:null);if(f)now=f}
+    const next=/^\+\+\+ b\/(.*)$/.exec(l);if(next&&parts.has(next[1])&&next[1]!==now){const moved=parts.get(now)?.pop();now=next[1];if(moved!==undefined)parts.get(now).push(moved)}
+    if(now)parts.get(now).push(l)}
+  return parts;
+}
+const picks=()=>[...$('diff').querySelectorAll('input[data-file]')],chosenFiles=()=>picks().filter(b=>b.checked).map(b=>b.dataset.file);
+function countFiles(){const n=chosenFiles().length,all=picks().length;$('apply').textContent=n===all?'Áp dụng vào thư mục':'Áp dụng '+n+' tệp đã chọn';$('apply').disabled=!n;$('pick-every').checked=n===all;$('pick-every').indeterminate=n>0&&n<all}
+$('pick-every').onchange=()=>{picks().forEach(b=>{b.checked=$('pick-every').checked});countFiles()};
+async function drawChanges(){
+  const d=await api('/sessions/'+current+'/draft');if(!d){$('changes').close();await refresh();return}
+  $('changes-note').textContent=d.files.length+' tệp thay đổi.'+(d.cut?' Phần xem trước đã cắt bớt vì quá dài.':'')+(d.git?' Áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':'');
+  const parts=fileParts(d);$('pick-files').hidden=d.files.length<2;
+  $('diff').replaceChildren(...d.files.map(f=>{const box=el('input',{type:'checkbox',checked:true,onchange:countFiles,ariaLabel:'Chọn '+f});box.dataset.file=f;
+    const drop=el('button',{type:'button',className:'del',textContent:'Bỏ tệp này',onclick:e=>{e.preventDefault();if(drop.textContent!=='Chắc chưa?'){drop.textContent='Chắc chưa?';setTimeout(()=>{drop.textContent='Bỏ tệp này'},3000);return}changeGuard(async()=>{await api('/sessions/'+current+'/draft/drop','POST',{files:[f]});await drawChanges()})()}});
+    return el('details',{open:d.files.length<=12},el('summary',{},box,el('span',{className:'grow',textContent:f+(d.added.includes(f)?' (mới)':d.deleted.includes(f)?' (xóa)':d.ignored.includes(f)?' (.gitignore bỏ qua, chỉ chép vào thư mục)':'')}),drop),
+      el('div',{className:'lines'},...(parts.get(f)||[]).filter(l=>!/^(diff |index |--- |\+\+\+ |new file|deleted file)/.test(l)).map(l=>el('span',{textContent:l||' ',className:l.startsWith('@@')?'head':l[0]==='+'?'add':l[0]==='-'?'cut':''}))))}));
+  sides={};$('sides').replaceChildren();$('changes-status').textContent='';$('discard').textContent='Bỏ bản nháp';countFiles();if(!$('changes').open)$('changes').showModal();
+}
+$('review-open').onclick=guard(drawChanges);
+$('redo').onclick=()=>{const files=chosenFiles(),all=picks().length;$('changes').close();$('text').value=(files.length&&files.length<all?'Sửa tiếp trong bản nháp, ở '+files.join(', ')+': ':'Sửa tiếp trong bản nháp: ');setTimeout(()=>{$('text').focus();$('text').setSelectionRange(1e6,1e6)},50)};
 $('changes-close').onclick=()=>$('changes').close();
 // Git and ignored files are checked one after the other, so earlier answers are kept and sent again.
 let sides={};const chosenSides=()=>sides={...sides,...Object.fromEntries([...$('sides').querySelectorAll('select')].map(x=>[x.dataset.file,x.value]))};
 const pickAll=value=>$('sides').querySelectorAll('select').forEach(x=>{x.value=value});
-$('apply').onclick=changeGuard(async()=>{const r=await api('/sessions/'+current+'/draft/apply','POST',{choices:chosenSides()});
+$('apply').onclick=changeGuard(async()=>{const r=await api('/sessions/'+current+'/draft/apply','POST',{choices:chosenSides(),...(chosenFiles().length<picks().length?{only:chosenFiles()}:{})});
   if(r.conflicts.length){$('sides').replaceChildren(el('p',{className:'hint',textContent:'Bạn và AI cùng sửa những tệp này. Chọn bản muốn giữ cho từng tệp rồi bấm Áp dụng lần nữa. Các tệp khác vẫn được gộp bình thường.'}),
       ...(r.conflicts.length>1?[el('div',{className:'row',style:'padding:0'},el('button',{type:'button',textContent:'Giữ hết bản của tôi',onclick:()=>pickAll('mine')}),el('button',{type:'button',textContent:'Lấy hết bản của AI',onclick:()=>pickAll('draft')}))]:[]),
       ...r.conflicts.map(f=>{const pick=el('select',{ariaLabel:'Bản muốn giữ cho '+f},el('option',{value:'mine',textContent:'Giữ bản của tôi'}),el('option',{value:'draft',textContent:'Lấy bản của AI'}));pick.dataset.file=f;return el('label',{style:'display:flex;gap:10px;align-items:center'},el('span',{className:'grow',textContent:f}),pick)}));
     $('changes-status').textContent='Chưa áp dụng gì. Hãy chọn ở trên.';return}
-  $('changes').close();await refresh();$('status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'});
+  await refresh();await drawChanges();$('status').textContent=$('changes-status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'});
 $('discard').onclick=async()=>{if($('discard').textContent!=='Bỏ hết thay đổi?'){$('discard').textContent='Bỏ hết thay đổi?';return}
   await changeGuard(async()=>{await api('/sessions/'+current+'/draft','DELETE');$('changes').close();await refresh()})()};
 const inOffice=window.parent!==window;document.documentElement.classList.toggle('beside',inOffice);

@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: python -m pip install -q -e ".[dev]"
-      - run: python -m pytest -q --tb=short
+      - run: python -m pytest -q --tb=short --basetemp=.pytest-tmp  # Windows keeps its own under AppData, which AI Office refuses to open
       - name: Node suites
         if: always()
         shell: bash

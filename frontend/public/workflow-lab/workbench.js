@@ -514,7 +514,7 @@ function drawGit() {
  const head = el('div', {className: 'wb-head'}, el('h2', {textContent: 'Git'}), s?.repo && icon('refresh', 'Tải lại', refreshGit), s?.repo && icon('menu', 'Thao tác khác', e => menu(e, [['Lấy về (pull)', pull], ['Đẩy lên (push)', () => git('push', {}, 'Đã đẩy lên.')], ['Kiểm tra bản mới (fetch)', () => git('fetch', {}, 'Đã kiểm tra.')], '-', ['Đổi nhánh…', () => run('branch')], ['Tạo nhánh mới…', () => run('new-branch')], ['Gộp nhánh khác vào đây…', () => run('merge')], '-', ['Cất tạm thay đổi (stash)', () => git('stash', {}, 'Đã cất tạm.')], s.stashes > 0 && [`Lấy lại phần đã cất (${s.stashes})`, () => git('unstash', {}, 'Đã lấy lại.')], ['Sửa commit cuối bằng thay đổi đã chọn…', () => run('amend')], ['Hoàn tác commit cuối, giữ thay đổi', () => run('undo-commit')]])));
  if (!s?.repo) { view.replaceChildren(head, el('div', {className: 'wb-pad'}, el('p', {textContent: !root ? 'Hãy mở thư mục trước.' : s?.git === false ? 'Chưa cài Git trên máy. Chạy lại run.bat để cài.' : s ? 'Thư mục này chưa dùng Git.' : 'Đang đọc…'}), s?.git && el('button', {type: 'button', className: 'go', textContent: 'Tạo kho Git', onclick: () => git('init', {}, 'Đã tạo kho Git.')}))); return; }
  const all = !s.staged.length, clean = all && !s.changed.length;
- const commit = guard(async () => { const text = message; if (!text.trim()) { say('Hãy viết nội dung commit.', true); by('wb-message').focus(); return; } if (!await settle('commit')) return; const now = await get('git'); if (!now.staged.length && !await git('stage', {paths: now.changed.map(c => c.path)}, '', true)) return; if (await git('commit', {message: text}, 'Đã commit.', true)) { message = ''; keepMessage(); drawGit(); if (history) loadLog(view.querySelector('details')); } });
+ const commit = guard(async () => { const text = message; if (!text.trim()) { say('Hãy viết nội dung commit.', true); by('wb-message').focus(); return; } if (!await settle('commit')) return; const now = await get('git'); if (!now.staged.length && !await git('stage', {paths: now.changed.map(c => c.path)}, '', true)) return; if (await git('commit', {message: text}, 'Đã commit.', true)) { message = aiNotes = ''; keepMessage(); drawGit(); if (history) loadLog(view.querySelector('details')); } });
  if (s.doing === 'merge' && !message) message = s.message;
  const clash = s.changed.filter(c => c.state === '!'), rebase = s.doing === 'rebase', name = {merge: 'Đang gộp nhánh', rebase: 'Đang rebase', 'cherry-pick': 'Đang cherry-pick', revert: 'Đang hoàn tác commit'}[s.doing];
  const sides = [['ours', rebase ? 'Lấy bản của nhánh gốc' : 'Giữ bản của nhánh này'], ['theirs', rebase ? 'Lấy bản của commit đang chuyển' : 'Lấy bản của nhánh kia']];
@@ -522,9 +522,11 @@ function drawGit() {
   el('div', {className: 'row'}, s.doing !== 'merge' && el('button', {type: 'button', className: 'line', disabled: clash.length > 0, textContent: 'Tiếp tục', onclick: () => git('continue', {}, 'Đã tiếp tục.')}), el('button', {type: 'button', className: 'line', textContent: 'Hủy việc gộp', onclick: async () => { if (await ask({title: 'Hủy việc đang gộp?', text: 'Dự án trở về như trước khi gộp. Phần đã chọn khi xử lý xung đột sẽ mất.', actions: [['ok', 'Hủy việc gộp']]})) { message = ''; git('abort', {}, 'Đã trở về như trước khi gộp.'); } }})));
  const conflicts = clash.length ? [el('div', {className: 'wb-group'}, el('span', {textContent: `Xung đột (${clash.length})`})), ...clash.map(i => el('div', {className: 'wb-row', tabIndex: 0, title: i.path, onclick: () => openFile(i.path), onkeydown: e => { if (e.key === 'Enter') openFile(i.path); }, oncontextmenu: e => menu(e, [...sides.map(([id, label]) => [label, () => git(id, {paths: [i.path]}, 'Đã chọn cho ' + base(i.path))]), '-', ['Đánh dấu đã xử lý', () => resolved(i.path)]])}, kind(i.path), el('span', {className: 'name', textContent: base(i.path)}), el('small', {textContent: dir(i.path)}), el('span', {className: 'acts', onclick: e => e.stopPropagation()}, icon('check', 'Đánh dấu đã xử lý', () => resolved(i.path))), el('span', {className: 'wb-state s-!', textContent: '!'})))] : [];
  const box = el('textarea', {id: 'wb-message', rows: 3, value: message, placeholder: `Nội dung commit trên nhánh ${s.branch}`, aria: {label: 'Nội dung commit'}, oninput: e => { message = e.target.value; keepMessage(); }, onkeydown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commit(); } }});
+ const helper = (label, skill) => el('button', {type: 'button', className: 'line', disabled: Boolean(helping) || clean || clash.length > 0, textContent: helping === skill ? 'AI đang đọc…' : label, onclick: () => helpGit(skill)});
+ const notes = aiNotes && el('div', {className: 'wb-pad'}, el('div', {className: 'wb-found', role: 'status'}, el('div', {className: 'row'}, el('strong', {textContent: 'AI soát thay đổi'}), el('span', {style: 'flex:1'}), icon('close', 'Đóng', () => { aiNotes = ''; drawGit(); })), el('p', {textContent: aiNotes})));
  const log = el('details', {ontoggle: () => { if (log.open) loadLog(log); }}, el('summary', {className: 'wb-group', textContent: 'Lịch sử', style: 'cursor:pointer'}), el('div'));
- view.replaceChildren(head, doing || '', el('div', {className: 'wb-pad'}, box, el('button', {type: 'button', className: 'go', disabled: s.doing === 'merge' ? clash.length > 0 : clean || clash.length > 0, textContent: all && !clean ? 'Commit tất cả' : 'Commit', title: key('Ctrl+Enter'), onclick: commit}), (s.ahead || s.behind || !s.upstream) && el('button', {type: 'button', className: 'line', textContent: !s.upstream ? 'Đẩy nhánh này lên' : s.behind ? `Lấy về ${s.behind} commit` : `Đẩy lên ${s.ahead} commit`, onclick: () => s.behind ? pull() : git('push', {}, 'Đã đẩy lên.')})),
-  el('div', {className: 'wb-scroll'}, ...conflicts, clean && el('p', {className: 'wb-empty', textContent: 'Không có thay đổi nào.'}), ...changes('Sẽ commit', s.staged, true), ...changes('Thay đổi', s.changed.filter(c => c.state !== '!'), false), log));
+ view.replaceChildren(head, doing || '', el('div', {className: 'wb-pad'}, box, el('div', {className: 'row'}, helper('AI viết nội dung', 'commit'), helper('AI soát lỗi', 'changes')), el('button', {type: 'button', className: 'go', disabled: s.doing === 'merge' ? clash.length > 0 : clean || clash.length > 0, textContent: all && !clean ? 'Commit tất cả' : 'Commit', title: key('Ctrl+Enter'), onclick: commit}), (s.ahead || s.behind || !s.upstream) && el('button', {type: 'button', className: 'line', textContent: !s.upstream ? 'Đẩy nhánh này lên' : s.behind ? `Lấy về ${s.behind} commit` : `Đẩy lên ${s.ahead} commit`, onclick: () => s.behind ? pull() : git('push', {}, 'Đã đẩy lên.')})),
+  el('div', {className: 'wb-scroll'}, notes, ...conflicts, clean && el('p', {className: 'wb-empty', textContent: 'Không có thay đổi nào.'}), ...changes('Sẽ commit', s.staged, true), ...changes('Thay đổi', s.changed.filter(c => c.state !== '!'), false), log));
  if (history) log.open = true; if (typing) { box.focus(); box.setSelectionRange(...typing); }
 }
 const MARKS = /^(<{7} |={7}$|>{7} )/m;
@@ -659,7 +661,26 @@ function suggestCode() {
  }};
  monaco.languages.registerInlineCompletionsProvider({pattern: '**'}, provider);
 }
-let asking = null;
+let asking = null, helping = '', aiNotes = '';
+// Reads what is about to be committed. It fills the message box or shows notes; committing stays with the user.
+async function helpGit(skill) {
+ if (helping || !await settle('commit')) return;
+ const at = root, before = message; helping = skill; drawGit();
+ try {
+  const change = await get('changes');
+  if (change.hidden.length) say('Không gửi cho AI: ' + change.hidden.join(', ') + ' (thường chứa khóa bí mật).');
+  if (!change.diff.trim()) { say(change.hidden.length ? 'Chỉ còn tệp có thể chứa khóa bí mật, nên không gửi cho AI.' : 'Không có nội dung chữ nào để đọc.', true); return; }
+  await Promise.all([window.officeModelSettings?.catalogReady, window.officeAccounts?.ready]);
+  const settings = window.officeApiKeys.quickSettings(), account = window.officeAccounts?.selection() ?? {};
+  const response = await fetch('/api/ai/project-assist', {method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000), headers: {'Content-Type': 'application/json', ...(!account.accountId && window.officeApiKeys.headers(settings))}, body: JSON.stringify({skill, source: change.diff, path: 'diff', request: skill === 'commit' ? change.subjects.map(t => t.slice(0, 80)).join('\n').slice(0, 400) : '', model: settings.model, ...account})});
+  const result = await response.json(); if (root !== at) return;
+  if (!response.ok) { say(['missing', 'account_missing', 'rejected', 'model_unavailable'].includes(result.status) ? 'Chưa dùng được AI. Kiểm tra trong mục Kết nối.' : result.status === 'limited' ? 'Đã hết lượt AI. Thử lại sau.' : 'AI chưa trả lời được. Thử lại sau.', true); return; }
+  if (skill === 'changes') aiNotes = result.summary + (change.cut ? '\n\nThay đổi quá dài nên AI chỉ đọc phần đầu.' : '');
+  else if (!result.replacement.trim()) say('AI không viết được nội dung.', true);
+  else if (message !== before) say('Bạn đã viết nội dung trong lúc AI làm, nên giữ bản của bạn.');
+  else { message = result.replacement.trim(); keepMessage(); if (change.cut) say('Thay đổi quá dài nên AI chỉ đọc phần đầu. Hãy xem lại nội dung.'); }
+ } catch (e) { say(e.name === 'TimeoutError' ? 'AI trả lời quá lâu. Thử lại sau.' : e.message || 'Kết nối gián đoạn.', true); } finally { helping = ''; drawGit(); }
+}
 function closeAsk() { asking?.abort?.abort(); asking?.box.remove(); asking = null; }
 function askAI(skill) {
  const s = selection(); if (!s) { say('Mở một tệp trước.', true); return; }
@@ -781,7 +802,7 @@ async function openRoot(path, quiet = false) {
  events?.close(); for (const t of [...terms.values()]) { t.ended = true; dropTerm(t); }
  if (root) backupNow(); for (const doc of docs.values()) doc.model.dispose(); docs.clear(); shut.length = trail.length = 0; step = -1; recent.clear();
  root = {id: next.id, path: next.path, name: next.name, windows: next.windows}; branches.clear(); opened = new Set(load('dirs:' + root.path) ?? []); picked = ''; gitState = null; marks = new Map(); message = load('message:' + root.path) ?? ''; by('wb-hits').replaceChildren(); by('wb-found').textContent = '';
- store('root', root.path); if (!quiet) side('files'); listen(); refreshTree(); refreshGit(); hello(); if (chatReady) post({type: 'ai-office:project', path: root.path});
+ store('root', root.path); aiNotes = ''; if (!quiet) side('files'); listen(); refreshTree(); refreshGit(); hello(); if (chatReady) post({type: 'ai-office:project', path: root.path});
  for (const t of next.terminals) { const view = attach(t); shownTerm = view; replay(view); } if (next.terminals.length) { by('wb-panel').hidden = false; panelView = 'term'; } drawPanel();
  await restoreUnsaved();
  const last = load('open:' + root.path); for (const p of last?.tabs ?? []) { try { const doc = await docFor(p); if (doc.model) addTab({kind: 'file', path: p}); } catch {} }

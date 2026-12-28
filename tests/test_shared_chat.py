@@ -506,7 +506,7 @@ def test_command_timeout_and_secrets(chat, tmp_path, monkeypatch):
 
 
 def test_private_and_broad_folders_are_refused(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path))
     (tmp_path / ".ssh").mkdir()
     (tmp_path / "ok").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / ".ssh")
@@ -789,3 +789,23 @@ async def test_two_chats_apply_to_one_project_in_turn(chat, clis, tmp_path):
     await asyncio.gather(*(chat.workspaces.apply(chat.store.get_session(s.id)) for s in sessions))
     assert subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout == ""
     assert [(project / n).read_text() for n in ("a.txt", "b.txt")] == ["ai\n", "ai\n"]
+
+
+async def test_squad_runs_the_users_checks_on_every_version(chat, clis, tmp_path):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    (project / "a.txt").write_text("gốc\n", encoding="utf-8")
+    chat.workspaces.grant(str(project))
+    session = chat.store.create_session()
+    # Passes once the producer has written twice; the second command does not exist.
+    good = f'"{sys.executable}" -c "import sys; sys.exit(open(\'a.txt\', encoding=\'utf-8\').read().count(\'claude\') < 2)"'
+    chat.workspaces.set(session, Workspace(path=str(project), access="run", checks=[good, "khong-co-lenh-nay"]))
+    chat.send(session.id, "EDIT", ["claude", "gpt"], {}, squad="engineering")
+    await chat.wait(session.id)
+    reply, run = chat.store.messages(session.id)[-1], chat.runs.latest(session.id)
+    events = chat.runs.events(run.id)
+    assert run.status == "done", reply.text
+    assert [e.label for e in events if e.kind == "pass"].count("review.rejected") == 1
+    assert "đạt." in reply.note and "không chạy được" in reply.note
+    review = next(c for c in clis("codex") if "End with exactly one line" in c["prompt"])
+    assert "[passed]" in review["prompt"] and "[unavailable]" in review["prompt"]

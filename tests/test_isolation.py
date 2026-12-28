@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from backend.app.tools.files import FileToolkit
 from backend.app.tools.isolation import (
     Approval,
+    Draft,
     DraftBlockedError,
     DraftConflictError,
     DraftError,
@@ -343,7 +344,7 @@ async def test_a_retry_after_another_amend_brings_nothing_back(repo):
 
 
 async def test_odd_names_can_be_settled(repo):
-    name = 'a "b" ệ.txt'
+    name = "a [b] ệ.txt" if os.name == "nt" else 'a "b" [c] ệ.txt'
     (repo / name).write_text("base\n")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "odd")
@@ -378,3 +379,40 @@ async def test_ignored_and_git_conflicts_together(repo):
     (repo / "cfg").rmdir()
     await manager.promote(draft, APPROVED, choices=choices)
     assert (repo / ".env").read_text() == "AI=1\n" and (repo / "app.py").read_text() == "ai\n"
+
+
+@pytest.mark.parametrize("kind", ["repo", "folder"])
+async def test_files_are_applied_and_dropped_one_by_one(request, kind):
+    root = request.getfixturevalue(kind)
+    name = "app.py" if kind == "repo" else "report.md"
+    before = (root / name).read_text()
+    manager, draft = await drafted(root, a__txt="a\n", b__txt="b\n", c__txt="c\n", **{name.replace(".", "__"): "ai\n"})
+    await manager.promote(draft, APPROVED, only=["a.txt"])
+    assert (root / "a.txt").exists() and not (root / "b.txt").exists() and (root / name).read_text() == before
+    draft = Draft.model_validate_json(draft.model_dump_json())
+    assert (await manager.changes(draft)).files == sorted(["b.txt", "c.txt", name])
+    draft = await manager.drop(draft, ["b.txt"])
+    if kind == "repo":  # amended meanwhile: the applied commit is rewritten under the draft
+        git(root, "commit", "-q", "--amend", "-m", "reworded", "--allow-empty")
+    (root / name).write_text("mine\n")
+    if kind == "repo":
+        git(root, "commit", "-qam", "mine")
+    await manager.promote(draft, APPROVED, only=["c.txt"])
+    assert (root / "c.txt").exists() and not (root / "b.txt").exists() and (root / name).read_text() == "mine\n"
+    with pytest.raises(DraftConflictError):
+        await manager.promote(draft, APPROVED)
+    await manager.promote(draft, APPROVED, choices={name: "draft"})
+    assert (root / name).read_text() == "ai\n" and not Path(draft.path).exists()
+    with pytest.raises(DraftBlockedError):
+        manager, draft = await drafted(root, z__txt="z\n")
+        await manager.promote(draft, APPROVED, only=["other.txt"])
+
+
+async def test_dropping_restores_edits_and_deletions(repo):
+    manager, draft = await drafted(repo, app__py="ai\n")
+    (repo / "keep.txt").write_text("k\n")
+    draft = await manager.drop(draft, ["app.py"])
+    assert (await manager.changes(draft)).is_empty
+    (Path(draft.path) / "app.py").unlink()
+    draft = await manager.drop(draft, ["app.py"])
+    assert (await manager.changes(draft)).is_empty
