@@ -5,7 +5,7 @@ const PATHS={
  folder:'M3.5 7.5a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.7l1.1 1.3h6.8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z',
  handoff:'M4 8h13M13.5 4.5L17 8l-3.5 3.5M20 16H7M10.5 12.5L7 16l3.5 3.5',
  board:'M5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4zM8.5 8v8M12 8v4.5M15.5 8v6',
- cube:'M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7zM4.7 7.8L12 12l7.3-4.2M12 12v8.3',
+ agent:'M12 4a3.6 3.6 0 1 0 0 7.2a3.6 3.6 0 1 0 0-7.2M5 19.5c.6-3.6 3.4-5.6 7-5.6s6.4 2 7 5.6',
  network:'M12 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M5.5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18.5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M11.1 7.3l-4.7 8.9M12.9 7.3l4.7 8.9M7.5 18h9',
  key:'M8 11.5a4 4 0 1 0 0 8a4 4 0 1 0 0-8M10.9 12.6l8.6-8.6M15.3 8.2l2.9 2.9M18 5.5l2 2',
  plus:'M12 5v14M5 12h14',
@@ -22,6 +22,7 @@ const PATHS={
 };
 const svg=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;
 // Role order follows squads.js: produce, review, deliver, audit, intake, specialist.
-window.officeIcons={svg,path:name=>PATHS[name],roles:['produce','review','deliver','audit','intake','analyze'].map(n=>PATHS[n])};
+const roleNames=['produce','review','deliver','audit','intake','analyze'];
+window.officeIcons={svg,path:name=>PATHS[name],roleNames,roles:roleNames.map(n=>PATHS[n])};
 for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin',svg(el.dataset.icon));
 })();

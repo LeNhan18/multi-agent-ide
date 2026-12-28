@@ -3,18 +3,15 @@
 const navigation = document.querySelector('.ide-nav');
 const panes = [...document.querySelectorAll('[data-pane]')];
 const buttons = [...navigation.querySelectorAll('[data-ide]')];
-const quickOffice = document.getElementById('quick-office');
 function showPane(name) {
  for (const pane of panes) pane.hidden = pane.dataset.pane !== name;
  for (const button of buttons) button.setAttribute('aria-pressed', button.dataset.ide === name);
- if (quickOffice) quickOffice.setAttribute('aria-pressed', String(name === 'office'));
- if (name === 'settings' || name === 'office') {
+ if (name === 'settings' || name === 'agents') {
   const advanced = document.getElementById('ide-advanced');
   if (advanced) advanced.open = true;
  }
 }
 for (const button of buttons) button.onclick = () => showPane(button.dataset.ide);
-if (quickOffice) quickOffice.onclick = () => showPane('office');
 
 const editor = document.getElementById('ide-editor');
 editor.innerHTML = `
