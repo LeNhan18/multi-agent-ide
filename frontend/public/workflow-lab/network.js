@@ -290,7 +290,7 @@ function draw(time,clock,active){
  const clear=c=>seen(sx[c.i],sy[c.i],-10)&&c.y>8&&c.y+c.h<H-8&&!meets(c,caption)&&!(area&&meets(c,area));
  for(const c of cards)if(c!==main&&clear(c))drawCard(c,time,active);
  ports(over&&!bad,area);
- if(rows.length){if(!small){const g=ctx.createLinearGradient(area.x,0,area.x+70,0);g.addColorStop(0,'rgba(252,253,252,0)');g.addColorStop(1,'rgba(252,253,252,.78)');ctx.fillStyle=g;ctx.fillRect(area.x,0,area.w,H);}drawColumn(active,rows,main,small);}
+ if(rows.length){if(!small){const w=area.w+60,g=ctx.createLinearGradient(area.x,0,area.x+w,0);for(const [at,a] of [[0,0],[.2,.78],[.75,.78],[1,0]])g.addColorStop(at,`rgba(252,253,252,${a})`);ctx.fillStyle=g;ctx.fillRect(area.x,0,w,H);}drawColumn(active,rows,main,small);}
  if(main)drawCard(main,time,active);
  hits=cards.filter(c=>c===main||clear(c));
 }
@@ -343,7 +343,7 @@ let focus=null,shown='',seeking=false;
 function caption(time){
  const op=opAt(time),pass=passAt(time),over=time>=end,waiting=over&&scenario.value==='reject';
  const formed=Math.round(formedAt(time)*100);
- by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Hoàn thành '+formed+'%';
+ by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Độ hoàn thiện '+formed+'%';
  lanes.style.setProperty('--t',time/total);if(!seeking)seek.value=time/total*1000;
  drawHand(time,clock);progress(time);
  const key=[ops.indexOf(op),!!pass,over,focus,op?.pick&&time>=picked[op.role][op.pick]].join();if(key===shown)return;shown=key;
