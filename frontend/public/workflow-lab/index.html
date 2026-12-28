@@ -491,9 +491,12 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 <section data-pane="board" hidden><div class="grid stats" id="stats"></div><nav class="nav" id="nav" aria-label="Chế độ xem"></nav><div class="line filters" id="filters"><select id="week" aria-label="Tuần"></select><select id="milestone" aria-label="Mốc"></select><label><input type="checkbox" id="missing"> Chỉ hiện việc thiếu bằng chứng</label><button id="clear">Bỏ lọc</button></div><p id="notice" role="status"></p><section id="view" class="section"></section><div class="line foot muted"><span>Cập nhật thủ công · Dữ liệu lưu trong trình duyệt này.</span><div class="actions"><button id="export">Xuất JSON</button><button id="import">Nhập JSON</button><input type="file" accept=".json,application/json" hidden id="file"></div></div></section>
 <section data-pane="settings" class="settings" hidden>
 <section class="panel" id="accounts" hidden>
-<h2>Tài khoản ChatGPT</h2>
-<p class="muted">Dùng gói ChatGPT đủ điều kiện. Chọn tài khoản riêng cho từng agent trong mục Model &amp; kết nối.</p>
-<div id="account-list"></div><p id="account-status" role="status"></p>
+<h2>Tài khoản AI</h2>
+<p class="muted">Dùng gói đăng ký sẵn có. Chọn tài khoản riêng cho từng agent trong mục Model &amp; kết nối.</p>
+<div id="account-list"></div>
+<h3>Claude, Gemini và Codex</h3>
+<p class="muted">Đăng nhập bằng CLI chính thức trên máy này. Chat chung cũng dùng các tài khoản này.</p>
+<div id="cli-list"></div><p id="account-status" role="status"></p>
 <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Xem hạn mức ChatGPT</a>
 </section>
 <section class="panel" id="api-config"><h2>API key</h2><p class="muted">Dán key chung cho mọi agent. Muốn dùng key riêng, chọn agent trong Đội agent.</p><div id="shared-api-key"></div>
@@ -643,7 +646,7 @@ planButton.onclick=async()=>{
  window.officeTerminal?.append(request.traceAgent,'prompt',prompt,request.traceId);
  window.officeTerminal?.append(request.traceAgent,'log','Đang gửi yêu cầu · '+JSON.stringify(settings),request.traceId);
  $('cancel-plan').hidden=false;
- plannerTimer=setTimeout(()=>{if(planRequest===request){resetPlanner();planNote.textContent='Quá 60 giây chờ. Bạn có thể thử lại hoặc lưu thủ công.';}},60000);
+ plannerTimer=setTimeout(()=>{if(planRequest===request){resetPlanner();planNote.textContent='Quá 2 phút chờ. Bạn có thể thử lại hoặc lưu thủ công.';}},120000);
  planNote.textContent='AI đang lập kế hoạch theo kỹ năng và ràng buộc của agent…';
  try{
   await Promise.all([window.officeModelSettings.catalogReady,window.officeAccounts?.ready]);
@@ -655,7 +658,7 @@ planButton.onclick=async()=>{
   if(!response.ok){
    request.traceFinished=true;
    window.officeTerminal?.append(request.traceAgent,'log','Lỗi HTTP '+response.status+' · '+String(result.status??'unavailable'),request.traceId);
-   planNote.textContent=result.status==='account_missing'?'Tài khoản ChatGPT cần kết nối lại trong Kết nối AI.':result.status==='missing'?'Chưa có API key. Mở Cài đặt hoặc Model & kết nối của agent.':result.status==='rejected'?'Nhà cung cấp từ chối key hoặc model đã chọn.':result.status==='limited'?'Nhà cung cấp đang giới hạn yêu cầu. Thử lại sau.':result.status==='model_unavailable'?'Model hoặc cấu hình chưa được API hỗ trợ. Chọn model khác trong Model & kết nối.':result.status==='timeout'?'Nhà cung cấp phản hồi quá lâu. Thử lại hoặc lưu thủ công.':'AI chưa tạo được đề xuất. Thử lại hoặc lưu câu mô tả.';
+   planNote.textContent=result.status==='account_missing'?'Tài khoản AI cần đăng nhập lại trong Kết nối.':result.status==='missing'?'Chưa có API key. Mở Cài đặt hoặc Model & kết nối của agent.':result.status==='rejected'?'Nhà cung cấp từ chối key hoặc model đã chọn.':result.status==='limited'?'Nhà cung cấp đang giới hạn yêu cầu. Thử lại sau.':result.status==='model_unavailable'?'Model hoặc cấu hình chưa được API hỗ trợ. Chọn model khác trong Model & kết nối.':result.status==='timeout'?'Nhà cung cấp phản hồi quá lâu. Thử lại hoặc lưu thủ công.':'AI chưa tạo được đề xuất. Thử lại hoặc lưu câu mô tả.';
    return;
   }
   request.traceFinished=true;

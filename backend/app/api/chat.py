@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import re
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from backend.app.chat.cli import COMMANDS, PROVIDERS, Provider, executable
+from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Provider, executable
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
 from backend.app.chat.store import Memory, Message, PinLimitError, Session, Skill, SkillLimitError
@@ -65,6 +68,13 @@ class SkillPatch(BaseModel):
     enabled: bool
 
 
+class CompleteRequest(BaseModel):
+    provider: Provider
+    instructions: str = Field(max_length=8000)
+    prompt: str = Field(min_length=1, max_length=200_000)
+    json_schema: dict
+
+
 class StarterResult(BaseModel):
     skills: list[Skill]
     problems: list[str]
@@ -95,6 +105,49 @@ async def page() -> FileResponse:
 @router.get("/providers")
 async def providers() -> list[dict]:
     return [{"id": p, "command": COMMANDS[p], "installed": executable(p) is not None} for p in PROVIDERS]
+
+
+# ------------------------------------------------------------------- sign-in
+@router.get("/logins")
+async def logins(chat: ChatHub = Depends(hub)) -> list[Login]:
+    return await asyncio.gather(*(asyncio.to_thread(chat.runner.login_status, p) for p in PROVIDERS))
+
+
+@router.post("/logins/{provider}", status_code=202)
+async def login(provider: Provider, chat: ChatHub = Depends(hub)) -> None:
+    try:
+        await asyncio.to_thread(chat.runner.start_login, provider)
+    except CLIError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.delete("/logins/{provider}", status_code=204)
+async def logout(provider: Provider, chat: ChatHub = Depends(hub)) -> None:
+    try:
+        await asyncio.to_thread(chat.runner.logout, provider)
+    except CLIError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/complete")
+async def complete(body: CompleteRequest, request: Request, chat: ChatHub = Depends(hub)) -> dict[str, str]:
+    """One structured answer from a signed-in CLI, for the Workflow Lab planner and file assistant."""
+    prompt = (f"{body.instructions}\n\nReply with one JSON object matching this schema and nothing else:\n"
+              f"{json.dumps(body.json_schema, ensure_ascii=False)}\n\n# INPUT\n{body.prompt}")
+    group = f"complete-{uuid.uuid4().hex}"
+    task = asyncio.create_task(asyncio.to_thread(chat.runner.run, body.provider, prompt, None, group))
+    while not (await asyncio.wait({task}, timeout=0.5))[0]:
+        if await request.is_disconnected():
+            await chat.cancel(group)
+    try:
+        text = (await task).text
+    except CLIError as exc:
+        limited = re.search(r"limit|quota|\b429\b|hạn mức", str(exc), re.I)
+        raise HTTPException(401 if exc.needs_login else 429 if limited else 502, str(exc)) from exc
+    finally:
+        chat.runner.begin(group)
+    # Models sometimes wrap the object in a code fence.
+    return {"text": text[text.find("{"):text.rfind("}") + 1]}
 
 
 @router.get("/sessions")

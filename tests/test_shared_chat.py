@@ -22,12 +22,19 @@ HEADERS = {"X-AI-Office": "1"}
 FAKE = '''#!{python}
 import json, os, sys, time
 name = os.path.basename(sys.argv[0])
+flag = os.path.join({log!r}, name + ".signed")
+if sys.argv[1:] in (["auth", "login"], ["login"]): open(flag, "w").close(); sys.exit()
+if sys.argv[-1] == "logout": os.remove(flag); sys.exit()
+if sys.argv[-1] in ("--json", "status", "--status") and sys.argv[1] != "exec":
+    ok = os.path.exists(flag) and "ANTHROPIC_API_KEY" not in os.environ
+    if name == "claude": print(json.dumps({{"loggedIn": ok, "email": "le@example.com" if ok else None}}))
+    sys.exit(0 if ok else 1)
 raw = sys.stdin.buffer.read().decode("utf-8")
 prompt = json.loads(raw)["message"]["content"] if name == "agy" else raw
 with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
     f.write(json.dumps({{"args": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
-ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1]
+ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
 if "SLOW" in ask: time.sleep(30)
 fail = "LOGOUT" in ask and name == "codex"
 if prompt.startswith("Decide what"):
@@ -35,6 +42,7 @@ if prompt.startswith("Decide what"):
 text = "SUMMARY" if prompt.startswith("Summarize") else "xin chào từ " + name
 if "ECHO" in ask: text = ask.split("ECHO ", 1)[1].strip()
 if "NHỚ" in ask and name == "claude": text += "\\n<memory>Người dùng thích Python</memory>"
+if "matching this schema" in prompt: text = '```json\\n{{"title": "từ ' + name + '"}}\\n```'
 if name == "claude":
     print(json.dumps({{"type": "result", "is_error": False, "result": text}}))
 elif name == "codex":
@@ -354,3 +362,40 @@ def test_mcp_tools_update_and_delete(chat):
     for args in ({"id": saved.id}, {}, {"id": "x"}):
         with pytest.raises(ValueError):
             call_tool(chat.store, "memory_delete", args, "codex")
+
+
+def test_sign_in_status_and_sign_out(clis):
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        def state():
+            return {row["id"]: row["signed_in"] for row in client.get("/api/chat/logins").json()}
+        assert state() == {"claude": False, "gpt": False, "gemini": False}
+        for provider in ("claude", "gemini"):
+            assert client.post(f"/api/chat/logins/{provider}").status_code == 202
+        for _ in range(100):
+            if state() == {"claude": True, "gpt": False, "gemini": True}:
+                break
+            time.sleep(0.05)
+        rows = {row["id"]: row for row in client.get("/api/chat/logins").json()}
+        assert rows["claude"]["email"] == "le@example.com" and rows["gemini"]["signed_in"]
+        assert client.delete("/api/chat/logins/claude").status_code == 204
+        assert state()["claude"] is False
+        assert client.delete("/api/chat/logins/gpt").status_code == 409
+        assert client.post("/api/chat/logins/other").status_code == 422
+
+
+def test_sign_in_without_the_cli(clis, monkeypatch):
+    monkeypatch.setenv("AI_OFFICE_AGY_BIN", "/nowhere/agy")
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        assert not {r["id"]: r for r in client.get("/api/chat/logins").json()}["gemini"]["installed"]
+        assert client.post("/api/chat/logins/gemini").status_code == 409
+
+
+def test_complete_returns_json_from_each_cli(clis):
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        def ask_for(provider, prompt="việc"):
+            return client.post("/api/chat/complete", json={
+                "provider": provider, "instructions": "Lập việc", "prompt": prompt, "json_schema": {"type": "object"}})
+        assert json.loads(ask_for("claude").json()["text"]) == {"title": "từ claude"}
+        assert json.loads(ask_for("gemini").json()["text"]) == {"title": "từ agy"}
+        assert ask_for("gpt", "LOGOUT").status_code == 401
+        assert main.app.state.chat.store.list_sessions() == []

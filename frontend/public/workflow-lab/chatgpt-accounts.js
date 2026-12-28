@@ -6,13 +6,23 @@ const status = document.getElementById('account-status');
 const list = document.getElementById('account-list');
 const route = '/api/local/chatgpt/';
 const storageKey = 'ai-office-chatgpt-default-v1';
+const cliKey = 'ai-office-cli-status-v1';
 let selected = null;
 let accounts = [];
 let available = false;
+let cli = [];
+let cliOnline = false;
+let watch = 0;
+const cliList = document.getElementById('cli-list');
+const cliNames = { claude: 'Claude', gemini: 'Gemini', gpt: 'Codex (GPT)' };
 try { selected = localStorage.getItem(storageKey); } catch {}
 
 const label = (account, index) => (account.email || 'ChatGPT') + ' · Tài khoản ' + (index + 1);
-const choices = () => accounts.map((account, index) => [account, label(account, index)]);
+const choices = () => [
+ ...accounts.map((account, index) => [account, label(account, index)]),
+ ...cli.filter(row => row.installed).map(row => [{ id: 'cli-' + row.id, connected: row.signed_in },
+  cliNames[row.id] + (row.email ? ' · ' + row.email : ' · CLI')]),
+];
 function setDefault(value) {
  selected = value;
  try { localStorage.setItem(storageKey, value); } catch {}
@@ -41,6 +51,7 @@ function render() {
  select.add(new Option('Dùng kết nối API đã cấu hình', ''));
  for (const [account, name] of choices()) {
   select.add(new Option(name + (account.connected ? '' : ' · Cần kết nối lại'), account.id));
+  if (account.id.startsWith('cli-')) continue;
   const row = document.createElement('div');
   row.className = 'actions';
   const title = document.createElement('span');
@@ -71,8 +82,99 @@ function render() {
  select.onchange = () => setDefault(select.value);
  const wrapper = document.createElement('label');
  wrapper.append('Tài khoản mặc định ', select);
- if (accounts.length) list.prepend(wrapper);
+ if (choices().length) list.prepend(wrapper);
  list.append(authForm(accounts.length ? 'Thêm tài khoản ChatGPT' : 'Tiếp tục bằng ChatGPT'));
+}
+
+async function cliAction(id, action, button) {
+ button.disabled = true;
+ try {
+  const response = await fetch('/api/local/cli/' + id + '/' + action, { method: 'POST', redirect: 'error' });
+  if (!response.ok) throw Error((await response.json()).detail || 'Backend chưa chạy. Mở run.bat rồi thử lại.');
+  if (action === 'sign-in') {
+   status.textContent = 'Hoàn tất đăng nhập ' + cliNames[id] + ' trong trình duyệt. Trang này tự cập nhật.';
+   poll(id, Date.now() + 300000);
+  } else {
+   status.textContent = 'Đã đăng xuất ' + cliNames[id] + '.';
+   await loadCli();
+  }
+ } catch (error) { status.textContent = error.message; }
+ finally { button.disabled = false; }
+}
+
+function poll(id, until) {
+ clearTimeout(watch);
+ watch = setTimeout(async () => {
+  await loadCli().catch(() => {});
+  if (cli.find(row => row.id === id)?.signed_in) {
+   status.textContent = 'Đã đăng nhập ' + cliNames[id] + '.';
+   if (!selected) { setDefault('cli-' + id); render(); }
+  }
+  else if (Date.now() < until) poll(id, until);
+  else status.textContent = 'Chưa thấy đăng nhập ' + cliNames[id] + '. Hãy thử lại.';
+ }, 2500);
+}
+
+function renderCli() {
+ cliList.replaceChildren();
+ if (!cliOnline) { cliList.textContent = 'Backend chưa chạy. Mở run.bat để đăng nhập.'; return; }
+ for (const name of ['claude', 'gemini', 'gpt']) {
+  const row = cli.find(item => item.id === name);
+  if (!row) continue;
+  const line = document.createElement('div');
+  line.className = 'actions';
+  const title = document.createElement('span');
+  title.textContent = cliNames[name] + ' · ' + (!row.installed ? 'Chưa cài CLI' : row.signed_in ? row.email || 'Đã đăng nhập' : 'Chưa đăng nhập');
+  line.append(title);
+  if (row.installed) {
+   const button = document.createElement('button');
+   button.type = 'button';
+   if (row.signed_in) {
+    // The CLI has one sign-in per machine, so ask before ending it everywhere.
+    button.textContent = 'Đăng xuất';
+    button.onclick = () => {
+     button.textContent = 'Đăng xuất CLI trên cả máy?';
+     button.onclick = () => cliAction(name, 'sign-out', button);
+    };
+   } else {
+    button.className = 'primary';
+    button.textContent = 'Đăng nhập';
+    button.setAttribute('aria-label', 'Đăng nhập ' + cliNames[name]);
+    button.onclick = () => cliAction(name, 'sign-in', button);
+   }
+   line.append(button);
+  }
+  cliList.append(line);
+ }
+}
+
+async function loadCli() {
+ const response = await fetch('/api/local/cli/accounts', { cache: 'no-store', redirect: 'error' });
+ if (!response.ok) return;
+ const next = await response.json();
+ // Unchanged polls must not redraw buttons or the agent form under the user's cursor.
+ if (available && JSON.stringify(next) === JSON.stringify({ online: cliOnline, accounts: cli }) && cliList.childNodes.length) return;
+ if (next.online) {
+  try { localStorage.setItem(cliKey, JSON.stringify(next.accounts)); } catch {}
+ }
+ showCli(next);
+}
+
+function showCli(next) {
+ ({ online: cliOnline, accounts: cli } = next);
+ available = true;
+ panel.hidden = false;
+ render();
+ renderCli();
+ document.dispatchEvent(new Event('office-accounts-changed'));
+}
+
+// The CLIs keep the sign-in itself. This is only the last known state, shown until the real check returns.
+function showCachedCli() {
+ try {
+  const saved = JSON.parse(localStorage.getItem(cliKey));
+  if (Array.isArray(saved) && saved.length && saved.every(row => row && Object.hasOwn(cliNames, row.id))) showCli({ online: true, accounts: saved });
+ } catch {}
 }
 
 async function load() {
@@ -89,7 +191,8 @@ async function load() {
 }
 
 window.officeAccounts = {
- ready: load().catch(() => {}),
+ // CLI checks start programs and take seconds, so the page does not wait for them.
+ ready: load().catch(() => {}).finally(() => { showCachedCli(); loadCli().catch(() => {}); }),
  isAvailable: () => available,
  choices,
  selection(agentChoice) {
