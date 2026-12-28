@@ -9,7 +9,8 @@ from typing import Literal
 from pydantic import BaseModel
 
 from backend.app.chat.cli import CLIError, CLIRunner, Provider
-from backend.app.chat.store import ChatStore, Memory, Message, PinLimitError, Session
+from backend.app.chat.skills import Choice, choice_prompt, read_choice, skill_section
+from backend.app.chat.store import ChatStore, Memory, Message, PinLimitError, Session, Skill
 
 NAMES = {"user": "Người dùng", "claude": "Claude", "gpt": "GPT", "gemini": "Gemini"}
 HISTORY_CHARS = 60_000      # history sent with each question
@@ -99,7 +100,7 @@ def _question(history: list[Message]) -> Message:
 
 
 def build_prompt(store: ChatStore, session: Session, provider: Provider, history: list[Message],
-                 selected: tuple[list[Memory], int] | None = None) -> str:
+                 selected: tuple[list[Memory], int] | None = None, skills: list[Skill] | None = None) -> str:
     question = _question(history)
     memories, total = selected or select_memories(store, question.text)
     kept, _, dropped = fit_history([m for m in history if m.id != question.id], HISTORY_CHARS)
@@ -107,6 +108,8 @@ def build_prompt(store: ChatStore, session: Session, provider: Provider, history
     if total > len(memories):
         entries.append(f"({total - len(memories)} more entries did not match this question and are not shown.)")
     sections = [RULES.format(name=NAMES[provider]), "# MEMORY\n" + ("\n".join(entries) or "(empty)")]
+    if skills:
+        sections.append(skill_section(skills))
     if session.summary:
         sections.append(f"# SUMMARY OF EARLIER MESSAGES\n{session.summary}")
     lines = _lines(kept)
@@ -148,6 +151,13 @@ def _history_note(shortened: int, dropped: int, summarized: bool) -> str:
     return "\n".join(notes)
 
 
+def _skill_note(choice: Choice) -> str:
+    if not choice.skills:
+        return ""
+    task = f"Nhiệm vụ: {choice.task}. " if choice.task else ""
+    return f"{task}Kỹ năng đã dùng: {', '.join(s.name for s in choice.skills)}."
+
+
 class ChatHub:
     def __init__(self, store: ChatStore, runner: CLIRunner) -> None:
         self.store, self.runner = store, runner
@@ -157,8 +167,12 @@ class ChatHub:
     def waiting(self, session_id: str) -> list[Provider]:
         return sorted(self._waiting.get(session_id, ()))
 
-    def send(self, session_id: str, text: str, targets: list[Provider], models: dict[Provider, str]) -> Message:
-        """Record the user's message and answer in the background, so a page reload loses nothing."""
+    def send(self, session_id: str, text: str, targets: list[Provider], models: dict[Provider, str],
+             skill: str = "auto") -> Message:
+        """Record the user's message and answer in the background, so a page reload loses nothing.
+
+        ``skill`` is "auto" to pick from the enabled skills, "off", or one skill's id.
+        """
         if session_id in self._tasks:
             raise RuntimeError("busy")
         if not self.store.messages(session_id):
@@ -166,7 +180,7 @@ class ChatHub:
         message = self.store.add_message(session_id, "user", text)
         self.runner.begin(session_id)
         self._waiting[session_id] = set(targets)
-        self._tasks[session_id] = asyncio.create_task(self._answer(session_id, targets, models))
+        self._tasks[session_id] = asyncio.create_task(self._answer(session_id, targets, models, skill))
         return message
 
     async def wait(self, session_id: str) -> None:
@@ -181,25 +195,46 @@ class ChatHub:
             await self.cancel(session_id)
             await self.wait(session_id)
 
-    async def _answer(self, session_id: str, targets: list[Provider], models: dict[Provider, str]) -> None:
+    async def _answer(self, session_id: str, targets: list[Provider], models: dict[Provider, str],
+                      skill: str) -> None:
         try:
             summarized = await self._summarize(session_id, targets[0], models.get(targets[0]))
             session = self.store.get_session(session_id)
             history = [m for m in self.store.messages(session_id, session.summary_upto) if not m.error]
             question = _question(history)
             _, shortened, dropped = fit_history([m for m in history if m.id != question.id], HISTORY_CHARS)
-            if note := _history_note(shortened, dropped, summarized):
-                self.store.set_note(question.id, note)
+            choice = await self._choose(session_id, targets[0], models.get(targets[0]), history, skill)
+            notes = [_skill_note(choice), _history_note(shortened, dropped, summarized)]
+            if any(notes):
+                self.store.set_note(question.id, "\n".join(filter(None, notes)))
             # Every target gets the same snapshot, so parallel answers are independent.
-            await asyncio.gather(*(self._ask(session, p, models.get(p), history) for p in targets))
+            await asyncio.gather(*(self._ask(session, p, models.get(p), history, choice.skills) for p in targets))
         finally:
             self._waiting.pop(session_id, None)
             self._tasks.pop(session_id, None)
 
-    async def _ask(self, session: Session, provider: Provider, model: str | None, history: list[Message]) -> None:
+    async def _choose(self, session_id: str, provider: Provider, model: str | None, history: list[Message],
+                      skill: str) -> Choice:
+        """Work out the task and the skills for it. Costs one short extra run, only when skills are enabled."""
+        enabled = [s for s in self.store.list_skills() if s.enabled]
+        if skill != "auto":
+            return Choice(skills=[s for s in enabled if s.id == skill])
+        question, usable = _question(history), [s for s in enabled if s.auto]
+        if not usable or len(question.text.split()) < 3:
+            return Choice()
+        recent = [m.model_copy(update={"text": _shorten(m.text, 600)}) for m in history if m.id != question.id][-4:]
+        prompt = choice_prompt(usable, _shorten(question.text, 6000), _lines(recent))
+        try:
+            reply = await asyncio.to_thread(self.runner.run, provider, prompt, model, session_id)
+        except CLIError:
+            return Choice()  # the answer itself will report a broken CLI
+        return read_choice(reply.text, usable)
+
+    async def _ask(self, session: Session, provider: Provider, model: str | None, history: list[Message],
+                   skills: list[Skill]) -> None:
         try:
             selected = select_memories(self.store, _question(history).text)
-            prompt = build_prompt(self.store, session, provider, history, selected)
+            prompt = build_prompt(self.store, session, provider, history, selected, skills)
             reply = await asyncio.to_thread(self.runner.run, provider, prompt, model, session.id)
             text, edits = split_memories(reply.text)
             note = self._remember(edits, provider, selected[0])

@@ -55,6 +55,8 @@ With no custom MCP configuration, select the first agent in **Vận hành chung*
 - An assistant saves, corrects or removes a memory when your message calls for it, and the reply lists the change with the old text. Add, edit, pin or delete entries in **Bộ nhớ chung**.
 - Up to 40 entries are sent whole. Beyond that, each question sends the pinned entries (30 at most), the 10 newest and those matching the question. Pin whatever must always apply, such as how to answer.
 - Long conversations are folded into a summary by the first selected assistant. A long message is shortened to its start and end before older messages are left out. A note under your message says when either happens.
+- **Skills:** with **Tự chọn kỹ năng**, the first selected assistant names the task and picks up to two installed [Agent Skills](https://agentskills.io/specification) for it. The note under your message says which. This costs one short extra run per message; pick a skill by hand or turn skills off to avoid it.
+- Install skills under **Quản lý kỹ năng**: the suggested set in one click (pinned commits, listed in `backend/app/chat/skills.py`), or any public GitHub repository with `SKILL.md` files. Skills are third-party text, so read them first. Only the instructions are kept; bundled scripts are never downloaded to disk or run.
 - Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
 - API-key variables are removed from the CLI processes. They start in an empty folder: Claude has no tools, Codex uses its read-only sandbox, and Antigravity uses its terminal sandbox.
 

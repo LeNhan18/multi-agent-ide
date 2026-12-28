@@ -1,6 +1,7 @@
 """REST API and page for the shared chat. Local use only."""
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,7 +10,8 @@ from pydantic import BaseModel, Field
 
 from backend.app.chat.cli import COMMANDS, PROVIDERS, Provider, executable
 from backend.app.chat.hub import ChatHub
-from backend.app.chat.store import Memory, Message, PinLimitError, Session
+from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
+from backend.app.chat.store import Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -33,6 +35,7 @@ class SendRequest(BaseModel):
     text: str = Field(min_length=1, max_length=100_000)
     targets: list[Provider] = Field(min_length=1, max_length=3)
     models: dict[Provider, str] = Field(default_factory=dict)
+    skill: str = Field(default="auto", max_length=400)
 
 
 class MemoryRequest(BaseModel):
@@ -42,6 +45,26 @@ class MemoryRequest(BaseModel):
 class MemoryPatch(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=1000)
     pinned: bool | None = None
+
+
+class BrowseRequest(BaseModel):
+    repo: str = Field(min_length=3, max_length=300)
+
+
+class InstallRequest(BaseModel):
+    repo: str = Field(min_length=3, max_length=300)
+    commit: str = Field(pattern="^[0-9a-f]{40}$")
+    paths: list[str] = Field(min_length=1, max_length=80)
+
+
+class SkillPatch(BaseModel):
+    id: str = Field(max_length=400)
+    enabled: bool
+
+
+class StarterResult(BaseModel):
+    skills: list[Skill]
+    problems: list[str]
 
 
 class SessionView(BaseModel):
@@ -100,7 +123,8 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
     if not body.text.strip():
         raise HTTPException(422, "Tin nhắn trống.")
     try:
-        return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models)
+        return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
+                         body.skill)
     except RuntimeError as exc:
         raise HTTPException(409, "Đang chờ câu trả lời trước.") from exc
 
@@ -138,3 +162,73 @@ async def change_memory(memory_id: int, body: MemoryPatch, chat: ChatHub = Depen
 @router.delete("/memories/{memory_id}", status_code=204)
 async def delete_memory(memory_id: int, chat: ChatHub = Depends(hub)) -> None:
     chat.store.delete_memory(memory_id)
+
+
+# -------------------------------------------------------------------- skills
+def catalog(request: Request) -> SkillCatalog:
+    return request.app.state.skills
+
+
+def _save(chat: ChatHub, skills: list[Skill]) -> None:
+    try:
+        chat.store.save_skills(skills)
+    except SkillLimitError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/skills")
+async def skills(chat: ChatHub = Depends(hub)) -> list[Skill]:
+    return chat.store.list_skills()
+
+
+@router.get("/skills/sources")
+async def skill_sources() -> dict:
+    return {"sources": SOURCES, "starter": sum(map(len, STARTER.values()))}
+
+
+@router.post("/skills/browse")
+async def browse_skills(body: BrowseRequest, found: SkillCatalog = Depends(catalog)) -> list[Skill]:
+    try:
+        return await asyncio.to_thread(found.browse, body.repo)
+    except SkillError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.post("/skills/install", status_code=201)
+async def install_skills(body: InstallRequest, chat: ChatHub = Depends(hub),
+                         found: SkillCatalog = Depends(catalog)) -> list[Skill]:
+    try:
+        chosen = await asyncio.to_thread(found.pick, body.repo, body.commit, body.paths)
+    except SkillError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    _save(chat, chosen)
+    return chat.store.list_skills()
+
+
+@router.post("/skills/starter", status_code=201)
+async def install_starter(chat: ChatHub = Depends(hub), found: SkillCatalog = Depends(catalog)) -> StarterResult:
+    """Install the suggested set. One unreachable repository does not stop the others."""
+    results = await asyncio.gather(
+        *(asyncio.to_thread(found.pick, repo, commit, paths) for (repo, commit), paths in STARTER.items()),
+        return_exceptions=True)
+    problems = []
+    for result in results:
+        if isinstance(result, SkillError):
+            problems.append(str(result))
+        elif isinstance(result, BaseException):
+            raise result
+        else:
+            _save(chat, result)
+    return StarterResult(skills=chat.store.list_skills(), problems=problems)
+
+
+@router.patch("/skills")
+async def change_skill(body: SkillPatch, chat: ChatHub = Depends(hub)) -> list[Skill]:
+    if not chat.store.enable_skill(body.id, body.enabled):
+        raise HTTPException(404, "Skill này không còn nữa.")
+    return chat.store.list_skills()
+
+
+@router.delete("/skills", status_code=204)
+async def delete_skill(id: str, chat: ChatHub = Depends(hub)) -> None:
+    chat.store.delete_skill(id)

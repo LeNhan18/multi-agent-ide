@@ -52,6 +52,20 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
 .grow{flex:1}
 #status{min-height:1.5em;font-size:14px;color:var(--muted);padding-top:6px}
 .toggle{display:none}
+#skill{max-width:210px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:14px}
+dialog{width:min(760px,calc(100vw - 24px));max-height:min(86vh,820px);border:1px solid var(--line);border-radius:10px;padding:0;background:var(--panel);color:var(--fg);overflow:auto}
+dialog::backdrop{background:#0008}
+.dlg{padding:20px;display:grid;gap:14px}
+.dlg h2+p,.dlg p{margin:0}
+.skill{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;border-bottom:1px solid var(--line);padding:10px 0;align-items:start}
+.skill input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--action)}
+.skill label{font-weight:600;overflow-wrap:anywhere}
+.skill p,.skill details{grid-column:2/-1;font-size:14px}
+.skill p{overflow-wrap:anywhere}
+.skill pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 Consolas,ui-monospace,monospace}
+.skill summary{cursor:pointer;color:var(--muted)}
+#source{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);width:100%}
+#pickbar{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line)}
 @media(max-width:1050px){body{grid-template-columns:220px minmax(0,1fr)}#right{position:fixed;inset:0 0 0 auto;width:min(320px,100%);z-index:2;display:none}#right.show{display:flex}.toggle{display:inline-block}}
 @media(max-width:680px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#left{border:0;border-bottom:1px solid var(--line);max-height:26vh}main{height:auto;min-height:0}#log{padding:16px}form#send{padding:12px 16px}}
 </style>
@@ -60,6 +74,7 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
 <aside id="left">
   <h1>Chat chung</h1>
   <button class="primary" id="new" type="button">Cuộc trò chuyện mới</button>
+  <button type="button" id="skills-open">Quản lý kỹ năng</button>
   <ul id="sessions"></ul>
 </aside>
 <main>
@@ -69,6 +84,7 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
     <div class="row">
       <span id="picks" class="row" style="padding:0" role="group" aria-label="AI trả lời"></span>
       <span class="grow"></span>
+      <select id="skill" aria-label="Kỹ năng"></select>
       <button type="button" class="toggle" id="toggle">Bộ nhớ</button>
       <button type="button" id="stop" hidden>Dừng</button>
       <button class="primary" id="go">Gửi</button>
@@ -85,6 +101,18 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
   <p class="hint">Để trống thì dùng model mặc định của CLI.</p>
   <div id="models" style="display:grid;gap:8px"></div>
 </aside>
+<dialog id="skills" aria-labelledby="skills-title"><div class="dlg">
+  <div class="row" style="padding:0"><h2 id="skills-title" class="grow">Kỹ năng</h2><button type="button" id="skills-close">Đóng</button></div>
+  <p class="hint">Khi bạn chọn “Tự chọn kỹ năng”, AI đầu tiên nhận diện nhiệm vụ rồi lấy tối đa 2 kỹ năng phù hợp. Bước này dùng thêm một lượt gọi ngắn.</p>
+  <div class="row" style="padding:0"><button type="button" class="primary" id="starter">Tải bộ gợi ý</button><span class="hint" id="starter-hint"></span></div>
+  <div><h2>Đã cài</h2><div id="installed"></div></div>
+  <h2>Tìm thêm trên GitHub</h2>
+  <p class="hint">Kỹ năng do người khác viết. Hãy xem nội dung trước khi cài. Ứng dụng chỉ lấy phần hướng dẫn, không tải hay chạy script.</p>
+  <form id="browse" class="row" style="padding:0"><input type="text" id="repo" list="sources" class="grow" style="width:auto" aria-label="Kho GitHub" placeholder="chủ/tên hoặc link GitHub"><datalist id="sources"></datalist><button>Xem kỹ năng</button></form>
+  <div id="skills-status" role="status" class="hint"></div>
+  <div id="found"></div>
+  <div id="pickbar" class="row" hidden><span class="grow" id="picked"></span><button type="button" class="primary" id="install">Cài các mục đã chọn</button></div>
+</div></dialog>
 <script>
 const $=id=>document.getElementById(id), NAMES={claude:'Claude',gpt:'GPT',gemini:'Gemini',user:'Bạn'};
 const saved=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
@@ -148,6 +176,41 @@ async function listMemories(){
       act('Xóa',async()=>{await api('/memories/'+m.id,'DELETE');await listMemories()}));
     show();return row}));
 }
+// Skills
+let library=[],found=[];
+const skillGuard=fn=>async(...a)=>{try{return await fn(...a)}catch(e){$('skills-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}};
+function skillRow(s,box,...actions){
+  box.id='s-'+s.id;const label=el('label',{htmlFor:box.id,textContent:s.name});
+  const facts=[s.auto?'':'Tác giả chỉ cho chọn tay.',s.scripts?'Có kèm script; ở đây chỉ dùng phần hướng dẫn.':''].filter(Boolean).join(' ');
+  const more=el('details',{},el('summary',{textContent:'Xem nội dung'}));
+  more.ontoggle=()=>{if(more.open&&more.children.length<2)more.append(el('pre',{textContent:s.body}))};
+  return el('div',{className:'skill'},box,label,el('span',{},...actions),el('p',{textContent:s.description}),...(facts?[el('p',{className:'hint',textContent:facts})]:[]),
+    el('p',{className:'hint'},el('a',{href:'https://github.com/'+s.repo+'/tree/'+s.commit+'/'+s.path.split('/').map(encodeURIComponent).join('/'),target:'_blank',rel:'noopener noreferrer',style:'color:inherit',textContent:s.repo})),more);
+}
+function showLibrary(all){
+  library=all;const keepValue=$('skill').value||saved('skill')||'auto';
+  $('skill').replaceChildren(new Option('Tự chọn kỹ năng','auto'),new Option('Không dùng kỹ năng','off'),...all.filter(s=>s.enabled).map(s=>new Option(s.name,s.id)));
+  $('skill').value=keepValue;if(!$('skill').value)$('skill').value='auto';
+  $('installed').replaceChildren(...all.map(s=>{
+    const box=el('input',{type:'checkbox',checked:s.enabled,title:'Bật hoặc tắt'});
+    box.onchange=skillGuard(async()=>showLibrary(await api('/skills','PATCH',{id:s.id,enabled:box.checked})));
+    return skillRow(s,box,el('button',{type:'button',className:'del',textContent:'Gỡ',onclick:skillGuard(async()=>{await api('/skills?id='+encodeURIComponent(s.id),'DELETE');showLibrary(await api('/skills'))})}))}));
+  if(!all.length)$('installed').append(el('p',{className:'hint',textContent:'Chưa có kỹ năng nào.'}));
+}
+const picked=()=>[...$('found').querySelectorAll('input:checked')].map(b=>found[+b.dataset.n]);
+function countPicked(){const n=picked().length;$('pickbar').hidden=!n;$('picked').textContent='Đã chọn '+n+' kỹ năng'}
+async function working(button,text,run){button.disabled=true;$('skills-status').textContent=text;try{await run()}finally{button.disabled=false}}
+$('skill').onchange=()=>keep('skill',$('skill').value);
+$('skills-open').onclick=()=>$('skills').showModal();$('skills-close').onclick=()=>$('skills').close();
+$('starter').onclick=skillGuard(()=>working($('starter'),'Đang tải từ GitHub…',async()=>{
+  const r=await api('/skills/starter','POST');showLibrary(r.skills);$('skills-status').textContent=r.problems.length?r.problems.join(' '):'Đã cài bộ gợi ý.'}));
+$('browse').onsubmit=e=>{e.preventDefault();skillGuard(()=>working($('browse').querySelector('button'),'Đang tải danh sách…',async()=>{
+  $('found').replaceChildren();countPicked();found=await api('/skills/browse','POST',{repo:$('repo').value.trim()});
+  $('found').replaceChildren(...found.map((s,n)=>{const box=el('input',{type:'checkbox',onchange:countPicked});box.dataset.n=n;const row=skillRow(s,box,library.some(x=>x.id===s.id)?el('small',{textContent:'Đã cài'}):'');box.id='f-'+s.id;row.querySelector('label').htmlFor=box.id;return row}));
+  $('skills-status').textContent='Tìm thấy '+found.length+' kỹ năng trong '+found[0].repo+'.'}))()};
+$('install').onclick=skillGuard(()=>working($('install'),'Đang cài…',async()=>{
+  const list=picked();showLibrary(await api('/skills/install','POST',{repo:list[0].repo,commit:list[0].commit,paths:list.map(s=>s.path)}));
+  $('found').querySelectorAll('input:checked').forEach(b=>{b.checked=false});countPicked();$('skills-status').textContent='Đã cài '+list.length+' kỹ năng.'}));
 $('new').onclick=create;
 $('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
 $('stop').onclick=guard(async()=>{await api('/sessions/'+current+'/cancel','POST');await refresh()});
@@ -156,7 +219,7 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   const text=$('text').value.trim();if(!text||busy)return;
   if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
   busy=true;$('go').disabled=true;
-  try{await api('/sessions/'+current+'/messages','POST',{text,targets,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
+  try{await api('/sessions/'+current+'/messages','POST',{text,targets,skill:$('skill').value||'auto',models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
   catch(err){busy=false;$('go').disabled=false;throw err}
   $('text').value='';await refresh();
 })()};
@@ -172,6 +235,10 @@ guard(async()=>{
     const input=el('input',{type:'text',id:'model-'+p.id,value:models[p.id]||'',onchange:()=>{models[p.id]=input.value.trim();keep('models',models)}});
     $('models').append(el('label',{className:p.id},NAMES[p.id],input));
   }
+  showLibrary(await api('/skills'));
+  const {sources,starter}=await api('/skills/sources');
+  $('sources').append(...sources.map(s=>el('option',{value:s.repo,textContent:s.about})));
+  $('starter-hint').textContent=starter+' kỹ năng về lập trình, viết lách, thiết kế và marketing.';
   current=saved('current');await listSessions();await listMemories();
   if(current)await refresh();else await create();
 })();

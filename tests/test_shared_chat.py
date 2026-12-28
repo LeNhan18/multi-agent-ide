@@ -30,6 +30,8 @@ with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1]
 if "SLOW" in ask: time.sleep(30)
 fail = "LOGOUT" in ask and name == "codex"
+if prompt.startswith("Decide what"):
+    print(json.dumps({{"type": "result", "result": 'Đây: {{"task": "viết quảng cáo", "skills": [2, 99]}}'}})); sys.exit()
 text = "SUMMARY" if prompt.startswith("Summarize") else "xin chào từ " + name
 if "ECHO" in ask: text = ask.split("ECHO ", 1)[1].strip()
 if "NHỚ" in ask and name == "claude": text += "\\n<memory>Người dùng thích Python</memory>"

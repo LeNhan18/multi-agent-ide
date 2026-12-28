@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 Author = Literal["user", "claude", "gpt", "gemini"]
 MAX_MEMORY_CHARS = 1000
+MAX_SKILLS = 80             # every enabled skill is listed when one is chosen
 MAX_PINNED = 30             # pinned entries go into every prompt, so their number is bounded
 
 _SCHEMA = """
@@ -33,6 +34,10 @@ CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id, id);
 CREATE TABLE IF NOT EXISTS memories(
   id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE, source TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
+CREATE TABLE IF NOT EXISTS skills(
+  id TEXT PRIMARY KEY, repo TEXT NOT NULL, path TEXT NOT NULL, commit_sha TEXT NOT NULL, name TEXT NOT NULL,
+  description TEXT NOT NULL, body TEXT NOT NULL, auto INTEGER NOT NULL, scripts INTEGER NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1);
 """
 # Columns added after the first release; existing databases gain them on open.
 _ADDED = (
@@ -40,6 +45,10 @@ _ADDED = (
     ("memories", "pinned", "INTEGER NOT NULL DEFAULT 0"),
     ("memories", "updated_at", "TEXT NOT NULL DEFAULT ''"),
 )
+
+
+class SkillLimitError(ValueError):
+    """Too many installed skills; the message is shown to the user."""
 
 
 class PinLimitError(ValueError):
@@ -76,6 +85,19 @@ class Memory(BaseModel):
     def day(self) -> str:
         """Local date the entry was last written."""
         return datetime.fromisoformat(self.updated_at or self.created_at).astimezone().date().isoformat()
+
+
+class Skill(BaseModel):
+    id: str                 # owner/repo:folder
+    repo: str
+    path: str
+    commit: str
+    name: str
+    description: str
+    body: str = ""
+    auto: bool = True       # False when its author wants it started by hand only
+    scripts: bool = False   # it bundles scripts, which the chat never runs
+    enabled: bool = True
 
 
 def default_db_path() -> Path:
@@ -249,6 +271,33 @@ class ChatStore:
         if others >= MAX_PINNED:
             raise PinLimitError(f"Chỉ ghim được {MAX_PINNED} mục. Hãy bỏ ghim một mục trước.")
         db.execute("UPDATE memories SET pinned=1 WHERE id=?", (memory_id,))
+
+    # ---------------------------------------------------------------- skills
+    def save_skills(self, skills: list[Skill]) -> None:
+        """Install or replace skills, all or none. A replaced skill keeps its on/off state."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for s in skills:
+                db.execute(
+                    "INSERT INTO skills(id,repo,path,commit_sha,name,description,body,auto,scripts) VALUES(?,?,?,?,?,?,?,?,?) "
+                    "ON CONFLICT(id) DO UPDATE SET commit_sha=excluded.commit_sha, name=excluded.name, "
+                    "description=excluded.description, body=excluded.body, auto=excluded.auto, scripts=excluded.scripts",
+                    (s.id, s.repo, s.path, s.commit, s.name, s.description, s.body, int(s.auto), int(s.scripts)))
+            if db.execute("SELECT COUNT(*) FROM skills").fetchone()[0] > MAX_SKILLS:
+                raise SkillLimitError(f"Chỉ cài được {MAX_SKILLS} skill. Hãy gỡ bớt trước.")
+
+    def list_skills(self) -> list[Skill]:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM skills ORDER BY name COLLATE NOCASE, id")
+            return [Skill(commit=r["commit_sha"], **{k: r[k] for k in r.keys() if k != "commit_sha"}) for r in rows]
+
+    def enable_skill(self, skill_id: str, enabled: bool) -> bool:
+        with self._db() as db:
+            return bool(db.execute("UPDATE skills SET enabled=? WHERE id=?", (int(enabled), skill_id)).rowcount)
+
+    def delete_skill(self, skill_id: str) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM skills WHERE id=?", (skill_id,))
 
     def search_memories(self, query: str, limit: int = 20) -> list[Memory]:
         """Full-text search that ignores Vietnamese diacritics (except đ/d)."""
