@@ -111,6 +111,8 @@ Credentials are stored in the current OS user's application data on the machine 
 
 **Kết nối** → **Claude, Gemini và Codex** opens each vendor's own sign-in through its official CLI (`claude auth login`, `agy login`, `codex login`). Finish in the browser. On Windows a console window opens too, in case the CLI asks for a code. AI Office never reads the credentials: the CLI keeps them, and Shared chat uses the same sign-in. Choose the account under **Tài khoản mặc định** or per agent under **Model & kết nối**; it then answers planning and file-assistant requests with the CLI's default model.
 
+The sign-in survives restarts because the CLI stores it. The browser remembers only the last known state (name, signed in or not, Claude email), so accounts appear at once while the real check runs.
+
 Each CLI holds one account per machine, so **Đăng xuất** signs that CLI out everywhere. This needs the Python backend (`run.bat`) and is not available on the hosted Site.
 
 ### Per-agent models and terminals

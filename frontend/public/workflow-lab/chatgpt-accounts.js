@@ -6,6 +6,7 @@ const status = document.getElementById('account-status');
 const list = document.getElementById('account-list');
 const route = '/api/local/chatgpt/';
 const storageKey = 'ai-office-chatgpt-default-v1';
+const cliKey = 'ai-office-cli-status-v1';
 let selected = null;
 let accounts = [];
 let available = false;
@@ -153,12 +154,27 @@ async function loadCli() {
  const next = await response.json();
  // Unchanged polls must not redraw buttons or the agent form under the user's cursor.
  if (available && JSON.stringify(next) === JSON.stringify({ online: cliOnline, accounts: cli }) && cliList.childNodes.length) return;
+ if (next.online) {
+  try { localStorage.setItem(cliKey, JSON.stringify(next.accounts)); } catch {}
+ }
+ showCli(next);
+}
+
+function showCli(next) {
  ({ online: cliOnline, accounts: cli } = next);
  available = true;
  panel.hidden = false;
  render();
  renderCli();
  document.dispatchEvent(new Event('office-accounts-changed'));
+}
+
+// The CLIs keep the sign-in itself. This is only the last known state, shown until the real check returns.
+function showCachedCli() {
+ try {
+  const saved = JSON.parse(localStorage.getItem(cliKey));
+  if (Array.isArray(saved) && saved.length && saved.every(row => row && Object.hasOwn(cliNames, row.id))) showCli({ online: true, accounts: saved });
+ } catch {}
 }
 
 async function load() {
@@ -176,7 +192,7 @@ async function load() {
 
 window.officeAccounts = {
  // CLI checks start programs and take seconds, so the page does not wait for them.
- ready: load().catch(() => {}).finally(() => { loadCli().catch(() => {}); }),
+ ready: load().catch(() => {}).finally(() => { showCachedCli(); loadCli().catch(() => {}); }),
  isAvailable: () => available,
  choices,
  selection(agentChoice) {
