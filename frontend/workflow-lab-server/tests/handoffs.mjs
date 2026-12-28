@@ -22,6 +22,7 @@ try {
   await writeFile(join(root, 'src', 'parser.py'), 'baseline\n');
   await writeFile(join(root, 'main.py'), 'untouched\n');
   git(root, 'init', '-q');
+  git(root, 'config', 'core.autocrlf', 'false');
   git(root, 'add', '.');
   git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'base');
   assert.equal((await send({action: 'assign'}, 'https://other.test')).status, 403);

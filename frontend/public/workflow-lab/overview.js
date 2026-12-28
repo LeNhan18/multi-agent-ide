@@ -26,7 +26,7 @@ function services(){
  const ready=mcp?.servers.filter(s=>s.configured)||[];
  by('ov-services').replaceChildren(
   service('Backend','server',status?.online?'ok':'off',!status?'Không kiểm tra được':status.online?'Đang chạy':'Chưa chạy','chat'),
-  service('Kết nối AI','key',keys.length||accounts?'ok':'warn',[keys.join(', '),accounts?accounts+' tài khoản ChatGPT':''].filter(Boolean).join(' · ')||'Chưa có key ở server','settings'),
+  service('Kết nối AI','key',keys.length||accounts?'ok':'warn',[keys.join(', '),accounts?accounts+' tài khoản đã đăng nhập':''].filter(Boolean).join(' · ')||'Chưa có key ở server','settings'),
   service('Công cụ MCP','mcp',ready.length?'ok':'warn',ready.length?ready.map(s=>s.name).join(', '):'Chưa kết nối','agents'),
   service('Bàn giao agent','handoff',boards?'ok':'off',boards?'Sẵn sàng':'Chỉ có khi chạy trên máy',boards?'handoffs':'overview'));
  const light=by('nav-backend');light.className=status?.online?'on':'';light.lastChild.textContent=status?.online?'Backend đang chạy':'Backend chưa chạy';
@@ -73,10 +73,22 @@ function frame(){
  if(url&&url!==framed&&!by('chat-pane').hidden){framed=url;by('chat-frame').src=url;}
 }
 by('chat-retry').onclick=refresh;
+// Tells the user when the assistants finish while they are in another window or on another page.
+const bell=by('notify'),bellState=()=>{bell.hidden=!('Notification' in window)||Notification.permission!=='default';};
+bell.onclick=async()=>{await Notification.requestPermission();bellState();};bellState();
+const mark=on=>{document.querySelector('.ide-nav [data-ide="chat"]').classList.toggle('news',on);document.title=(on?'● ':'')+document.title.replace(/^● /,'');};
+addEventListener('message',e=>{
+ const chat=by('chat-frame');if(e.data?.type!=='ai-office:done'||!chat.src||e.source!==chat.contentWindow||e.origin!==new URL(chat.src).origin)return;
+ const seen=!document.hidden&&document.hasFocus();if(seen&&chat.getClientRects().length)return;
+ mark(true);if(seen||!('Notification' in window)||Notification.permission!=='granted')return;
+ const note=new Notification(String(e.data.title).slice(0,80)||'AI Office',{body:String(e.data.text).slice(0,200),tag:'ai-office',renotify:true});
+ note.onclick=()=>{focus();if(!chat.getClientRects().length)go('chat');note.close();};
+});
+addEventListener('focus',()=>{if(by('chat-frame').getClientRects().length)mark(false);});
 by('chat-mascots').innerHTML=['claude','gpt','gemini'].map(window.officeMascots.svg).join('');
-document.addEventListener('office-pane',({detail})=>{if(detail==='overview'||detail==='chat')refresh();});
+document.addEventListener('office-pane',({detail})=>{if(detail==='chat')mark(false);if(detail==='overview'||detail==='chat'||!state.status)refresh();});
 document.addEventListener('office-tasks-changed',work);
 services();chat();
 // The launcher opens #accounts when no assistant is signed in yet.
-const signIn=location.hash==='#accounts';window.officeShell.show(signIn?'settings':'overview');if(signIn)by('accounts').scrollIntoView();
+const signIn=location.hash==='#accounts',place=location.hash.slice(1);window.officeShell.show(signIn?'settings':window.officeShell.has(place)?place:'overview');if(signIn)by('accounts').scrollIntoView();
 })();

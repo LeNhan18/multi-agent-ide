@@ -451,7 +451,7 @@ async def test_edits_wait_in_a_draft_until_applied(chat, clis, tmp_path, git):
     assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\n"
     session = chat.store.get_session(session.id)
     view = await chat.workspaces.view(session)
-    assert view.files == ["a.txt"] and "+sửa bởi claude" in view.diff and "+sửa bởi codex" in view.diff
+    assert view.files == ["a.txt"] and "+sửa bởi claude" in view.diffs["a.txt"] and "+sửa bởi codex" in view.diffs["a.txt"]
     with pytest.raises(WorkspaceError):
         chat.workspaces.set(session, None)
     assert await chat.workspaces.apply(session) == ["a.txt"]
@@ -506,7 +506,7 @@ def test_command_timeout_and_secrets(chat, tmp_path, monkeypatch):
 
 
 def test_private_and_broad_folders_are_refused(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path))
     (tmp_path / ".ssh").mkdir()
     (tmp_path / "ok").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / ".ssh")
@@ -614,6 +614,7 @@ async def test_squad_divides_reviews_and_delivers(chat, clis, tmp_path):
     assert (tool.label, tool.detail, tool.provider) == ("Đọc tệp", "a.txt", "claude")
     assert sum(e.tokens for e in events) > 0 and "đúng là bản đã duyệt" in events[-2].detail
     assert published and published[-1].payload["status"] == "done"
+    assert {e.detail for e in events if e.kind == "done" and e.role == 1} == {"nhận xét"}
     review = clis("codex")[-1]
     assert "+sửa bởi claude" in review["prompt"] and "read-only" in review["args"] and review["cwd"] != str(folder)
     # Only the producer may edit; every other role reads.
@@ -732,3 +733,91 @@ def test_projects_opened_before_grants_stay_open(chat, tmp_path):
     with chat.store._db() as db:
         db.execute("DROP TABLE folder_grants")
     assert ChatHub(chat.store, chat.runner).workspaces.granted() == [str(tmp_path)]
+
+
+@pytest.mark.parametrize("git", [True, False])
+@pytest.mark.parametrize("name, access", [("read", "read"), ("chat", "edit")])
+async def test_draft_left_by_a_closed_window_does_not_block_the_chat(chat, clis, tmp_path, git, name, access):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    (project / "a.txt").write_text("gốc\n", encoding="utf-8")
+    if git:
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+            subprocess.run(["git", *args], cwd=project, check=True)
+    session = chat.store.create_session()
+    chat.workspaces.grant(str(project))
+    chat.workspaces.set(session, Workspace(path=str(project), access=access))
+    await chat.workspaces.temporary(chat.store.get_session(session.id), name)  # created, never cleaned up
+    reply = (await ask(chat, session, "EDIT", "gemini"))[-1]
+    assert not reply.error, reply.text
+    assert (project / "a.txt").read_text(encoding="utf-8") == "gốc\n"
+
+
+async def test_nothing_starts_while_a_draft_is_applied(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    with chat.changing(session.id):
+        with pytest.raises(RuntimeError):
+            chat.send(session.id, "chen ngang", ["claude"], {})
+        with pytest.raises(WorkspaceError):
+            with chat.changing(session.id):
+                pass
+    assert (await ask(chat, session, "lại", "claude"))[-1].text == "xin chào từ claude"
+
+
+async def test_unexpected_failure_is_shown_in_the_chat(chat, clis, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise KeyError("lạ")
+
+    monkeypatch.setattr(chat, "_choose", broken)
+    reply = (await ask(chat, chat.store.create_session(), "chào", "claude"))[-1]
+    assert reply.error and "ngoài dự kiến" in reply.text
+
+
+async def test_two_chats_apply_to_one_project_in_turn(chat, clis, tmp_path):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (project / name).write_text("gốc\n", encoding="utf-8")
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+        subprocess.run(["git", *args], cwd=project, check=True)
+    chat.workspaces.grant(str(project))
+    sessions = [chat.store.create_session() for _ in "ab"]
+    for session, name in zip(sessions, ("a.txt", "b.txt")):
+        chat.workspaces.set(session, Workspace(path=str(project), access="edit"))
+        draft, _ = await chat.workspaces.open_draft(chat.store.get_session(session.id))
+        (tmp_path / draft.path / name).write_text("ai\n", encoding="utf-8")
+    await asyncio.gather(*(chat.workspaces.apply(chat.store.get_session(s.id)) for s in sessions))
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout == ""
+    assert [(project / n).read_text() for n in ("a.txt", "b.txt")] == ["ai\n", "ai\n"]
+
+
+async def test_squad_runs_the_users_checks_on_every_version(chat, clis, tmp_path):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    (project / "a.txt").write_text("gốc\n", encoding="utf-8")
+    chat.workspaces.grant(str(project))
+    session = chat.store.create_session()
+    # Passes once the producer has written twice; the second command does not exist.
+    good = f'"{sys.executable}" -c "import sys; print(); print(\'[failed] 0\'); sys.exit(open(\'a.txt\', encoding=\'utf-8\').read().count(\'claude\') < 2)"'
+    chat.workspaces.set(session, Workspace(path=str(project), access="run", checks=[good, "khong-co-lenh-nay"]))
+    chat.send(session.id, "EDIT", ["claude", "gpt"], {}, squad="engineering")
+    await chat.wait(session.id)
+    reply, run = chat.store.messages(session.id)[-1], chat.runs.latest(session.id)
+    events = chat.runs.events(run.id)
+    assert run.status == "done", reply.text
+    assert [e.label for e in events if e.kind == "pass"].count("review.rejected") == 1
+    assert "đạt." in reply.note and "không chạy được" in reply.note
+    review = next(c for c in clis("codex") if "End with exactly one line" in c["prompt"])
+    assert "[passed]" in review["prompt"] and "[unavailable]" in review["prompt"]
+
+
+def test_a_missing_library_is_told_from_a_broken_import(tmp_path):
+    from backend.app.chat.hub import _cannot_run
+
+    (tmp_path / "app").mkdir()
+    assert _cannot_run(1, "ModuleNotFoundError: No module named 'numpy'", tmp_path)
+    assert _cannot_run(1, "Error: Cannot find module 'vite'", tmp_path)
+    assert _cannot_run(1, "'pytest' is not recognized as an internal or external command", tmp_path)
+    assert not _cannot_run(1, "ModuleNotFoundError: No module named 'app.utils'", tmp_path)
+    assert not _cannot_run(1, "Error: Cannot find module './parser'", tmp_path)
+    assert not _cannot_run(1, "1 failed", tmp_path)

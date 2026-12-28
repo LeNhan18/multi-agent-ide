@@ -83,6 +83,17 @@ context.fetch=async(url,options)=>{
  return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({summary:'Không thấy lỗi.',replacement:'ignored'})}]}]});
 };
 assert.deepEqual(await (await assist({...project,skill:'review'})).json(),{summary:'Không thấy lỗi.',replacement:''});
+context.fetch=async(url,options)=>{
+ const body=JSON.parse(options.body);
+ assert.match(body.instructions,/vị trí con trỏ/);assert.equal(body.reasoning.effort,'low');
+ return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({summary:'ok',replacement:'b'})}]}]});
+};
+assert.equal((await (await assist({skill:'complete',source:'a⟦CURSOR⟧',path:'main.py',selection:true})).json()).replacement,'b');
+context.fetch=async(url,options)=>{
+ assert.match(JSON.parse(options.body).instructions,/Viết nội dung commit/);
+ return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({summary:'ok',replacement:'Sửa lỗi in'})}]}]});
+};
+assert.equal((await (await assist({skill:'commit',source:'+print(2)',path:'diff',request:''})).json()).replacement,'Sửa lỗi in');
 const longSource = '# Hướng dẫn\n'.repeat(1500);
 context.fetch=async(_url,options)=>{
  const body=JSON.parse(options.body);

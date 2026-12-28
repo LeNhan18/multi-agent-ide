@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -86,6 +86,9 @@ export function createHandoffs(origin, {
   async function change(board, action) {
     await mkdir(board.home, { recursive: true, mode: 0o700 });
     const lock = join(board.home, '.lock');
+    // A change takes moments, so an old lock was left by a server that was closed in the middle of one.
+    const held = await stat(lock).catch(() => null);
+    if (held && Date.now() - held.mtimeMs > 30_000) await rm(lock, { recursive: true, force: true });
     try { await mkdir(lock, { mode: 0o700 }); }
     catch (error) {
       if (error.code === 'EEXIST') throw new BoardError('Bảng đang cập nhật. Hãy thử lại sau vài giây.', 409);

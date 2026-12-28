@@ -17,7 +17,7 @@ pytest
 
 `backend/app/tools/files.py` gives each agent `list_directory`, `grep_search`, `read_file_lines`, `apply_search_replace_diff` and `write_file`, all confined to the agent's draft. Tools return a `ToolResult` instead of raising; failures carry an error code and a fix hint for the model. `write_file` refuses to overwrite files longer than 100 lines.
 
-`backend/app/tools/isolation.py` creates one draft per agent task. A Git repository root gets a worktree in `.agent-worktrees/<agent>-<task>` on branch `agent/<agent>/<task>`; any other folder gets a snapshot copy in `.agent-drafts/<agent>-<task>`. `promote()` needs an `Approval` with the reviewer's `APPROVE` verdict and a human approver. It merges the branch or copies changed files back, and stops with `DraftConflictError` if the same files changed in the main workspace.
+`backend/app/tools/isolation.py` creates one draft per agent task. A Git repository root gets a worktree in `.agent-worktrees/<agent>-<task>` on branch `agent/<agent>/<task>`; any other folder gets a snapshot copy in `.agent-drafts/<agent>-<task>`. `promote()` needs an `Approval` with the reviewer's `APPROVE` verdict and a human approver. It merges the branch or copies changed files back, and stops with `DraftConflictError` if the same files changed in the main workspace. `promote(only=[...])` applies some files and moves the draft's base, so store the draft again afterwards; `drop()` takes files back out of a draft.
 
 ## Squad governance
 
@@ -43,7 +43,7 @@ Fill `config/model_prices.yaml` with USD per million tokens from each provider's
 
 `run.bat` is two programs in one file. The batch half finds Python 3.11+ (or installs it with `winget`), creates `.venv` and installs the dependencies again whenever `pyproject.toml` changes. The Python half installs missing Node.js, Git and AI CLIs, starts both servers and opens the sign-in page when no CLI is signed in. `AI_OFFICE_NO_SETUP=1` skips the installs and `AI_OFFICE_NO_BROWSER=1` leaves the browser closed. Keep the batch half in ASCII and the file in CRLF; `tests/test_launcher.py` covers the Python half.
 
-The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then opens <http://127.0.0.1:8080/workflow-lab/>. Press Ctrl+C to stop both servers. For port conflicts, set `AI_OFFICE_BACKEND_PORT` or `WORKFLOW_LAB_PORT` before running.
+The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then opens <http://127.0.0.1:8080/workflow-lab/>. Press Ctrl+C to stop both servers. When the default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Office opens in a window of its own; set `AI_OFFICE_WINDOW=tab` for an ordinary tab. For port conflicts, set `AI_OFFICE_BACKEND_PORT` or `WORKFLOW_LAB_PORT` before running.
 
 With no custom MCP configuration, select **Chuyên viên vận hành** in **Vận hành chung** under **Đội agent** and open **Công cụ** to use Word in `.ai-office/word`. Put DOCX files in that folder and use **Tải công cụ**. The launcher keeps the workspace and backend log under `.ai-office/`. AI planning, Notion and Outlook use the server credentials described below.
 
@@ -58,8 +58,8 @@ With no custom MCP configuration, select **Chuyên viên vận hành** in **Vậ
 - **Skills:** with **Tự chọn kỹ năng**, the first selected assistant names the task and picks up to two installed [Agent Skills](https://agentskills.io/specification) for it. The note under your message says which. This costs one short extra run per message; pick a skill by hand or turn skills off to avoid it.
 - Install skills under **Quản lý kỹ năng**: the suggested set in one click (pinned commits, listed in `backend/app/chat/skills.py`), or any public GitHub repository with `SKILL.md` files. Skills are third-party text, so read them first. Only the instructions are kept; bundled scripts are never downloaded to disk or run.
 - **Cách làm:** *Trả lời trực tiếp* sends the message to the selected AIs. *Cả đội* has six roles work on it in turn (`backend/app/graphs/office.py`): intake divides the work, a specialist gathers inputs, the producer makes it, the reviewer approves or sends it back (after 3 rejections it asks you), delivery writes the answer, and an audit step checks by code that what was delivered is what was approved. With two or more AIs selected, the producer and the reviewer are different AIs. A squad costs at least 5 CLI runs per message. If a step fails or you stop it, **Chạy tiếp** continues from that step.
-- **Chọn dự án** works in two steps. First grant a folder on this computer (the system's folder dialog opens, or paste a path such as `E:\`); then choose a project inside it for this chat. Nothing outside granted folders can be opened, and withdrawing a grant stops the AIs from using it. *Chỉ đọc* lets the AIs read it. *Sửa tệp* has them edit a draft (a git worktree from the latest commit, or a copy); nothing reaches your folder until you press **Áp dụng vào thư mục**. In a git repository that creates a merge commit on the current branch and never pushes. Uncommitted work, `node_modules` and `.venv` are not in a git draft.
-- *Sửa tệp và chạy lệnh* adds a list of commands. AI Office runs a command only when it equals a line you wrote. It runs in the draft but with your own Windows permissions, and it can execute code an AI just wrote. This list does not govern Codex, which may also run commands inside its own sandbox, or Antigravity, which follows its own `settings.json`.
+- **Chọn dự án** works in two steps. First grant a folder on this computer (the system's folder dialog opens, or paste a path such as `E:\`); then choose a project inside it for this chat. Nothing outside granted folders can be opened, and withdrawing a grant stops the AIs from using it. *Chỉ đọc* lets the AIs read it. *Sửa tệp* has them edit a draft (a git worktree from the latest commit, or a copy); nothing reaches your folder until you press **Áp dụng vào thư mục**. In a git repository that creates a merge commit on the current branch and never pushes. Uncommitted work, `node_modules` and `.venv` are not in a git draft. When you and the AI changed the same files, you choose a version of each. Applying is refused while a merge or rebase is in progress, or on another branch than the draft came from. Files the AI made that `.gitignore` covers are copied but not committed. In a plain folder the overwritten versions go to `~/.ai-office/trash`.
+- *Sửa tệp và chạy lệnh* adds a list of commands. AI Office runs a command only when it equals a line you wrote. It runs in the draft but with your own Windows permissions, and it can execute code an AI just wrote. This list does not govern Codex, which may also run commands inside its own sandbox, or Antigravity, which follows its own `settings.json`. **Lệnh kiểm tra khi giao cả đội** are run by AI Office itself after each version a squad makes: a failure sends the work back to the producer (counted as a rejection), a command that cannot run in the draft is only reported.
 - **Đính kèm:** choose, drop or paste files and images (10 per message, 25 MB each). They are stored next to `chat.db` and removed with the chat.
 - Type **/** for commands and skills: `/model`, `/project`, `/folder`, `/permission`, `/team`, `/file`, `/skills`, `/new`, and `/skill-name` followed by your request to use one installed skill for that message. GPT and Gemini model lists come from `codex debug models` and `agy models`; Claude Code has no such command, so its latest-version aliases are listed.
 - Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
@@ -73,6 +73,22 @@ codex mcp add shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.e
 ```
 
 For `agy`, add the same command and arguments to its MCP configuration.
+
+## Editor page
+
+**Soạn thảo** works on real folders: file tree, tabs, search, Git, terminals and AI. The page is `frontend/public/workflow-lab/workbench.js`; the work on disk is done by `frontend/workflow-lab-server/ide.mjs`.
+
+- **Folders.** Only folders granted in the shared chat, or through **Chọn thư mục trên máy**, can be opened. The Python backend keeps that list, so it must be running. Paths and links that lead outside the open folder are refused, and withdrawing a grant closes the folder within 15 seconds.
+- **Editor.** [Monaco Editor](https://microsoft.github.io/monaco-editor/), kept in `frontend/public/vendor` so it works offline. JavaScript, TypeScript, JSON, CSS and HTML get completion and syntax errors; the project's JS/TS files (first 400) are loaded too, so rename, references and Go to Definition work across files. Other languages get colouring only. Files up to 5 MB, UTF-8. Markdown and SVG have a preview (`Ctrl+Shift+V`).
+- **Saving** compares the file with the version you opened, and asks when another program changed it. Unsaved text is also kept in the browser and comes back after a crash.
+- **Trash.** Deleted, discarded, replaced and overwritten files go to `~/.ai-office/trash`. **Khôi phục tệp đã xóa hoặc đã bị ghi đè** brings them back. Nothing empties that folder; do it yourself when it grows.
+- **Search and replace** covers every text file up to 5 MB that Git does not ignore. Replacing keeps the old versions in the trash.
+- **Terminals** are real ones (`terminal_host.py`): ConPTY through `pywinpty` on Windows, `pty` elsewhere. They run with your own permissions, survive a page reload and end with the server. `claude`, `codex` and `agy` can be started from the terminal's AI menu, and scripts of `package.json` from the command list.
+- **Git** runs your own `git`: stage, commit, amend, undo, stash, branches (local and remote), merge, pull (asks for merge or rebase when both sides moved), push, commit details. Conflicts get their own list, choices above each block and a way back. It uses the credentials Git already has and never prompts in the page. **AI viết nội dung** and **AI soát lỗi** send the staged changes (or all of them) to the connected AI, at most 36,000 characters, without files that usually hold keys such as `.env`.
+- **AI.** `Ctrl+K` sends the selection, or the whole file, to the connected assistant and shows its proposal as a diff; nothing changes until you accept it. `Alt+\` asks for a continuation at the cursor and `Tab` accepts it. Suggestions while typing are off until you turn them on: they need an API key, and each one is a paid call that sends up to 7,500 characters around the cursor. `Ctrl+L` opens the shared chat beside the code with the same project and pastes the selection.
+- `Ctrl+P` finds a file and `Ctrl+Shift+P` lists every command. Browsers keep `Ctrl+W` and `Ctrl+N`, so in a browser tab closing a file is `Alt+W` and a new file is `Alt+N`. In AI Office's own window the usual keys work.
+
+There is no debugger, extension support, split editor or language server for Python and other languages.
 
 ## AI Office Workflow Lab
 
@@ -90,7 +106,7 @@ Add industry profiles in `frontend/public/workflow-lab/squads.js` and correspond
 
 ### Agent network
 
-**Mạng agent** shows real runs, live or afterwards. It also sits under **Chat chung**: press **Xem mạng agent** or scroll down while the agents work. Each agent is a card with its AI and state, a handoff runs between two cards, and rejected work turns red. Select an agent to read its task, the files and commands it touched, and what it handed over. Select **Quản lý yêu cầu** (or that squad's intake role) to see how the work was divided. Drag to orbit, Ctrl+scroll to zoom, scrub the timeline to replay. Steps are drawn at a readable pace; the event list has the real durations.
+**Mạng agent** shows real runs, live or afterwards. It also sits under **Chat chung**: press **Xem mạng agent** or scroll down while the agents work. Each agent is a card with its AI and state, a handoff runs between two cards, and rejected work turns red. Each small node is one file, command or search from the run, tied to every agent that used it; its shape tells which, and pointing at it lists who did what. An agent with more than 14 keeps the most useful and groups the rest. Select an agent to read its task, the files and commands it touched, and what it handed over. Select **Quản lý yêu cầu** (or that squad's intake role) to see how the work was divided. Drag to orbit, Ctrl+scroll to zoom, scrub the timeline to replay. Steps are drawn at a readable pace; the event list has the real durations.
 
 The Python backend records the events in `chat.db` (last 60 runs) and also publishes them on `/ws/events`; the local server reads them through `/api/local/runs`.
 
@@ -104,7 +120,7 @@ The local board and worktrees live in the OS user's application data. This featu
 
 ### Web IDE and API keys
 
-The **Soạn thảo** tab edits text files and saves them in the current browser. Use **Mở tệp** to import a local file and **Tải xuống** to export a copy.
+The **Soạn thảo** tab is the editor. See [Editor page](#editor-page).
 
 Paste a shared OpenAI, Anthropic or Gemini key under **Kết nối**. For an agent-specific key, select the agent under **Đội agent**, open **Model & kết nối**, then choose **Dùng key riêng cho agent**. Pasted keys live in page memory and reset on reload. The server uses them for the current provider request. Environment-based keys remain available as a fallback for the selected connection type.
 

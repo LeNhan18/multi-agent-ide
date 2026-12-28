@@ -2,8 +2,8 @@
 'use strict';
 // Agent network: shows a real run of the squad, live or afterwards, from the events the backend recorded.
 // Each agent is a card, each handoff
-// a bundle of fine strands (after Holten's edge bundling: strands that share a direction share a path), and
-// the working agent's steps open in a column beside it. Every state is a function of the replay time, so
+// a bundle of fine strands (after Holten's edge bundling: strands that share a direction share a path).
+// Every small node is one real thing the run touched: a file, a command or a search, tied to each agent that used it. Every state is a function of the replay time, so
 // the timeline can be scrubbed both ways. Steps are drawn at a readable pace; real durations are in the text.
 const {profiles}=window.officeSquads;
 const COLORS=['#0f7a55','#d9480f','#c2185b','#946c00','#1f6fd1','#5f45d8'];
@@ -26,7 +26,9 @@ host.innerHTML=`<div class="net-head"><p id="net-about" role="status"></p>
 <div class="net-controls"><label>Lượt làm việc <select id="net-run"></select></label><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" class="primary" id="net-play">Phát</button></div></div>
 <div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent và luồng bàn giao"></canvas>
 <div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>
+<p class="net-tip" id="net-tip" hidden></p>
 <div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
+<p class="net-key"><span class="read">Tệp đã đọc</span><span class="edit">Tệp đã sửa</span><span class="run">Lệnh</span><span class="find">Tìm kiếm</span><span class="tool">Công cụ khác</span><em>Dây nối tới agent đã dùng. Rê chuột vào node để xem chi tiết.</em></p>
 <section class="net-work"><h2 id="net-work-title"></h2><p id="net-work-task"></p><ul id="net-work-tools"></ul><pre id="net-work-text" tabindex="0"></pre></section>
 <div class="net-panels">
 <section><h2>Sự kiện <span id="net-count"></span></h2><ol id="net-log"></ol></section>
@@ -52,7 +54,7 @@ const seconds=s=>s<60?Math.round(s)+' giây':Math.floor(s/60)+' phút '+Math.rou
 const status=()=>live?'running':run?.status??'';
 // Real events in, a drawable timeline out. While a run is live its last step stays open.
 function buildTimeline(){
- roles=(profiles[run?.squad]??profiles.general)[2];ops=[];passes=[];let t=INTRO,formed=0,begin=INTRO;
+ roles=(profiles[run?.squad]??profiles.general)[2];items=[];ops=[];passes=[];let t=INTRO,formed=0,begin=INTRO;
  const push=(op,dur)=>{ops.push({...op,start:t,end:t+dur});t+=dur;};
  events.forEach((e,k)=>{
   const bad=e.status==='failed'||e.label==='review.rejected'||e.label==='human.required';
@@ -61,12 +63,26 @@ function buildTimeline(){
    passes.push({from:e.role,to:e.to_role,type:e.label,status:e.status,begin,start:t,end:t+PASS,was:formed,now:FORMED[e.status]??formed});
    formed=FORMED[e.status]??formed;t+=PASS;begin=t;
   }else if(e.kind==='start'||e.kind==='tool'){
+   const it=e.kind==='tool'?itemOf(e):null;
    const ai=e.provider&&run.agents[e.role].includes(',')?named(e.provider)+': ':'';
-   push({role:e.role,label:ai+e.label,detail:e.detail,at:e.at,until:events[k+1]?.at,open:live&&k===events.length-1},e.kind==='start'?1:.85);
+   push({role:e.role,label:ai+e.label,detail:e.detail,at:e.at,until:events[k+1]?.at,open:live&&k===events.length-1,it,bad:e.label==='Lệnh bị chặn'},e.kind==='start'?1:.85);
   }else if(e.kind==='done')push({role:e.role,label:e.status==='failed'?'Bị lỗi':'Xong phần việc',detail:e.detail,at:e.at,bad},.5);
  });
  end=t;total=live?t+.01:t+OUTRO;
 }
+// One node per file, command or search. A file that several agents used stays one node, tied to all of them.
+const KIND={'Đọc tệp':'read','Sửa tệp':'edit','Viết tệp':'edit','Tìm tệp':'find','Tìm trong tệp':'find','Tìm trên web':'find','Chạy lệnh':'run','Chạy lệnh trong sandbox':'run','Chạy kiểm tra':'run','Lệnh bị chặn':'run'};
+let items=[];
+function itemOf(e){
+ const kind=KIND[e.label]||'tool',file=kind==='read'||kind==='edit';
+ let full=(e.detail||'').trim();if(file)full=full.replace(/\\/g,'/').replace(/^.*\/\.agent-(?:worktrees|drafts)\/[^/]+\//,'').replace(/^\.\//,'');
+ const far=p=>/^(?:\/|[A-Za-z]:\/)/.test(p),same=(a,b)=>a===b||(far(a)&&!far(b)&&a.endsWith('/'+b));
+ let it=full?items.find(o=>file?o.file&&(same(o.full,full)||same(full,o.full)):!o.file&&o.kind===kind&&o.full===full):items.find(o=>!o.full&&o.label===e.label&&o.home===e.role);
+ if(!it)items.push(it={file,kind,full,label:e.label,home:e.role,name:file&&full?full.split('/').filter(Boolean).at(-1):full.split('\n')[0]||e.label});
+ else if(file&&far(it.full)&&!far(full))it.full=full;
+ return it;
+}
+const shortPath=p=>p.replace(/^.*[\\/]\.agent-(?:worktrees|drafts)[\\/][^\\/]+[\\/]/,'');
 const ended=t=>!live&&run&&t>=end;
 const opAt=t=>{let found=null;for(const o of ops)if(o.start<=t)found=o;return found;};
 const passAt=t=>passes.find(p=>t>=p.start&&t<p.end);
@@ -84,35 +100,45 @@ const HUB=[[-.05,.2,.6],[1.85,-1.4,.3],[3.75,.1,-.1],[2.05,1.65,-.5],[-3.1,.75,.
 // What feeds the work, on the left, and what comes out, on the right
 const PORTS=[['Yêu cầu',-5.3,1.25,0],['Bộ nhớ chung',-5.2,-.35,.3],['Tài liệu',-4.6,-1.85,.2],['Sản phẩm',5.35,-.75,0]];
 const FEEDS=[[0,4],[0,5],[1,4],[1,5],[1,0],[2,5],[2,0]]; // [port, agent]
-const NEAR=44;                                          // small points around each agent
+const MOST=14;                                          // nodes named around one agent; the rest share one
 let seed=1;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
-const X=[],Y=[],Z=[],around=[],port=[];                  // points 0-5 are the agents
+const X=[],Y=[],Z=[],port=[];let around=[];                  // points 0-5 are the agents
 const point=(x,y,z)=>X.push(x)&&Y.push(y)&&Z.push(z)-1;
 let strands=[];
 HUB.forEach(h=>point(...h));
 PORTS.forEach(([,...at])=>port.push(point(...at)));
-seed=90210;
-for(let i=0;i<6;i++){
- around.push(Array.from({length:NEAR},(_,k)=>{
-  // A sunflower layout is even in every direction; a little noise keeps it from looking printed
-  const a=k*2.39996+rnd()*.35,d=.42+.78*Math.sqrt((k+.5)/NEAR)+rnd()*.12;
-  return point(HUB[i][0]+Math.cos(a)*d*1.25,HUB[i][1]+Math.sin(a)*d*.82,HUB[i][2]+(rnd()-.5)*1.1);
- }));
-}
 const FIXED=X.length;
+let nodes=[];
+function buildNodes(){
+ const usedBy=new Map(items.map(it=>[it,[]]));for(const o of ops)if(o.it)usedBy.get(o.it).push(o);
+ const list=items.map(it=>({...it,it,uses:usedBy.get(it),roles:[...new Set(usedBy.get(it).map(o=>o.role))]}));
+ nodes=[];
+ for(let i=0;i<6;i++){
+  const weight=o=>(o.kind==='edit'||o.uses.some(u=>KIND[u.label]==='edit')?4:0)+(o.roles.length>1?2:0)+(o.kind==='run'?1:0);
+  const mine=list.filter(o=>o.home===i),kept=mine.length>MOST?new Set([...mine].sort((a,b)=>weight(b)-weight(a)).slice(0,MOST-1)):null;
+  const shown=kept?mine.filter(o=>kept.has(o)):mine,rest=kept?mine.filter(o=>!kept.has(o)):[];
+  if(rest.length)shown.push({kind:'more',home:i,rest,name:'+'+rest.length+' mục khác',uses:rest.flatMap(o=>o.uses).sort((a,b)=>a.start-b.start),roles:[...new Set(rest.flatMap(o=>o.roles))]});
+  // Two fans, left and right of the card, so every name has a line of its own
+  const right=Math.ceil(shown.length/2);
+  shown.forEach((o,k)=>{
+   const side=k%2?-1:1,row=k>>1,rows=side>0?right:shown.length-right,v=rows>1?row/(rows-1)*2-1:0,high=Math.min(1.25,.2*(rows-1));
+   o.side=side;o.n=point(HUB[i][0]+side*(1.18+.42*(1-v*v)),HUB[i][1]-v*high+(rows===1?.12:0),HUB[i][2]+((k*7%5)-2)*.05);nodes.push(o);
+  });
+ }
+ around=HUB.map((_,i)=>nodes.filter(o=>o.home===i).map(o=>o.n));
+}
 function buildStrands(){
- X.length=Y.length=Z.length=FIXED;strands=[];seed=4711;
+ X.length=Y.length=Z.length=FIXED;strands=[];seed=4711;buildNodes();
  // Control points sit close to a shared spine, so strands part near the ends and run together between
- const strand=(a,b,kind,from,to,bend,loose)=>{
+ const strand=(a,b,kind,from,to,bend,loose,node)=>{
   const dx=X[b]-X[a],dy=Y[b]-Y[a],n=()=>(rnd()-.5)*loose;
-  strands.push({a,b,kind,from,to,s:rnd(),
+  strands.push({a,b,kind,from,to,node,s:rnd(),
    c:point(X[a]+dx*.36-dy*bend+n(),Y[a]+dy*.2+dx*bend+n(),Z[a]+n()),d:point(X[b]-dx*.36-dy*bend+n(),Y[b]-dy*.2+dx*bend+n(),Z[b]+n())});
  };
- const some=i=>around[i][rnd()*NEAR|0];
- for(let i=0;i<6;i++)around[i].forEach(n=>strand(n,i,'near',i,i,(rnd()-.5)*.5,.12));
- for(const [q,i] of FEEDS)for(let k=0;k<22;k++)strand(port[q],k%3?some(i):i,'feed',q,i,.05,.42);
- for(const key of new Set(passes.map(p=>p.from+'-'+p.to))){const [f,t]=key.split('-').map(Number);for(let k=0;k<30;k++)strand(k%4?some(f):f,k%3?some(t):t,'pass',f,t,-.17,.34);}
- for(let k=0;k<26;k++)strand(k%3?some(2):2,port[3],'out',2,3,.05,.4);
+ for(const o of nodes)for(const r of o.roles)strand(o.n,r,'near',r,r,r===o.home?0:.1,.04,o);
+ for(const [q,i] of FEEDS)for(let k=0;k<7;k++)strand(port[q],i,'feed',q,i,.05,.42);
+ for(const key of new Set(passes.map(p=>p.from+'-'+p.to))){const [f,t]=key.split('-').map(Number);for(let k=0;k<14;k++)strand(f,t,'pass',f,t,-.17,.5);}
+ for(let k=0;k<9;k++)strand(2,port[3],'out',2,3,.05,.4);
 }
 
 /* ---------- Camera ---------- */
@@ -120,7 +146,7 @@ const HOME={x:.05,y:-.05,z:0,yaw:0,pitch:.1,zoom:1},cam={...HOME};
 let W=0,H=0,dragYaw=0,dragPitch=0,zoom=1,quality=1,sx=[],sy=[],sp=[];
 function setView(target,dt,clock,pass){
  let goal=HOME;
- if(target>=0){const h=HUB[target];goal={x:W<620?h[0]:h[0]*.86+1.05,y:W<620?h[1]-.9:h[1]*.55,z:h[2],yaw:0,pitch:.08,zoom:W<620?1.5:1.3};}
+ if(target>=0){const h=HUB[target];goal={x:W<620?h[0]:h[0]*.94-.1,y:W<620?h[1]-.9:h[1]*.8+.12,z:h[2],yaw:0,pitch:.08,zoom:W<620?1.5:1.3};}
  // A handoff is framed between its two agents, so the whole line is in view
  if(target>=0&&pass){const a=HUB[pass.from],b=HUB[pass.to],y=(a[1]+b[1])/2;goal={x:(a[0]+b[0])/2,y:W<620?y-.3:y*.8,z:(a[2]+b[2])/2,yaw:0,pitch:.08,zoom:W<620?1.7:1.3};}
  const k=reduced.matches?1:1-Math.exp(-dt*2.2);
@@ -139,6 +165,7 @@ const halo=[...COLORS,SEAL,ALERT].map(c=>{const s=document.createElement('canvas
 const glow=(i,x,y,r,a)=>{ctx.globalAlpha=a;ctx.drawImage(halo[i],x-r,y-r,r*2,r*2);ctx.globalAlpha=1;};
 const seen=(x,y,m=30)=>x>-m&&x<W+m&&y>-m&&y<H+m;
 const FONT='"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+const MONO='Consolas,ui-monospace,"Cascadia Mono",Menlo,monospace';
 const MUTED='#5b6862',LINE='#d5ddd9';
 let hits=[];
 function box(x,y,w,h,r,fill,stroke,width=1,shadow=0){
@@ -157,7 +184,11 @@ const cube=(a,c,d,b,t)=>{const u=1-t;return u*u*u*a+3*u*u*t*c+3*u*t*t*d+t*t*t*b;
 // Colour and strength of a strand now: [colour, opacity, whether particles run along it]
 function strandState(l,time,active,pass,bad,over){
  const spent=over&&bad,ink=[INK,.095,0];
- if(l.kind==='near'){const {share}=stateOf(l.from,time,active);return share||l.from===active?[spent?ALERT:COLORS[l.from],l.from===active?.42:.2,l.from===active?1:0]:ink;}
+ if(l.kind==='near'){
+  const mine=l.node.uses.filter(u=>u.role===l.from&&time>=u.start);if(!mine.length)return [INK,.06,0];
+  const now=mine.some(u=>time<u.end||(u.open&&live)),on=l.from===active;
+  return [spent||mine.at(-1).bad?ALERT:COLORS[l.from],hover?(hover===l.node?.95:.14):now?.95:on?.6:active>=0?.2:.38,now?1:0];
+ }
  if(l.kind==='feed'){const {share}=stateOf(l.to,time,active);return l.to===active?[COLORS[l.to],.3,1]:share?[COLORS[l.to],.13,0]:ink;}
  if(l.kind==='out')return over&&!bad?[COLORS[2],.4,1]:active===2?[COLORS[2],.2,1]:ink;
  const now=pass&&pass.from===l.from&&pass.to===l.to,last=passes.filter(p=>p.from===l.from&&p.to===l.to&&time>=p.end).at(-1);
@@ -194,9 +225,9 @@ function drawRoute(){
  // The sender's points ride the line as beads, then settle where the receiver's own points are
  const loose=[];
  ctx.beginPath();
- for(let k=0;k<NEAR;k+=2){
-  const late=k/NEAR*.1,go=part(p,.29+late,.71+late),open=part(p,.71+late,.9+late);if(go<=0||open>=1)continue;
-  const [x,y]=onRoute(q,go),n=around[t][k];
+ for(let k=0;k<12;k++){
+  const late=k/12*.1,go=part(p,.29+late,.71+late),open=part(p,.71+late,.9+late);if(go<=0||open>=1||(open>0&&!around[t].length))continue;
+  const [x,y]=onRoute(q,go),n=around[t][k%around[t].length];
   if(open>0)loose.push([x+(sx[n]-x)*open,y+(sy[n]-y)*open,1-open*.5]);else{ctx.moveTo(x+wide*.3,y);ctx.arc(x,y,wide*.3,0,TAU);}
  }
  ctx.fillStyle='#fff';ctx.fill();
@@ -220,16 +251,53 @@ function web(time,clock,active,pass,bad,over){
  }
  ctx.lineWidth=.9;
  for(const [color,list] of lines){ctx.beginPath();for(const {a,b,c,d,kind,from,to} of list){const k=kind==='pass'&&route?.f===from&&route.t===to?route.tight:0;ctx.moveTo(sx[a],sy[a]);ctx.bezierCurveTo(sx[c],sy[c],sx[d],sy[d],sx[b]+(sx[to]-sx[b])*k,sy[b]+(sy[to]-sy[b])*k);}ctx.strokeStyle=color;ctx.stroke();}
- for(let i=0;i<6;i++){
-  const {share}=stateOf(i,time,active),color=over&&bad?ALERT:COLORS[i];
-  for(const on of [false,true]){
-   ctx.beginPath();
-   around[i].forEach((n,k)=>{if((k/NEAR<share)!==on||!seen(sx[n],sy[n]))return;const q=(k%7?1.7:3)*sp[n];ctx.moveTo(sx[n]+q,sy[n]);ctx.arc(sx[n],sy[n],q,0,TAU);});
-   ctx.fillStyle=on?rgba(color,i===active||over?.85:.55):rgba(INK,.24);ctx.fill();
-  }
- }
  for(const [color,list] of dots){ctx.beginPath();for(let k=0;k<list.length;k+=3){ctx.moveTo(list[k]+list[k+2],list[k+1]);ctx.arc(list[k],list[k+1],list[k+2],0,TAU);}ctx.fillStyle=color;ctx.fill();}
 }
+// The small nodes. The shape tells what a node is; colour means it has been used, and by whom.
+let hover=null,spots=[];
+function mark(kind,x,y,r,color,used){
+ ctx.beginPath();
+ if(kind==='run')ctx.roundRect(x-r,y-r,r*2,r*2,2);
+ else if(kind==='find'){ctx.moveTo(x,y-r*1.3);ctx.lineTo(x+r*1.3,y);ctx.lineTo(x,y+r*1.3);ctx.lineTo(x-r*1.3,y);ctx.closePath();}
+ else ctx.arc(x,y,r,0,TAU);
+ const open=kind==='tool'||kind==='more';ctx.fillStyle=!used?'#dfe5e2':open?'#fff':color;ctx.fill();
+ if(used&&open){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();}
+ if(used&&kind==='edit'){ctx.beginPath();ctx.arc(x,y,r+3,0,TAU);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();}
+}
+function drawNodes(time,active,cards,blocked,small){
+ spots=[];const taken=[...cards,...blocked],rows=[];
+ for(const o of nodes){
+  const x=sx[o.n],y=sy[o.n];if(!seen(x,y,-6)||cards.some(c=>x>c.x-4&&x<c.x+c.w+4&&y>c.y-4&&y<c.y+c.h+4))continue;
+  const used=o.uses.filter(u=>time>=u.start),last=used.at(-1),now=Boolean(last)&&!ended(time)&&(time<last.end||(last.open&&live));
+  const kind=o.kind==='more'?o.kind:used.some(u=>KIND[u.label]==='edit')?'edit':last?KIND[last.label]||o.kind:o.kind,color=last?.bad?ALERT:COLORS[last?.role??o.home];
+  const r=(now?6:o.home===active||o===hover?4.6:3.6)*Math.min(1.15,sp[o.n]);
+  if(last)spots.push({o,x,y});
+  rows.push({o,x,y,used,last,now,kind,color,r,rank:o===hover?0:now?1:o.roles.includes(active)?2:o.roles.length>1?3:4});
+ }
+ for(const q of rows){ctx.globalAlpha=route&&q.o.home!==route.t?1-route.tight*.6:1;mark(q.kind,q.x,q.y,q.r,q.color,Boolean(q.last));}
+ ctx.globalAlpha=1;
+ // Names, the most useful first; one that would cover another or a card is left to the pointer
+ for(const {o,x,y,last,now,color,r,rank} of rows.sort((a,b)=>a.rank-b.rank)){
+  if(!last||(route&&route.tight>.15&&rank>1)||(small&&rank>0))continue;
+  const strong=rank<2;ctx.font=(strong?'600':'500')+' 12.5px '+MONO;
+  let label=o.name.length>26?(o.file?o.name.slice(0,12)+'…'+o.name.slice(-12):o.name.slice(0,25)+'…'):o.name;
+  const w=ctx.measureText(label).width+(strong?14:4),h=strong?22:17;let b;
+  for(const s of [o.side,-o.side,0,2]){b=s===0||s===2?{x:clamp(x-w/2,6,W-w-6),y:s?y-r-6-h:y+r+6,w,h}:{x:s>0?x+r+6:x-r-6-w,y:y-h/2,w,h};if(b.x>4&&b.x+w<W-4&&!taken.some(t=>b.x<t.x+t.w&&b.x+w>t.x&&b.y<t.y+t.h&&b.y+h>t.y))break;b=null;}
+  if(!b)continue;taken.push({x:b.x-3,y:b.y,w:b.w+6,h:b.h});
+  if(strong){box(b.x,b.y,w,h,5,color);ctx.font='600 12.5px '+MONO;ctx.fillStyle='#fff';}
+  else{ctx.lineJoin='round';ctx.strokeStyle=PAPER;ctx.lineWidth=4;ctx.textAlign='left';ctx.textBaseline='middle';ctx.strokeText(label,b.x+2,b.y+h/2+.5);ctx.fillStyle=rank===2?color:MUTED;}
+  ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(label,b.x+(strong?7:2),b.y+h/2+.5);
+ }
+}
+function tip(){
+ const box=by('net-tip');box.hidden=!hover;if(!hover)return;
+ const at=opNow,used=hover.uses.filter(u=>at>=u.start),say=new Map();for(const u of used){const k=roles[u.role]+': '+u.label.toLowerCase();say.set(k,(say.get(k)||0)+1);}
+ const title=document.createElement('strong');title.textContent=hover.kind==='more'?hover.name:hover.full||hover.label;
+ const lines=hover.kind==='more'?[...new Set(hover.rest.map(o=>o.name))].slice(0,10):[...say].map(([k,n])=>k+(n>1?' ('+n+' lần)':''));
+ box.replaceChildren(title,...lines.map(t=>made('span',t)));
+ const x=sx[hover.n],y=sy[hover.n];box.style.left=clamp(x+14,8,Math.max(8,W-box.offsetWidth-8))+'px';box.style.top=(y+18+box.offsetHeight>H?y-box.offsetHeight-14:y+18)+'px';
+}
+let opNow=0;
 function ports(delivered,area){
  PORTS.forEach(([name],k)=>{
   const n=port[k],x=sx[n],y=sy[n],on=k<3||delivered;if(!seen(x,y,-20)||(area&&x>area.x-60&&x<area.x+area.w+40&&y>area.y-30&&y<area.y+area.h+20))return;
@@ -267,7 +335,7 @@ function drawColumn(role,rows,card,small){
 }
 const tint=hex=>{const v=parseInt(hex.slice(1),16);return `rgb(${[v>>16,v>>8&255,v&255].map(q=>Math.round(255-(255-q)*.1)).join()})`;};
 function stateOf(role,time,active){
- const mine=ops.filter(o=>o.role===role),done=mine.filter(o=>time>=o.end&&!(o.open&&live)).length,failed=mine.some(o=>o.bad&&!o.event&&time>=o.start);
+ const mine=ops.filter(o=>o.role===role),done=mine.filter(o=>time>=o.end&&!(o.open&&live)).length,failed=mine.some(o=>o.bad&&!o.event&&!o.it&&time>=o.start);
  const working=role===active&&!ended(time);
  return {share:mine.length?done/(mine.length+(live&&working?1:0)):0,
   label:!run||!mine.length?(live?'Chưa tới lượt':'Không tham gia'):failed?'Bị lỗi':working?'Đang làm':done===mine.length?'Đã xong':done?'Chờ lượt tiếp':'Chưa tới lượt'};
@@ -306,15 +374,18 @@ function draw(time,clock,active){
   ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba(252,253,252,.97)');g.addColorStop(.65,'rgba(252,253,252,.88)');g.addColorStop(1,'rgba(252,253,252,0)');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
  }
  const cards=FLOW.map(i=>cardAt(i,active,time)),main=cards.find(c=>c.i===active);
- let rows=main&&(focus!==null||!pass)?column(active,op,time):[];
+ // Agents that used no file or tool still show their steps beside the card
+ let rows=main&&(focus!==null||!pass)&&(small||!around[active].length)?column(active,op,time):[];
  if(small&&rows.length>4){const at=rows.findIndex(q=>q.on);rows=rows.slice(clamp((at<0?rows.length:at+1)-4,0,rows.length-4)).slice(0,4);}
  // The column's place is needed first, so cards behind it can step back
  const area=rows.length?(small?{x:0,y:main.y+main.h+10,w:W,h:rows.length*36+24}:{x:main.x+main.w+20,y:0,w:Math.min(268,W-main.x-main.w-96)+70,h:H}):null;
- const meets=(c,q)=>c.x<q.x+q.w&&c.x+c.w>q.x&&c.y<q.y+q.h&&c.y+c.h>q.y,caption={x:0,y:0,w:Math.min(W*.6,330),h:small?84:100};
+ const meets=(c,q)=>c.x<q.x+q.w&&c.x+c.w>q.x&&c.y<q.y+q.h&&c.y+c.h>q.y,caption={x:0,y:0,w:Math.min(W*.6,330),h:small?84:100},corner={x:W-240,y:0,w:240,h:70};
  // Cards that would sit under the column or the caption, or are half out of view, are left out
- const clear=c=>seen(sx[c.i],sy[c.i],-10)&&c.y>8&&c.y+c.h<H-8&&!meets(c,caption)&&!(area&&meets(c,area));
+ const clear=c=>seen(sx[c.i],sy[c.i],-10)&&c.y>8&&c.y+c.h<H-8&&!meets(c,caption)&&(small||!meets(c,corner))&&!(area&&meets(c,area));
  for(const c of cards)if(c!==main&&clear(c))drawCard(c,time,active);
  ports(over&&!bad,area);
+ drawNodes(time,active,cards.filter(c=>c===main||clear(c)),[caption,corner,...PORTS.map((_,k)=>({x:sx[port[k]]-45,y:sy[port[k]]-10,w:90,h:42})),...(area?[area]:[])],small);
+ opNow=time;tip();
  if(rows.length){if(!small){const w=area.w+60,g=ctx.createLinearGradient(area.x,0,area.x+w,0);for(const [at,a] of [[0,0],[.2,.78],[.75,.78],[1,0]])g.addColorStop(at,`rgba(252,253,252,${a})`);ctx.fillStyle=g;ctx.fillRect(area.x,0,w,H);}drawColumn(active,rows,main,small);}
  if(main)drawCard(main,time,active);
  hits=cards.filter(c=>c===main||clear(c));
@@ -338,7 +409,7 @@ function drawHand(time,clock){
  }
 }
 function progress(time){
- const share=ended(time)?1:formedAt(time);by('net-percent').textContent=Math.round(share*100)+'%';
+ const share=ended(time)&&run.status==='done'?1:formedAt(time);by('net-percent').textContent=Math.round(share*100)+'%';
  by('net-ring').querySelectorAll('line').forEach((l,k)=>{l.style.opacity=k<share*48?1:.16;});
  by('net-track').querySelectorAll('i').forEach((b,k)=>{const [a,z]=span(k);b.style.transform=`scaleX(${clamp((time-a)/(z-a))})`;});
 }
@@ -350,7 +421,7 @@ function work(who){
  if(plan)try{const p=JSON.parse(plan.detail);divided='Phạm vi: '+p.scope+'\n\nTiêu chí:\n'+p.criteria.map(c=>'- '+c).join('\n')+'\n\n'+roles[5]+': '+p.specialist+'\n'+roles[0]+': '+p.producer+'\n'+roles[1]+': '+p.reviewer;}catch{}
  by('net-work-title').textContent=who<0?(run?'Yêu cầu':''):roles[who]+(run?.agents[who]?' · '+named(run.agents[who]):'');
  by('net-work-task').textContent=who<0?run?.request||'':task?'Việc: '+task.detail:run?'Chưa được giao việc trong lượt này.':'';
- by('net-work-tools').replaceChildren(...(who<0?[]:mine.filter(e=>e.kind==='tool').slice(-12)).map(e=>made('li',e.label+(e.detail?': '+e.detail:''))));
+ by('net-work-tools').replaceChildren(...(who<0?[]:mine.filter(e=>e.kind==='tool').slice(-12)).map(e=>made('li',e.label+(e.detail?': '+shortPath(e.detail):''))));
  const results=run?.agents[who]?.includes(',')?mine.filter(e=>e.kind==='done').map(e=>named(e.provider)+':\n'+e.detail).join('\n\n'):done?.detail;
  by('net-work-text').textContent=who<0?'':divided||results||'';by('net-work-text').hidden=!by('net-work-text').textContent;
 }
@@ -361,7 +432,7 @@ function panels(time,who){
  by('net-log').replaceChildren(...(at<0?[made('li','Chưa có sự kiện.','none')]:ops.slice(Math.max(0,at-4),at+1).map((o,k,a)=>{
   const n=at-a.length+2+k,now=o.open&&live,row=document.createElement('li');row.style.setProperty('--c',COLORS[o.role]);
   if(now)row.className='live';else if(o.bad)row.className='alert';
-  const say=made('span',o.label+(o.detail&&!o.bad?': '+o.detail:''));say.title=say.textContent;
+  const say=made('span',o.label+(o.detail&&!o.bad?': '+shortPath(o.detail):''));say.title=say.textContent;
   row.append(made('span','#'+n),say,made('span',now?'Đang chạy':o.until?seconds(o.until-o.at):o.bad?'Chú ý':'Xong'));return row;}).reverse()));
  for(const row of by('net-bars').children){const i=+row.dataset.role,n=ops.filter((o,k)=>k<=at&&o.role===i).length;row.classList.toggle('on',i===who);row.querySelectorAll('i').forEach((b,k)=>b.classList.toggle('on',k<n));row.lastChild.textContent=n;}
  by('net-hand-state').textContent=!p?'':pass?'Đang chuyển':'Gần nhất';
@@ -389,13 +460,14 @@ function caption(time){
  by('net-role').textContent=who<0?(over?'Kết thúc':run?'Chuẩn bị':'Chưa có việc'):roles[who]+(run?.agents[who]?' · '+named(run.agents[who]):'');
  by('net-role').style.color=who<0?SEAL:COLORS[who];
  by('net-action').textContent=focus!==null?(picked?stateOf(focus,time,op?.role).label:'Không tham gia'):!run?'Các agent đang rảnh':over?ENDINGS[state][0]:!op?'Yêu cầu vừa đến':op.label;
- by('net-detail').textContent=focus!==null?picked?.detail||'':!run?'Gửi việc trong Chat chung để xem các agent làm thật ở đây.':over?ENDINGS[state][1]:!op?'':pass?'Chuyển sang '+roles[pass.to]:(op.detail||'').slice(0,160)+(waited>=3?' ('+seconds(waited)+')':'');
+ by('net-detail').textContent=focus!==null?picked?.detail||'':!run?'Gửi việc trong Chat chung để xem các agent làm thật ở đây.':over?ENDINGS[state][1]:!op?'':pass?'Chuyển sang '+roles[pass.to]:(op.it?.file?op.it.full:op.detail||'').slice(0,160)+(waited>=3?' ('+seconds(waited)+')':'');
  panels(time,who);
  seek.setAttribute('aria-valuetext',by('net-role').textContent+': '+by('net-action').textContent);
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.classList.toggle('on',i===who);l.firstChild.setAttribute('aria-pressed',focus===i);});
 }
 function setup(){
- buildTimeline();buildStrands();buildPanels();shown='';by('net-product').textContent=!run?'':run.squad?'Đội '+profiles[run.squad]?.[0]:'Trả lời trực tiếp';
+ const held=hover;
+ buildTimeline();buildStrands();buildPanels();shown='';hover=held&&nodes.find(o=>o.home===held.home&&o.kind===held.kind&&o.name===held.name)||null;by('net-tip').hidden=!hover;by('net-product').textContent=!run?'':run.squad?'Đội '+profiles[run.squad]?.[0]:'Trả lời trực tiếp';
  const pc=t=>(t/total*100).toFixed(3);
  lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':''}${o.bad?' bad':''}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
  +`<div class="net-over"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">${passes.map(p=>{const a=FLOW.indexOf(p.from)+.5,b=FLOW.indexOf(p.to)+.5,x0=pc(p.start),x1=pc(p.end),m=(+x0+ +x1)/2;return `<path class="${p.type==='review.rejected'||p.type==='human.required'?'bad':''}" d="M${x0} ${a}C${m} ${a} ${m} ${b} ${x1} ${b}"/>`;}).join('')}</svg><b></b></div>`;
@@ -463,8 +535,12 @@ async function load(id){
 picker.onchange=()=>{chosen=picker.value;follow=picker.selectedIndex===0;poll();};
 let drag=null;
 canvas.onpointerdown=e=>{if(e.button)return;drag={x:e.clientX,y:e.clientY,yaw:dragYaw,pitch:dragPitch};canvas.setPointerCapture(e.pointerId);};
-canvas.onpointermove=e=>{if(!drag)return;dragYaw=drag.yaw+(e.clientX-drag.x)*.007;dragPitch=clamp(drag.pitch+(e.clientY-drag.y)*.005,-.32,.75);wake();};
+const under=e=>{const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,near=e.pointerType==='touch'?26:15;for(const q of spots){const d=Math.hypot(q.x-x,q.y-y);if(d<near){near=d;best=q.o;}}return best;};
+const aim=o=>{if(o===hover)return;hover=o;canvas.classList.toggle('on-node',Boolean(o));if(!o)by('net-tip').hidden=true;wake();};
+canvas.onpointerleave=()=>aim(null);
+canvas.onpointermove=e=>{if(!drag){aim(under(e));return;}dragYaw=drag.yaw+(e.clientX-drag.x)*.007;dragPitch=clamp(drag.pitch+(e.clientY-drag.y)*.005,-.32,.75);wake();};
 canvas.onpointerup=e=>{if(!drag)return;
+ const o=under(e);if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5&&o){aim(o);drag=null;return;}
  if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,hit=hits.findLast(t=>x>t.x&&x<t.x+t.w&&y>t.y&&y<t.y+t.h);focus=hit&&hit.i!==focus?hit.i:null;dragYaw=dragPitch=0;}
  drag=null;wake();};
 canvas.onpointercancel=()=>{drag=null;};

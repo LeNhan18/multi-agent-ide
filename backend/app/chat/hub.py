@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
+import logging
 import re
 import shutil
 import tempfile
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Literal
 
@@ -27,8 +29,10 @@ from backend.app.graphs.office import (
     PRODUCER,
     RECURSION_LIMIT,
     REVIEWER,
+    CheckResult,
     build_office_graph,
     digest,
+    without_verdict,
 )
 from backend.app.tools.isolation import DraftError
 
@@ -65,8 +69,22 @@ If a message is marked as shortened and the missing part matters, say so and ask
 
 Call = Callable[..., CLIReply]
 Record = Callable[..., None]  # adds an event to the current run
+log = logging.getLogger(__name__)
 _FAILURES = (CLIError, WorkspaceError, DraftError, AttachmentError)
 MAX_REVIEW_DIFF = 60_000
+_NO_COMMAND = re.compile(r"is not recognized as an internal|command not found")
+_NO_MODULE = re.compile(r"No module named '?([\w.]+)|Cannot find (?:module|package) ['\"]([^'\"]+)")
+
+
+def _cannot_run(code: int, output: str, draft: Path) -> bool:
+    """A draft has no node_modules or .venv, so a missing tool or library says nothing about the work.
+
+    A missing module of the project itself is a real failure.
+    """
+    names = [a or b for a, b in _NO_MODULE.findall(output)]
+    own = any(n.startswith((".", "/")) and "node_modules" not in n or re.match(r"[A-Za-z]:[\\/](?!.*node_modules)", n)
+              or any((draft / n.split(".")[0].split("/")[0]).with_suffix(x).exists() for x in ("", ".py")) for n in names)
+    return code in (127, 9009) or not own and bool(names or _NO_COMMAND.search(output))
 
 TEAM = """# YOUR ROLE IN THE TEAM
 For this message you work as "{role}" in the squad "{squad}" of an AI office. Colleagues, who may be other AIs,
@@ -218,9 +236,21 @@ class ChatHub:
         self.store, self.runner, self.workspaces = store, runner, Workspaces(store)
         self._tasks: dict[str, asyncio.Task] = {}
         self._waiting: dict[str, set[Provider]] = {}
+        self._changing: set[str] = set()
 
     def busy(self, session_id: str) -> bool:
-        return session_id in self._tasks
+        return session_id in self._tasks or session_id in self._changing
+
+    @contextlib.contextmanager
+    def changing(self, session_id: str) -> Iterator[None]:
+        """Hold the session's draft and settings still: no message, apply or folder change can start meanwhile."""
+        if self.busy(session_id):
+            raise WorkspaceError("AI đang làm việc hoặc bản nháp đang được áp dụng. Hãy chờ xong rồi thử lại.")
+        self._changing.add(session_id)
+        try:
+            yield
+        finally:
+            self._changing.discard(session_id)
 
     def waiting(self, session_id: str) -> list[Provider]:
         return sorted(self._waiting.get(session_id, ()))
@@ -232,7 +262,7 @@ class ChatHub:
         ``skill`` is "auto" to pick from the enabled skills, "off", or one skill's id.
         ``squad`` has that squad's six roles work on the message in turn; empty means the targets answer directly.
         """
-        if session_id in self._tasks:
+        if self.busy(session_id):
             raise RuntimeError("busy")
         for name in files or []:
             self.attachments.path(session_id, name)
@@ -247,7 +277,7 @@ class ChatHub:
     def resume(self, session_id: str) -> Run:
         """Continue an interrupted squad from the step that failed; finished steps are not paid for twice."""
         run = self.runs.latest(session_id)
-        if session_id in self._tasks:
+        if self.busy(session_id):
             raise RuntimeError("busy")
         if run is None or not run.squad or run.status not in ("failed", "stopped"):
             raise WorkspaceError("Không có lượt làm việc nào để chạy tiếp.")
@@ -265,6 +295,11 @@ class ChatHub:
         status = "failed"
         try:
             status = await work
+        except Exception as exc:  # anything unforeseen: say so instead of ending in silence
+            log.exception("run %s failed", run.id)
+            author = next((a for a in run.agents if a), "claude").split(",")[0]
+            self.store.add_message(run.session_id, author, f"Có lỗi ngoài dự kiến: {exc}. Hãy thử lại; chi tiết nằm trong "
+                                   ".ai-office/backend.log.", error=True)
         finally:
             if status == "failed" and run.session_id in self._stopped:
                 status = "stopped"
@@ -352,7 +387,7 @@ class ChatHub:
                                       TEAM.format(role=squad.roles[role], squad=squad.name, instructions=instructions))
             notes.extend(reply.notes)
             text = reply.text or "Đã sửa tệp trong bản nháp."
-            record("done", detail=text, tokens=reply.tokens)
+            record("done", detail=without_verdict(text), tokens=reply.tokens)
             return text
 
         def emit(kind: str, role: int, **fields: object) -> None:
@@ -360,7 +395,25 @@ class ChatHub:
 
         async def inspect() -> tuple[str, str]:
             change = await self.workspaces.changes(self.store.get_session(run.session_id))
-            return (change.diff[:MAX_REVIEW_DIFF], digest(change.diff)) if change else ("", "")
+            if not change:
+                return "", ""
+            cut = len(change.diff) - MAX_REVIEW_DIFF
+            missing = f"\n[... {cut} more characters of the diff are not shown; open the files to check them ...]" if cut > 0 else ""
+            return change.diff[:MAX_REVIEW_DIFF] + missing, digest(change.diff)
+
+        async def verify() -> list[CheckResult]:
+            session = self.store.get_session(run.session_id)
+            workspace, draft, results = self.workspaces.get(session), self.workspaces.draft(session), []
+            if workspace is None or draft is None or workspace.access != "run":
+                return []
+            for command in workspace.checks:
+                self.runs.add(run.id, "tool", REVIEWER, label="Chạy kiểm tra", detail=command)
+                code, output = await asyncio.to_thread(self.runner.command, command, draft.path, run.session_id)
+                verdict = "passed" if code == 0 else "unavailable" if _cannot_run(code, output, Path(draft.path)) else "failed"
+                results.append(CheckResult(command=command, verdict=verdict, output=output))
+                say = {"passed": "đạt", "failed": f"báo lỗi, mã {code}", "unavailable": "không chạy được trong bản nháp"}[verdict]
+                notes.append(f"Kiểm tra `{command}`: {say}.")
+            return results
 
         def checks() -> list[str]:
             events = self.runs.events(run.id)
@@ -371,7 +424,7 @@ class ChatHub:
 
         try:
             async with AsyncSqliteSaver.from_conn_string(str(self._checkpoints)) as saver:
-                graph = build_office_graph(ask, emit, inspect, checks).compile(checkpointer=saver)
+                graph = build_office_graph(ask, emit, inspect, checks, verify).compile(checkpointer=saver)
                 config = {"configurable": {"thread_id": run.id}, "recursion_limit": RECURSION_LIMIT}
                 state = await graph.ainvoke(None if resume else {"request": run.request}, config)
                 await saver.adelete_thread(run.id)
@@ -479,7 +532,7 @@ class ChatHub:
                     break
                 results = []
                 for command in wanted[:5]:
-                    if command not in workspace.commands:
+                    if command not in (*workspace.commands, *workspace.checks):
                         results.append({"command": command, "error": "not on the user's list, so it was not run"})
                         record("tool", label="Lệnh bị chặn", detail=command)
                         continue
@@ -493,6 +546,8 @@ class ChatHub:
                            + ("" if left > 1 else " No more commands can be run for this message."))
         finally:
             change = await self.workspaces.drop_if_empty(self.store.get_session(session.id))
+        if change and change.ignored:
+            notes.append("Bị .gitignore bỏ qua nên sẽ không vào commit: " + ", ".join(change.ignored[:10]) + ".")
         if change:
             notes.append(f"Bản nháp có {len(change.files)} tệp thay đổi, chờ bạn duyệt.")
         return Reply(text=text, tokens=tokens, notes=notes)

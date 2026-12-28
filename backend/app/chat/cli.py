@@ -266,6 +266,39 @@ def _stream(process: subprocess.Popen, data: bytes, timeout: float, on_line: Cal
     return b"".join(out), b"".join(err)
 
 
+def _kill_on_exit() -> Callable[[subprocess.Popen], None]:
+    """Windows only: tie processes to this one, so an AI does not go on working after the backend is closed.
+
+    The job closes with the backend, however it ends, and Windows then ends every process in it.
+    """
+    if os.name != "nt":
+        return lambda process: None
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    job, limits = kernel.CreateJobObjectW(None, None), Extended()
+    limits.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not job or not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+        return lambda process: None
+    return lambda process: kernel.AssignProcessToJobObject(job, int(process._handle))
+
+
 class CLIRunner:
     """Starts CLI processes in an empty folder, away from the user's projects."""
 
@@ -276,6 +309,7 @@ class CLIRunner:
         self._running: dict[str, set[subprocess.Popen]] = {}
         self._cancelled: set[str] = set()
         self._logins: dict[Provider, subprocess.Popen] = {}
+        self._tie = _kill_on_exit()
 
     # ---------------------------------------------------------------- sign-in
     def _command(self, provider: Provider, args: list[str]) -> tuple[list[str], dict]:
@@ -403,6 +437,7 @@ class CLIRunner:
                                            stderr=subprocess.STDOUT if shell else subprocess.PIPE, shell=shell, **options)
             except OSError as exc:
                 raise CLIError(f"Không chạy được `{args if shell else args[0]}`: {exc}") from exc
+            self._tie(process)
             self._running.setdefault(group, set()).add(process)
         try:
             out, err = (_stream(process, data, timeout, on_line) if on_line

@@ -107,7 +107,7 @@ window.officeApiKeys = {
   const providers = [...new Set([preferredProvider, 'openai', 'anthropic', 'gemini'])].filter(Boolean);
   const provider = providers.find(id => keys.has(id)) || providers.find(id => configuredProviders[id]?.sharedReady) || 'openai';
   const model = [...providersByModel.entries()].find(([,id]) => id === provider)?.[0] || 'gpt-5-mini';
-  return {model, connection:'shared'};
+  return {model, connection:'shared', provider, ready: keys.has(provider) || Boolean(configuredProviders[provider]?.sharedReady)};
  },
  headers(settings, agent) {
   const provider = providersByModel.get(settings.model || 'gpt-5-mini');

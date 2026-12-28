@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 .env
 .pytest_cache/
+.pytest-tmp/
 node_modules/
 .next/
 dist/

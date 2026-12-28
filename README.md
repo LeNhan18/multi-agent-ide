@@ -79,7 +79,9 @@ At first the AIs are given no files except the ones you attach. To let them work
 | **Sửa tệp** (Edit files) | Edit a draft that waits for your review |
 | **Sửa tệp và chạy lệnh** (Edit and run commands) | The same, and ask to run the commands you listed, such as `pytest -q` |
 
-**Review.** The AIs edit a draft, not your folder. When a draft is ready, click **Xem thay đổi** (View changes), read the diff, then choose **Áp dụng vào thư mục** (Apply) or **Bỏ bản nháp** (Discard).
+**Review.** The AIs edit a draft, not your folder. When a draft is ready, click **Xem thay đổi** (View changes), read each file's changes, then choose **Áp dụng vào thư mục** (Apply) or **Bỏ bản nháp** (Discard). Untick a file to leave it in the draft, click **Bỏ tệp này** to drop its change, or **Nhờ AI sửa tiếp** to ask for more work.
+
+**Notices.** Click **Báo khi AI làm xong** (Tell me when the AIs finish) at the bottom of the menu to get a notification while you are in another window.
 
 **In a Git project:**
 
@@ -119,7 +121,7 @@ With **Tự chọn kỹ năng** (Choose skills automatically), an AI looks for a
 | Screen | Use it to |
 | --- | --- |
 | **Tổng quan** (Overview) | See the state of the backend, AI connections and tasks |
-| **Dự án & Soạn thảo** (Projects & editor) | Open a folder, edit files and ask an assistant to check them |
+| **Soạn thảo** (Editor) | Edit a project like in VS Code: file tree, tabs, search, Git, terminals, and AI edits you review as a diff |
 | **Bảng công việc** (Task board) | Plan work and track progress and evidence |
 | **Bàn giao agent** (Agent handoff) | Give work to AI tools you open yourself, each in its own worktree |
 | **Đội agent** (Agent squads) | Set models and see the skills, limits and MCP tools of each role |

@@ -2,7 +2,7 @@ import { runInNewContext } from 'node:vm';
 import { readFile, readdir } from 'node:fs/promises';
 
 const publicDir = new URL('../public/workflow-lab/', import.meta.url);
-const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8' };
+const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
 export const assets = Object.fromEntries(await Promise.all(
   (await readdir(publicDir)).map(async (name) => {
     const type = types[name.split('.').at(-1)];
