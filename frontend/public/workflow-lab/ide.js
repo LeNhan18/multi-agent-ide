@@ -164,14 +164,14 @@ by('project-run').onclick = async () => {
    headers: {'Content-Type':'application/json', ...(!account.accountId && window.officeApiKeys.headers(settings))},
    body,
    redirect: 'error',
-   signal: AbortSignal.timeout(60000),
+   signal: AbortSignal.timeout(120000),
   });
   const result = await response.json();
   if (version !== assistantVersion) return;
   if (!response.ok) {
    const status = result.status;
    by('project-connect').hidden = !['missing','account_missing','rejected','model_unavailable'].includes(status);
-   resultStatus.textContent = status === 'account_missing' ? 'Kết nối lại tài khoản ChatGPT để chạy trợ lý.' : status === 'missing' ? 'Kết nối AI để chạy trợ lý.' : status === 'rejected' ? 'Key AI chưa dùng được. Kiểm tra kết nối.' : status === 'model_unavailable' ? 'Model hiện tại chưa dùng được. Thử nhà cung cấp khác.' : 'Trợ lý chưa trả được kết quả. Hãy thử lại.';
+   resultStatus.textContent = status === 'account_missing' ? 'Đăng nhập lại tài khoản AI để chạy trợ lý.' : status === 'missing' ? 'Kết nối AI để chạy trợ lý.' : status === 'rejected' ? 'Key AI chưa dùng được. Kiểm tra kết nối.' : status === 'model_unavailable' ? 'Model hiện tại chưa dùng được. Thử nhà cung cấp khác.' : 'Trợ lý chưa trả được kết quả. Hãy thử lại.';
    return;
   }
   by('project-summary').textContent = result.summary;

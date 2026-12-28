@@ -91,5 +91,5 @@ async function render(){
  host.replaceChildren(accountField,modelField,connectionField,reasoningField,hint,keyBox,status);
  update(false);
 }
-document.addEventListener('office-agent-changed',render);render();
+document.addEventListener('office-agent-changed',render);document.addEventListener('office-accounts-changed',render);render();
 })();
