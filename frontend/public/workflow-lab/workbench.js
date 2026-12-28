@@ -115,8 +115,48 @@ function start() {
  }});
  code.onMouseDown(e => { if (e.target.type === 4 && e.target.element?.classList.contains('wb-mark')) { const f = gitState?.changed?.find(c => c.path === active?.path); if (f) openDiff(f, 'work'); } });
  code.onDidChangeCursorPosition(place); code.onDidChangeModel(place); code.onDidChangeModelLanguage(place);
-  monaco.editor.onDidChangeMarkers(problems); watchConflicts(); suggestCode();
+  monaco.editor.onDidChangeMarkers(problems); watchConflicts(); suggestCode(); helpPython();
  })().catch(error => { starting = null; throw error; });
+}
+/* ---------- Python: Jedi and Ruff in the server do what Monaco does by itself for JavaScript ---------- */
+let pythonOff = false;
+function helpPython() {
+ const K = monaco.languages.CompletionItemKind, S = monaco.languages.SymbolKind, kinds = {function: K.Function, class: K.Class, module: K.Module, keyword: K.Keyword, param: K.Variable, property: K.Property, statement: K.Variable, instance: K.Variable, path: K.File};
+ const at = p => ({line: p.lineNumber, column: p.column - 1}), docOf = model => [...docs.values()].find(d => d.model === model && !d.untitled), one = (line, column, name = '') => new monaco.Range(line, column + 1, line, column + 1 + name.length);
+ const ask = async (what, model, position, token, more) => {
+  const doc = docOf(model); if (pythonOff || !root || !doc) return null; const version = model.getVersionId();
+  const answer = await call('python', {do: what, path: doc.path, text: model.getValue(), ...(position && at(position)), ...more});
+  if (answer.off) pythonOff = true; return token?.isCancellationRequested || model.isDisposed() || (what !== 'complete' && model.getVersionId() !== version) ? null : answer.result;
+ };
+ const quiet = work => async (...a) => { try { return await work(...a); } catch { return null; } };
+ const places = async found => { const out = []; for (const p of found ?? []) { const doc = await docFor(p.path).catch(() => null); if (doc?.model) out.push({uri: doc.model.uri, range: one(p.line, p.column, p.name)}); } return out; };
+ monaco.languages.registerCompletionItemProvider('python', {triggerCharacters: ['.'], provideCompletionItems: quiet(async (model, position, _, token) => {
+  const word = model.getWordUntilPosition(position), range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, position.column), found = await ask('complete', model, position, token);
+  return found && {suggestions: found.map((c, i) => ({label: c.name, insertText: c.name, kind: kinds[c.kind] ?? K.Text, range, sortText: String(i).padStart(4, '0')}))}; })});
+ monaco.languages.registerHoverProvider('python', {provideHover: quiet(async (model, position, token) => { const text = await ask('hover', model, position, token); return text ? {contents: [{value: text}]} : null; })});
+ monaco.languages.registerSignatureHelpProvider('python', {signatureHelpTriggerCharacters: ['(', ','], provideSignatureHelp: quiet(async (model, position, token) => { const s = await ask('signature', model, position, token); return s && {dispose() {}, value: {activeSignature: 0, activeParameter: s.at, signatures: [{label: s.name + '(' + s.params.join(', ') + ')', documentation: s.about, parameters: s.params.map(label => ({label}))}]}}; })});
+ monaco.languages.registerDefinitionProvider('python', {provideDefinition: quiet(async (model, position, token) => { const found = await ask('definition', model, position, token); if (found?.outside) say('Phần này nằm trong thư viện, ngoài thư mục đang mở.'); return places(found?.places); })});
+ monaco.languages.registerReferenceProvider('python', {provideReferences: quiet(async (model, position, _, token) => places(await ask('references', model, position, token)))});
+ monaco.languages.registerRenameProvider('python', {provideRenameEdits: async (model, position, name, token) => {
+  try { const files = await ask('rename', model, position, token, {name}), edits = []; if (!files) return {edits, rejectReason: 'Không đổi được tên này.'};
+   for (const [path, text] of Object.entries(files)) { const doc = await docFor(path); if (!doc.model) continue; if (isDirty(doc) && doc.model !== model) return {edits: [], rejectReason: 'Hãy lưu ' + path + ' trước khi đổi tên.'}; edits.push(...changed(doc.model, text).map(textEdit => ({resource: doc.model.uri, versionId: undefined, textEdit}))); }
+   return {edits}; } catch (e) { return {edits: [], rejectReason: e.message}; } }});
+ monaco.languages.registerDocumentSymbolProvider('python', {provideDocumentSymbols: quiet(async (model, token) => (await ask('symbols', model, null, token) ?? []).map(s => ({name: s.name, detail: '', containerName: s.in, tags: [], kind: {class: S.Class, method: S.Method, function: S.Function}[s.kind] ?? S.Variable, range: new monaco.Range(s.start[0], s.start[1] + 1, s.end[0], s.end[1] + 1), selectionRange: one(s.line, s.column, s.name)})))});
+ monaco.languages.registerDocumentFormattingEditProvider('python', {provideDocumentFormattingEdits: async (model, _, token) => { try { const text = await ask('format', model, null, token); return text == null ? [] : changed(model, text); } catch (e) { say(e.message, true); return []; } }});
+ // Only the lines between the common start and end change, so the cursor and the marks elsewhere stay
+ function changed(model, text) {
+  const a = model.getLinesContent(), b = text.replace(/\r\n?/g, '\n').split('\n'); let from = 0, end = 0;
+  while (from < a.length && from < b.length && a[from] === b[from]) from++;
+  while (end < a.length - from && end < b.length - from && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  if (from === a.length && a.length === b.length) return [];
+  // Taking in one unchanged line on either side keeps the line breaks simple
+  if (from) from--; else if (end) end--;
+  const last = a.length - end;
+  return [{range: new monaco.Range(from + 1, 1, last, model.getLineMaxColumn(last)), text: b.slice(from, b.length - end).join(model.getEOL())}];
+ }
+ const check = quiet(async model => { const found = await ask('problems', model); if (found && !model.isDisposed()) monaco.editor.setModelMarkers(model, 'ruff', found.map(p => ({severity: p.bad ? 8 : 4, message: p.text, code: p.code, source: 'ruff', startLineNumber: p.from.row, startColumn: p.from.column, endLineNumber: p.to.row, endColumn: p.to.column}))); });
+ const watch = model => { if (model.uri.scheme !== 'file' || model.getLanguageId() !== 'python') return; let timer = setTimeout(() => check(model), 300); model.onDidChangeContent(() => { clearTimeout(timer); timer = setTimeout(() => check(model), 700); }); model.onWillDispose(() => clearTimeout(timer)); };
+ monaco.editor.onDidCreateModel(m => setTimeout(() => { if (!m.isDisposed()) watch(m); })); monaco.editor.getModels().forEach(watch);
 }
 function applyPrefs() {
  wb.classList.toggle('dark', prefs.dark); document.body.classList.toggle('wb-dark', prefs.dark); if (chatReady) post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT});
@@ -608,7 +648,7 @@ function drawPanel() {
  fitSoon();
 }
 const problemList = () => monaco ? [...docs.values()].flatMap(d => monaco.editor.getModelMarkers({resource: d.model.uri}).filter(m => m.severity >= 4).map(m => ({...m, path: d.path}))) : [];
-const CHECKED = new Set(['javascript', 'typescript', 'json', 'css', 'scss', 'less', 'html']);
+const CHECKED = new Set(['javascript', 'typescript', 'json', 'css', 'scss', 'less', 'html', 'python']);
 function problems() { const n = problemList().length; by('st-problems').hidden = !n && !CHECKED.has(active?.kind === 'file' && code.getModel()?.getLanguageId()); by('st-problems').textContent = n ? n + ' vấn đề' : 'Không có lỗi cú pháp'; if (!by('wb-panel').hidden) drawPanel(); }
 function togglePanel() { const p = by('wb-panel'); if (p.hidden || panelView !== 'term') { panelView = 'term'; if (!terms.size) return openTerm(); p.hidden = false; drawPanel(); shownTerm?.view.focus(); } else { p.hidden = true; code?.focus(); } }
 
