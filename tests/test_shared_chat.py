@@ -7,14 +7,17 @@ import sys
 import time
 
 import pytest
+from docx import Document
 from fastapi.testclient import TestClient
 
 from backend.app import main
 from backend.app.chat import hub as hub_module
 from backend.app.chat.cli import CLIError, CLIRunner, build_args, encode_prompt, parse_output
+from backend.app.chat.files import AttachmentError, Attachments
 from backend.app.chat.hub import ChatHub, build_prompt, split_memories
 from backend.app.chat.mcp_server import call_tool
 from backend.app.chat.store import MAX_PINNED, ChatStore, PinLimitError
+from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder
 
 HEADERS = {"X-AI-Office": "1"}
 
@@ -29,6 +32,10 @@ if sys.argv[-1] in ("--json", "status", "--status") and sys.argv[1] != "exec":
     ok = os.path.exists(flag) and "ANTHROPIC_API_KEY" not in os.environ
     if name == "claude": print(json.dumps({{"loggedIn": ok, "email": "le@example.com" if ok else None}}))
     sys.exit(0 if ok else 1)
+if sys.argv[1:] == ["debug", "models"]:
+    print(json.dumps({{"models": [{{"slug": "gpt-b", "display_name": "GPT-B", "visibility": "list", "priority": 2}},
+        {{"slug": "gpt-a", "display_name": "GPT-A", "visibility": "list", "priority": 1}}, {{"slug": "ẩn", "visibility": "hide"}}]}})); sys.exit()
+if sys.argv[1:] == ["models"]: print("Available models:\\n* gemini-3.5-flash   Gemini 3.5 Flash\\n  Claude Opus 4.6 (Thinking)"); sys.exit()
 raw = sys.stdin.buffer.read().decode("utf-8")
 prompt = json.loads(raw)["message"]["content"] if name == "agy" else raw
 with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
@@ -36,11 +43,14 @@ with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
 if "SLOW" in ask: time.sleep(30)
+if "EDIT" in ask:
+    with open("a.txt", "a") as f: f.write("sửa bởi " + name + "\\n")
 fail = "LOGOUT" in ask and name == "codex"
 if prompt.startswith("Decide what"):
     print(json.dumps({{"type": "result", "result": 'Đây: {{"task": "viết quảng cáo", "skills": [2, 99]}}'}})); sys.exit()
 text = "SUMMARY" if prompt.startswith("Summarize") else "xin chào từ " + name
 if "ECHO" in ask: text = ask.split("ECHO ", 1)[1].strip()
+if "RUN" in ask and "COMMAND RESULTS" not in prompt: text += "\\n<run>cat a.txt</run><run>rm -rf x</run>"
 if "NHỚ" in ask and name == "claude": text += "\\n<memory>Người dùng thích Python</memory>"
 if "matching this schema" in prompt: text = '```json\\n{{"title": "từ ' + name + '"}}\\n```'
 if name == "claude":
@@ -399,3 +409,164 @@ def test_complete_returns_json_from_each_cli(clis):
         assert json.loads(ask_for("gemini").json()["text"]) == {"title": "từ agy"}
         assert ask_for("gpt", "LOGOUT").status_code == 401
         assert main.app.state.chat.store.list_sessions() == []
+
+
+def project(tmp_path, git=False):
+    folder = tmp_path / "du an"
+    folder.mkdir()
+    (folder / "a.txt").write_text("gốc\n", encoding="utf-8")
+    if git:
+        def run(*args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=folder, check=True, capture_output=True)
+        run("init", "-b", "main")
+        run("add", ".")
+        run("commit", "-m", "init")
+    return folder
+
+
+def opened(chat, folder, access="edit", commands=()):
+    session = chat.store.create_session()
+    chat.workspaces.set(session, Workspace(path=str(folder), access=access, commands=list(commands)))
+    return chat.store.get_session(session.id)
+
+
+@pytest.mark.parametrize("git", [False, True])
+async def test_edits_wait_in_a_draft_until_applied(chat, clis, tmp_path, git):
+    folder = project(tmp_path, git)
+    session = opened(chat, folder)
+    messages = await ask(chat, session, "EDIT", "claude", "gpt")
+    assert "1 tệp thay đổi, chờ bạn duyệt" in messages[-1].note
+    assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\n"
+    session = chat.store.get_session(session.id)
+    view = await chat.workspaces.view(session)
+    assert view.files == ["a.txt"] and "+sửa bởi claude" in view.diff and "+sửa bởi codex" in view.diff
+    with pytest.raises(WorkspaceError):
+        chat.workspaces.set(session, None)
+    assert await chat.workspaces.apply(session) == ["a.txt"]
+    assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\nsửa bởi claude\nsửa bởi codex\n"
+    assert not chat.store.get_session(session.id).draft
+    claude, codex = clis("claude")[-1]["args"], clis("codex")[-1]["args"]
+    assert "--restricted" in claude and claude[claude.index("--tools") + 1] == "Read,Glob,Grep,Edit,Write"
+    assert "workspace-write" in codex
+
+
+async def test_conflict_keeps_both_sides_and_can_be_retried(chat, clis, tmp_path):
+    folder = project(tmp_path, git=True)
+    session = opened(chat, folder)
+    await ask(chat, session, "EDIT", "claude")
+    (folder / "a.txt").write_text("đang sửa dở\n", encoding="utf-8")
+    for _ in range(2):
+        with pytest.raises(WorkspaceError, match="vẫn giữ nguyên"):
+            await chat.workspaces.apply(chat.store.get_session(session.id))
+    assert (folder / "a.txt").read_text(encoding="utf-8") == "đang sửa dở\n"
+    (folder / "a.txt").write_text("gốc\n", encoding="utf-8")
+    assert await chat.workspaces.apply(chat.store.get_session(session.id)) == ["a.txt"]
+
+
+async def test_read_access_never_changes_the_folder(chat, clis, tmp_path):
+    folder = project(tmp_path)
+    session = opened(chat, folder, "read")
+    await ask(chat, session, "đọc giúp", "claude", "gpt")
+    assert clis("claude")[-1]["cwd"] == str(folder)
+    assert "Edit" not in " ".join(clis("claude")[-1]["args"]) and "read-only" in clis("codex")[-1]["args"]
+    await ask(chat, session, "EDIT", "gemini")
+    assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\n"
+    assert clis("agy")[-1]["cwd"] != str(folder) and not any((folder / ".agent-drafts").iterdir())
+
+
+async def test_only_listed_commands_run_and_their_output_returns(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path), "run", ["cat a.txt"])
+    reply = (await ask(chat, session, "RUN", "claude"))[-1]
+    first, second = clis("claude")
+    assert "- cat a.txt" in first["prompt"] and "<run>" not in reply.text
+    assert '"exit_code": 0, "output": "gốc"' in second["prompt"] and "not on the user's list" in second["prompt"]
+    assert reply.note == "Đã chạy `cat a.txt`: thành công."
+    assert not chat.store.get_session(session.id).draft
+    session = opened(chat, tmp_path / "du an", "edit", ["cat a.txt"])
+    assert not (await ask(chat, session, "RUN", "claude"))[-1].note
+
+
+def test_command_timeout_and_secrets(chat, tmp_path, monkeypatch):
+    monkeypatch.setenv("MCP_BRIDGE_TOKEN", "bí mật")
+    assert "MCP_BRIDGE_TOKEN" not in chat.runner.command("env", tmp_path)[1]
+    chat.runner.timeout_s = 0.2
+    assert chat.runner.command("sleep 5", tmp_path)[0] == -1
+
+
+def test_private_and_broad_folders_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / "ok").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / ".ssh")
+    for bad in ("/", str(tmp_path), str(tmp_path.parent), str(tmp_path / ".ssh"), str(tmp_path / "link"), "ok", str(tmp_path / "x")):
+        with pytest.raises(WorkspaceError):
+            check_folder(bad)
+    assert check_folder(f'"{tmp_path / "ok"}"') == str(tmp_path / "ok")
+
+
+async def test_attachments_reach_every_cli(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    note = chat.attachments.save(session.id, "../ghi chú.txt", "mật khẩu wifi".encode())
+    photo = chat.attachments.save(session.id, "ảnh.png", b"\x89PNG\0data")
+    assert note.endswith("-ghi chú.txt")
+    chat.send(session.id, "", ["claude", "gpt", "gemini"], {}, files=[note, photo])
+    await chat.wait(session.id)
+    folder = str(chat.attachments.folder(session.id))
+    for name in ("claude", "codex", "agy"):
+        call = clis(name)[0]
+        assert "mật khẩu wifi" in call["prompt"] and f"Open this image: {folder}" in call["prompt"]
+    assert clis("claude")[0]["args"][-2:] == ["--add-dir", folder]
+    assert f"--image={folder}/{photo}" in clis("codex")[0]["args"] and clis("codex")[0]["args"][-1] == "-"
+    assert chat.store.messages(session.id)[0].files == [note, photo]
+    assert chat.store.get_session(session.id).title == "ghi chú.txt"
+    with pytest.raises(AttachmentError):
+        chat.send(session.id, "x", ["claude"], {}, files=["../../chat.db"])
+
+
+def test_word_and_long_files(tmp_path):
+    attachments = Attachments(tmp_path)
+    document = Document()
+    document.add_paragraph("Nội dung hợp đồng")
+    document.save(tmp_path / "a.docx")
+    word = attachments.save("s", "a.docx", (tmp_path / "a.docx").read_bytes())
+    long = attachments.save("s", "log.txt", b"x" * 70_000)
+    section = attachments.section("s", [word, long])
+    assert "Nội dung hợp đồng" in section and "Too long to include (70000" in section and len(section) < 2000
+
+
+def test_files_folders_and_draft_api(clis, tmp_path):
+    folder = project(tmp_path)
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        path = f"/api/chat/sessions/{client.post('/api/chat/sessions').json()['id']}"
+        name = client.post(path + "/files?name=a%20b.txt", content=b"xin").json()["file"]
+        assert client.get(f"{path}/files/{name}").content == b"xin"
+        assert client.get(path + "/files/khong-co").status_code == 404
+        assert client.post(path + "/files?name=a", content=b"").status_code == 422
+        listed = client.get("/api/chat/folders", params={"path": str(tmp_path)}).json()
+        assert str(folder) in listed["folders"] and listed["parent"] == str(tmp_path.parent)
+        assert client.get("/api/chat/folders", params={"path": "x"}).status_code == 409
+        assert client.put(path + "/workspace", json={"path": "/", "access": "read"}).status_code == 409
+        assert client.put(path + "/workspace", json={"path": str(folder), "access": "edit"}).status_code == 200
+        client.post(path + "/messages", json={"text": "EDIT", "targets": ["claude"]})
+        for _ in range(100):
+            view = client.get(path).json()
+            if not view["waiting"]:
+                break
+            time.sleep(0.05)
+        time.sleep(0.05)
+        assert view["draft"] and view["workspace"]["access"] == "edit" and "draft" not in view["session"]
+        assert client.get(path + "/draft").json()["files"] == ["a.txt"]
+        assert client.delete(path + "/draft").status_code == 204 and client.get(path + "/draft").json() is None
+        assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\n"
+        assert client.patch(path, json={"title": "Tên mới"}).json()["title"] == "Tên mới"
+        assert client.delete(path).status_code == 204
+        assert not main.app.state.chat.attachments.folder(path.rsplit("/", 1)[1]).exists()
+
+
+def test_models_are_listed_per_cli(clis):
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        found = client.get("/api/chat/models").json()
+    assert [m["id"] for m in found["gpt"]] == ["gpt-a", "gpt-b"]
+    assert found["gemini"] == [{"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash"},
+                               {"id": "Claude Opus 4.6 (Thinking)", "name": "Claude Opus 4.6 (Thinking)"}]
+    assert "opus" in [m["id"] for m in found["claude"]]

@@ -13,12 +13,14 @@ import shutil
 import signal
 import subprocess
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
 Provider = Literal["claude", "gpt", "gemini"]
+Access = Literal["none", "read", "edit"]
 PROVIDERS: tuple[Provider, ...] = ("claude", "gpt", "gemini")
 
 COMMANDS: dict[Provider, str] = {"claude": "claude", "gpt": "codex", "gemini": "agy"}
@@ -35,13 +37,45 @@ _API_ENV = {
     "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY",
     "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY",
 }
-_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# This app's own secrets, which project commands and CLIs have no use for.
+_OWN_ENV = {"AI_OFFICE_SESSION_TOKEN", "MCP_BRIDGE_TOKEN", "MCP_OFFICE_TOKEN", "NOTION_API_KEY", "OUTLOOK_ACCESS_TOKEN"}
+# Antigravity may name a model like "Claude Opus 4.6 (Thinking)".
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ ()-]{0,63}$")
+# Claude Code has no command that lists models; these aliases always point at its latest versions.
+CLAUDE_MODELS = {"fable": "Fable", "opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku"}
 
 
 class CLIError(RuntimeError):
     """A CLI run that gave no usable answer; the message is shown to the user."""
 
     needs_login = False
+
+
+class Model(BaseModel):
+    id: str
+    name: str
+
+
+def parse_models(provider: Provider, stdout: str) -> list[Model]:
+    found: dict[str, str] = {}
+    if provider == "gpt":
+        try:
+            rows = json.loads(stdout)["models"]
+            for row in sorted((r for r in rows if r.get("visibility") == "list"), key=lambda r: r.get("priority", 99)):
+                found[row["slug"]] = row.get("display_name") or row["slug"]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return []
+    else:
+        for line in re.sub(r"\x1b\[[0-9;]*m", "", stdout).splitlines():
+            # "id" or "id   description", possibly bulleted. Headings and messages carry no version number.
+            name, *label = re.split(r"\s{2,}|\t+", line.strip().lstrip("*-•>✓ ").strip())
+            if re.search(r"\d", name) and not name.lower().startswith("error"):
+                found[name] = label[0] if label else name
+    return [Model(id=i, name=str(n)[:80]) for i, n in found.items() if _MODEL.fullmatch(i)][:60]
+
+
+class CLITimeout(CLIError):
+    pass
 
 
 class Login(BaseModel):
@@ -61,18 +95,40 @@ def executable(provider: Provider) -> str | None:
     return shutil.which(os.environ.get(f"AI_OFFICE_{command.upper()}_BIN") or command)
 
 
-def build_args(provider: Provider, exe: str, model: str | None = None) -> list[str]:
+def build_args(provider: Provider, exe: str, model: str | None = None,
+               access: Access = "none",
+               files: Path | None = None, images: Sequence[Path] = ()) -> list[str]:
+    """``access`` is what the CLI may do in its working directory. Commands are never granted here.
+
+    ``files`` is the chat's attachment folder, readable besides the working directory.
+    """
     if model and not _MODEL.fullmatch(model):
         raise CLIError(f"Tên model không hợp lệ: {model}")
     if provider == "claude":
         # No --bare here: bare mode ignores the subscription login.
-        args = [exe, "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
-                "--no-session-persistence", "--system-prompt", "You are a helpful assistant in a shared group chat."]
+        args = [exe, "-p", "--output-format", "json", "--strict-mcp-config", "--no-session-persistence"]
+        if access == "none" and files:
+            args += ["--restricted", "--tools", "Read"]
+        elif access == "none":
+            args += ["--tools", "", "--system-prompt", "You are a helpful assistant in a shared group chat."]
+        else:
+            # --restricted keeps file tools inside the working directory and ignores the project's own
+            # settings, so a repository cannot start hooks or widen its permissions.
+            args += ["--restricted", "--tools", "Read,Glob,Grep" + (",Edit,Write" if access == "edit" else "")]
+            if access == "edit":
+                args += ["--permission-mode", "acceptEdits"]
+        if files:
+            args += ["--add-dir", str(files)]
     elif provider == "gpt":
-        args = [exe, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
-                "--sandbox", "read-only"]
+        # Images first: the option takes several values and must not reach the final "-".
+        args = [exe, "exec", *(f"--image={image}" for image in images), "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
+                "--sandbox", "workspace-write" if access == "edit" else "read-only"]
     else:
         args = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox"]
+        if access == "edit":
+            args += ["--mode", "accept-edits"]
+        if files:
+            args += ["--add-dir", str(files)]
     if model:
         args += ["--model", model]
     return [*args, "-"] if provider == "gpt" else args
@@ -171,6 +227,18 @@ class CLIRunner:
                 email = ""
         return Login(id=provider, installed=True, signed_in=result.returncode == 0, email=email)
 
+    def models(self, provider: Provider) -> list[Model]:
+        """Models the installed CLI offers; empty when it is missing, signed out or cannot tell."""
+        if not executable(provider):
+            return []
+        if provider == "claude":
+            return [Model(id=i, name=n) for i, n in CLAUDE_MODELS.items()]
+        try:
+            result = self._short(provider, ["debug", "models"] if provider == "gpt" else ["models"])
+        except CLIError:
+            return []
+        return parse_models(provider, result.stdout.decode("utf-8", "replace")) if result.returncode == 0 else []
+
     def start_login(self, provider: Provider) -> None:
         """Open the vendor's own sign-in. It finishes in the browser and the CLI keeps the credentials."""
         command, options = self._command(provider, LOGIN[provider])
@@ -205,46 +273,63 @@ class CLIRunner:
             if not self._running.get(group):
                 self._running.pop(group, None)
 
-    def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "") -> CLIReply:
+    def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "",
+            cwd: str | Path | None = None, access: Access = "none", files: Path | None = None,
+            images: Sequence[Path] = ()) -> CLIReply:
         """Blocking; call it from a worker thread. Threads also avoid the Windows event-loop limits on subprocesses."""
         exe = executable(provider)
         if not exe:
             raise CLIError(f"Chưa tìm thấy lệnh `{COMMANDS[provider]}`. Hãy cài CLI rồi mở lại ứng dụng.")
-        args = build_args(provider, exe, model)
+        args = build_args(provider, exe, model, access, files, images)
         self.workdir.mkdir(parents=True, exist_ok=True)
-        env = {k: v for k, v in os.environ.items() if k.upper() not in _API_ENV}
+        # Work on files takes several steps, so it gets longer than a plain answer.
+        timeout = self.timeout_s if access == "none" and not files else self.timeout_s * 4
+        code, out, err = self._communicate(args, group, timeout, cwd or self.workdir, encode_prompt(provider, prompt))
+        try:
+            return CLIReply(text=parse_output(provider, out.decode("utf-8", "replace")))
+        except CLIError as exc:
+            detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {code}."
+            if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
+                failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
+                failure.needs_login = True
+                raise failure from exc
+            raise CLIError(detail) from exc
+
+    def command(self, line: str, cwd: str | Path, group: str = "") -> tuple[int, str]:
+        """Run one command line the user wrote in the workspace settings: (exit code, end of its output)."""
+        try:
+            code, out, _ = self._communicate(line, group, self.timeout_s, cwd, b"", shell=True)
+        except CLITimeout as exc:
+            return -1, str(exc)
+        return code, out.decode("utf-8", "replace").strip()[-8000:]
+
+    def _communicate(self, args: list[str] | str, group: str, timeout: float, cwd: str | Path, data: bytes,
+                     shell: bool = False) -> tuple[int, bytes, bytes]:
+        env = {k: v for k, v in os.environ.items() if k.upper() not in _API_ENV | _OWN_ENV}
         options: dict = ({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt"
                          else {"start_new_session": True})
         with self._lock:
             if group in self._cancelled:
                 raise CLIError("Đã dừng.")
             try:
-                process = subprocess.Popen(args, cwd=self.workdir, env=env, stdin=subprocess.PIPE,
-                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+                process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT if shell else subprocess.PIPE, shell=shell, **options)
             except OSError as exc:
-                raise CLIError(f"Không chạy được `{COMMANDS[provider]}`: {exc}") from exc
+                raise CLIError(f"Không chạy được `{args if shell else args[0]}`: {exc}") from exc
             self._running.setdefault(group, set()).add(process)
         try:
-            out, err = process.communicate(encode_prompt(provider, prompt), timeout=self.timeout_s)
+            out, err = process.communicate(data, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             self._kill(process)
             process.communicate()
-            raise CLIError(f"Quá {self.timeout_s:.0f} giây chưa có câu trả lời.") from exc
+            raise CLITimeout(f"Quá {timeout:.0f} giây chưa xong nên đã dừng.") from exc
         finally:
             with self._lock:
                 self._running.get(group, set()).discard(process)
                 stopped = group in self._cancelled
         if stopped:
             raise CLIError("Đã dừng.")
-        try:
-            return CLIReply(text=parse_output(provider, out.decode("utf-8", "replace")))
-        except CLIError as exc:
-            detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {process.returncode}."
-            if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
-                failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
-                failure.needs_login = True
-                raise failure from exc
-            raise CLIError(detail) from exc
+        return process.returncode, out, err or b""
 
     def cancel(self, group: str) -> None:
         with self._lock:

@@ -162,6 +162,11 @@ class DraftManager:
         code, _, _ = await self._git(self.root, "rev-parse", "--verify", "HEAD", check=False)
         return code == 0
 
+    async def uncommitted(self) -> int:
+        """Files in the main workspace that a worktree draft does not contain."""
+        _, out, _ = await self._git(self.root, "status", "--porcelain")
+        return len(out.splitlines())
+
     async def _exclude_draft_dirs(self) -> None:
         _, out, _ = await self._git(self.root, "rev-parse", "--git-path", "info/exclude")
         exclude = Path(out.strip())
@@ -272,7 +277,10 @@ class DraftManager:
         title = message or f"{draft.agent_id}: {draft.task_id}"
         body = f"Reviewed-by: {approval.reviewer_role}\nApproved-by: {approval.approved_by}"
         identity = ["-c", f"user.name=AI Office ({draft.agent_id})", "-c", f"user.email={AGENT_EMAIL}"]
-        await self._git(path, *identity, "commit", "-m", title, "-m", body)
+        # A promotion that hit a conflict earlier has already committed the draft.
+        staged, _, _ = await self._git(path, "diff", "--cached", "--quiet", check=False)
+        if staged:
+            await self._git(path, *identity, "commit", "-m", title, "-m", body)
         code, _, err = await self._git(
             self.root, *identity, "merge", "--no-ff", "--no-edit", draft.branch or "", check=False
         )
