@@ -2,9 +2,11 @@ import { createServer } from 'node:http';
 import handler from './handler.mjs';
 import { createChatGPTAccounts } from './chatgpt-accounts.mjs';
 
+
 const host = '127.0.0.1';
 const port = Number(process.env.WORKFLOW_LAB_PORT || 8080);
 const origin = 'http://' + host + ':' + port;
+const handoffs = createHandoffs(origin);
 
 let accounts;
 const server = createServer(async (incoming, outgoing) => {
@@ -49,6 +51,7 @@ const server = createServer(async (incoming, outgoing) => {
     const response = url.pathname.startsWith('/api/local/chatgpt/') || url.pathname === '/auth/callback'
       ? (accounts ? await accounts.route(request, url) : new Response(null, { status: 503 }))
       : await handler.fetch(request, process.env, accounts);
+
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   } catch {
