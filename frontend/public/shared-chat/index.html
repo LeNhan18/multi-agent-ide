@@ -124,9 +124,10 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
 .found{white-space:normal}.found span,.found small{display:block;overflow:hidden;text-overflow:ellipsis}.found small{font-weight:400;max-height:2.9em}
 #usage{width:100%;border-collapse:collapse;font-size:14px}#usage td,#usage th{text-align:right;padding:4px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}#usage :is(td,th):first-child{text-align:left}
 .ico.named{width:auto;padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:14px}.ico[aria-pressed=true]{background:var(--action);color:var(--on-action)}.ico[aria-pressed=true]:hover{background:var(--action);color:var(--on-action)}
+#plan-days button{padding:4px 12px;border-radius:99px;font-size:14px}#plan-days button[aria-pressed=true]{background:var(--me);border-color:var(--action);font-weight:600}
 #fields button{padding:4px 12px;border-radius:99px;font-size:14px}#fields button[aria-pressed=true]{background:var(--me);border-color:var(--action);font-weight:600}
 #tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}#tasks button{text-align:left;padding:11px 13px;display:grid;gap:3px;align-content:start}#tasks button:hover{border-color:var(--action)}#tasks strong{font-size:15px}
-#fill,#company-fields{display:grid;gap:12px}#fill label,#company-fields label{display:grid;gap:4px;font-weight:600;font-size:14px}:is(#fill,#company-fields) :is(input,textarea){font-weight:400;border:1px solid var(--line);border-radius:7px;padding:8px 11px;background:var(--bg);min-height:0;width:100%}
+#fill,#company-fields,#plans-form{display:grid;gap:12px}#fill label,#company-fields label,#plans-form label{display:grid;gap:4px;font-weight:600;font-size:14px}#plan-time{width:auto!important;justify-self:start}:is(#fill,#company-fields,#plans-form) :is(input,textarea){font-weight:400;border:1px solid var(--line);border-radius:7px;padding:8px 11px;background:var(--bg);min-height:0;width:100%}
 /* Messages */
 .msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:14px 14px 4px 14px;padding:9px 14px;max-width:88%;white-space:pre-wrap}
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
@@ -139,6 +140,10 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
 .slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,20,16,.22)}.slim #left :is(h1,#new,#skills-open,#tools-open){display:none}
 .slim #right{position:fixed;inset:0;width:auto;border:0;z-index:6;display:none}.slim #right.show{display:flex}.slim .toggle{display:inline-block}.slim .ico.toggle{display:none}.slim #log{padding:16px 14px}.slim form#send{padding:0 10px 8px}.slim form#send>#slash{left:10px;right:10px}.slim .md h3{font-size:15px}.slim .md h4{font-size:14px}.slim .msg pre,.slim .md code{font-size:13px}
 #hide{display:none}.panel #hide{display:inline-grid}
+@media print{:root{--bg:#fff;--panel:#fff;--fg:#111;--muted:#555;--line:#ccc;--me:#eef4f1;color-scheme:light}@page{margin:18mm}
+html,html body,html main{display:block!important;height:auto!important;background:#fff;overflow:visible!important}#left,#right,#bar,#send,dialog,.acts,.go-plan,.start{display:none!important}
+html #log{overflow:visible!important;padding:0!important;height:auto!important}.msg pre{white-space:pre-wrap}:is(tr,pre,blockquote){break-inside:avoid}:is(h1,h2,h3,h4){break-after:avoid}
+html.one #log>:not(.sheet){display:none!important}html.one .sheet{margin:0!important}html.one .sheet>:is(b,.mascot,details){display:none!important}}
 </style>
 </head>
 <body>
@@ -190,6 +195,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
   <form id="remember"><input type="text" id="fact" maxlength="1000" aria-label="Điều cần nhớ" placeholder="Thêm điều cần nhớ rồi Enter"></form>
   <ul id="memories"></ul>
   <button type="button" id="company-open">Hồ sơ doanh nghiệp</button>
+  <button type="button" id="plans-open">Việc định kỳ</button>
   <h2>Model</h2>
   <p class="hint">Gõ /model trong ô chat để chọn nhanh. Để trống thì dùng model mặc định của CLI.</p>
   <div id="models" style="display:grid;gap:8px"></div>
@@ -225,6 +231,16 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
   <div id="fields" class="row" style="padding:0" role="group" aria-label="Ngành"></div>
   <div id="tasks"></div>
   <form id="fill" hidden></form>
+</div></dialog>
+<dialog id="plans" aria-labelledby="plans-title"><div class="dlg">
+  <div class="row" style="padding:0"><h2 id="plans-title" class="grow">Việc định kỳ</h2><button type="button" id="plans-close">Đóng</button></div>
+  <p class="hint">AI tự nhận việc vào giờ bạn chọn và trả lời trong đúng cuộc trò chuyện này. Chỉ chạy khi AI Office đang mở; nếu lỡ giờ thì chạy bù một lần khi mở lại. Mỗi lần chạy tính vào hạn mức AI của bạn. Tệp được sửa vẫn nằm ở bản nháp chờ bạn duyệt.</p>
+  <form id="plans-form"><label>Việc cần làm<textarea id="plan-text" rows="3" placeholder="Ví dụ: Tóm tắt tin ngành F&amp;B tuần qua, ghi nguồn"></textarea></label>
+    <div class="row" style="padding:0" id="plan-days" role="group" aria-label="Ngày trong tuần"></div>
+    <label>Giờ<input type="time" id="plan-time" value="08:00" required></label>
+    <small id="plan-how"></small><div class="hint" id="plans-status" role="status"></div>
+    <div class="row" style="padding:0"><button class="primary">Đặt lịch</button></div></form>
+  <div id="plan-list" style="display:grid;gap:8px"></div>
 </div></dialog>
 <dialog id="company" aria-labelledby="company-title"><form class="dlg" id="company-form">
   <div class="row" style="padding:0"><h2 id="company-title" class="grow">Hồ sơ doanh nghiệp</h2><button type="button" id="company-close">Đóng</button></div>
@@ -316,7 +332,11 @@ let rewindable=new Set();
 function backButton(m){const b=el('button',{type:'button',textContent:'Quay lại trước tin này',title:'Bỏ tin này và mọi thứ sau nó, đưa bản nháp về như trước đó'});let armed=false;
   b.onclick=guard(async()=>{if(!armed){armed=true;b.textContent='Bỏ từ tin này trở đi?';setTimeout(()=>{armed=false;b.textContent='Quay lại trước tin này'},3500);return}
     const r=await api('/sessions/'+current+'/messages/'+m.id+'/rewind','POST');drawn='';$('text').value=r.text;pending=[...r.files];drawPending();await refresh();$('status').textContent=r.note||'Đã quay lại. Sửa tin nhắn rồi gửi lại nếu muốn.';$('text').focus()});return b}
+// Printing is how a browser makes a PDF: one reply as a clean page, or the whole conversation
+const print1=msg=>{const title=document.title;document.title=($('now').textContent||'AI Office').slice(0,80);if(msg){document.documentElement.classList.add('one');msg.classList.add('sheet')}
+  addEventListener('afterprint',()=>{document.title=title;document.documentElement.classList.remove('one');msg?.classList.remove('sheet')},{once:true});window.print()};
 const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textContent:'Chép',onclick:e=>copy(m.text,e.target)}),
+  ...(m.author!=='user'&&!m.error?[el('button',{type:'button',textContent:'In, lưu PDF',onclick:e=>print1(e.target.closest('.msg'))})]:[]),
   ...(rewindable.has(m.id)&&!busy?[backButton(m)]:[]),
   ...(m.author==='user'&&m.text?[el('button',{type:'button',textContent:'Lưu làm mẫu',onclick:()=>saveSample(m)})]:[]),
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
@@ -609,6 +629,30 @@ function useSample(t,text,from){$('gallery').close();if(t.web)setWeb(true);if(sq
   $('text').value=text;ready();$('status').textContent='Xem lại rồi bấm gửi.'+(t.web?' Đã bật tìm trên web.':'');setTimeout(()=>{$('text').focus();$('text').scrollTop=0},60)}
 const saveSample=m=>{const title=m.text.split('\n')[0].slice(0,60);keep('samples',[{title,text:m.text},...mineOf().filter(t=>t.text!==m.text)].slice(0,40));$('status').textContent='Đã lưu vào Mẫu việc, mục Của tôi.'};
 $('samples').onclick=()=>showGallery();$('gallery-close').onclick=()=>$('gallery').close();
+// Work that repeats on chosen days
+const DAYS=['T2','T3','T4','T5','T6','T7','CN'];let onDays=[0,1,2,3,4];
+const daysText=d=>d.length===7?'Hằng ngày':d.join()==='0,1,2,3,4'?'Thứ hai đến thứ sáu':d.map(n=>DAYS[n]).join(', ');
+const sayPlans=work=>e=>{Promise.resolve(work(e)).catch(err=>{$('plans-status').textContent=err.message})};
+function drawPlans(all){
+  $('plan-days').replaceChildren(...DAYS.map((name,n)=>{const b=el('button',{type:'button',textContent:name,onclick:()=>{onDays=onDays.includes(n)?onDays.filter(d=>d!==n):[...onDays,n].sort();drawPlans(all)}});b.setAttribute('aria-pressed',onDays.includes(n));return b}));
+  $('plan-list').replaceChildren(...all.map(s=>el('div',{className:'row',style:'padding:10px 0 0;border-top:1px solid var(--line);align-items:start'},
+    el('div',{className:'grow',style:'min-width:0'},el('strong',{textContent:daysText(s.plan.days)+', '+s.plan.time}),el('div',{style:'overflow-wrap:anywhere',textContent:s.plan.text.slice(0,140)}),
+      el('small',{textContent:s.problem?'Lần gần nhất không chạy được: '+s.problem:s.enabled?'Lần tới '+new Date(s.next_at).toLocaleString('vi-VN',{weekday:'short',day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+', trong '+s.title:'Đang tạm dừng'})),
+    el('button',{type:'button',textContent:s.enabled?'Tạm dừng':'Chạy lại',onclick:sayPlans(async()=>drawPlans(await api('/schedules/'+s.id,'PATCH',{enabled:!s.enabled})))}),
+    el('button',{type:'button',className:'del',textContent:'Xóa',onclick:sayPlans(async()=>drawPlans(await api('/schedules/'+s.id,'DELETE')))}))));
+}
+const planBody=()=>({targets,models,squad:['','plan'].includes($('squad').value)?'':$('squad').value,web:$('web').getAttribute('aria-pressed')==='true'});
+const showPlans=guard(async()=>{drawPlans(await api('/schedules'));const how=planBody();$('plan-text').value=$('text').value.trim();$('plans-status').textContent='';
+  $('plan-how').textContent='Theo lựa chọn hiện tại ở ô chat: '+(how.targets.map(t=>NAMES[t]).join(', ')||'chưa chọn AI')+(how.squad?', cả đội':'')+(how.web?', có tìm trên web':', không tìm trên web')+'.';$('plans').showModal()});
+$('plans-open').onclick=()=>showPlans();$('plans-close').onclick=()=>$('plans').close();
+$('plans-form').onsubmit=e=>{e.preventDefault();sayPlans(async()=>{const text=$('plan-text').value.trim(),how=planBody();
+  if(!text)throw Error('Hãy ghi việc cần làm.');if(!onDays.length)throw Error('Hãy chọn ít nhất một ngày.');if(!how.targets.length)throw Error('Hãy chọn ít nhất một AI ở ô chat.');
+  drawPlans(await api('/sessions/'+current+'/schedules','POST',{text,...how,days:onDays,time:$('plan-time').value}));if($('text').value.trim()===text){$('text').value='';ready()}$('plan-text').value='';$('plans-status').textContent='Đã đặt lịch.'})()};
+// A scheduled message starts by itself, so look now and then
+let ran=null;
+const lookPlans=async()=>{try{const all=await api('/schedules'),fresh=ran&&all.filter(s=>s.last_at&&ran[s.id]!==s.last_at)||[];ran=Object.fromEntries(all.map(s=>[s.id,s.last_at]));
+  for(const s of fresh)if(s.session_id===current){if(!busy)await refresh()}else away.add(s.session_id)}catch{}};
+lookPlans();setInterval(lookPlans,15000);
 // The company profile is one pinned entry of the shared memory
 const COMPANY=[['Tên và lĩnh vực','Tiệm trà Sao Mai, chuỗi 5 cửa hàng trà sữa tại Đà Nẵng'],['Khách hàng','sinh viên và nhân viên văn phòng 18 đến 30 tuổi'],['Sản phẩm và giá','trà sữa 25.000 đến 45.000 đ'],['Giọng văn','thân thiện, ngắn gọn, xưng "mình"'],['Quy ước số liệu','đơn vị đồng, năm tài chính từ tháng 1'],['Điều cần tránh','không so sánh trực tiếp với đối thủ']],MARK='Hồ sơ doanh nghiệp. ';
 let company=null;
@@ -656,7 +700,7 @@ const setSquad=id=>{$('squad').value=id;keep('squad',id);$('status').textContent
 // name: [description, action]. A command with a list in LISTS opens that list instead.
 const COMMANDS={model:['Chọn model cho Claude, GPT, Gemini'],project:['Chọn dự án trong thư mục đã cấp quyền'],folder:['Cấp hoặc gỡ quyền thư mục trên máy',()=>showPlace()],
   plan:['Chỉ lập kế hoạch, bạn duyệt rồi mới làm',()=>setSquad('plan')],rules:['Viết hoặc cập nhật AGENTS.md, quy tắc dự án cho các AI',()=>writeRules()],
-  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],samples:['Mẫu việc cho tài chính, bán hàng, marketing, nhân sự…',()=>showGallery()],web:['Bật hoặc tắt tìm trên web',()=>$('web').click()],company:['Hồ sơ doanh nghiệp cho mọi AI',()=>$('company-open').click()],export:['Lưu cuộc trò chuyện thành tệp Markdown',()=>exportChat()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
+  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],schedule:['Giao việc lặp lại theo ngày và giờ',()=>showPlans()],samples:['Mẫu việc cho tài chính, bán hàng, marketing, nhân sự…',()=>showGallery()],web:['Bật hoặc tắt tìm trên web',()=>$('web').click()],company:['Hồ sơ doanh nghiệp cho mọi AI',()=>$('company-open').click()],pdf:['In cả cuộc trò chuyện hoặc lưu PDF',()=>print1()],export:['Lưu cuộc trò chuyện thành tệp Markdown',()=>exportChat()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
 const LISTS={
   model:{load:()=>loadModels(),rows:add=>{for(const p of Object.keys(NAMES))if($('pick-'+p)&&!$('pick-'+p).disabled)for(const c of [{id:'',name:'Mặc định của CLI'},...(catalog[p]||[])])add(NAMES[p],c.name,(models[p]||'')===c.id?'đang dùng':c.id!==c.name?c.id:'',()=>useModel(p,c.id),p)}},
   project:{load:()=>loadProjects(),rows:add=>{for(const g of grants)for(const p of g.projects)add(g.path,p.name,workspace&&same(workspace.path,p.path)?'đang mở':p.git?'Git':'',guard(()=>{const {access,commands}=remembered(p.path);return openProject(p.path,access,access==='run'?commands:[])}));

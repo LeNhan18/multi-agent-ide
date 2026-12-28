@@ -18,6 +18,7 @@ from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Pr
 from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
+from backend.app.chat.schedules import LIMIT, Plan, Schedule, Schedules
 from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 from backend.app.chat.runs import Run, RunEvent, Squad, Usage, squads
 from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
@@ -60,6 +61,10 @@ class RewindView(BaseModel):
     text: str
     files: list[str]
     note: str
+
+
+class SwitchRequest(BaseModel):
+    enabled: bool
 
 
 class AnswerRequest(BaseModel):
@@ -498,6 +503,38 @@ async def cancel(session: Session = Depends(known), chat: ChatHub = Depends(hub)
 @router.get("/search")
 async def search(q: str, chat: ChatHub = Depends(hub)) -> list[Found]:
     return [Found(id=s.id, title=s.title, text=text) for s, text in await asyncio.to_thread(chat.store.search, q[:200])]
+
+
+def planned(request: Request) -> Schedules:
+    return request.app.state.schedules
+
+
+@router.get("/schedules")
+async def list_schedules(schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    return schedules.list()
+
+
+@router.post("/sessions/{session_id}/schedules", status_code=201)
+async def add_schedule(body: Plan, session: Session = Depends(known), schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    if body.squad and body.squad not in squads():
+        raise HTTPException(422, "Không có đội này.")
+    if len(schedules.list()) >= LIMIT:
+        raise HTTPException(409, f"Đã có {LIMIT} lịch. Hãy xóa bớt.")
+    schedules.add(session.id, body)
+    return schedules.list()
+
+
+@router.patch("/schedules/{schedule_id}")
+async def switch_schedule(schedule_id: int, body: SwitchRequest, schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    if not schedules.enable(schedule_id, body.enabled):
+        raise HTTPException(404, "Không tìm thấy lịch.")
+    return schedules.list()
+
+
+@router.delete("/schedules/{schedule_id}")
+async def delete_schedule(schedule_id: int, schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    schedules.delete(schedule_id)
+    return schedules.list()
 
 
 @router.get("/usage")

@@ -87,13 +87,15 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Tell the AIs about your business once.** **Hồ sơ doanh nghiệp** (Company profile) in the memory panel, or `/company`, holds your products, customers, tone of voice and number conventions. Every AI reads it in every conversation.
 
+**Have work repeat.** **Việc định kỳ** (Scheduled work) in the memory panel, or `/schedule`, sends a message on the days and time you choose, for example a news summary every weekday at 8:00. It runs only while AI Office is open. A time missed while it was closed is made up once.
+
 **Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
 
 **Compare answers.** When several AIs answered, click one under **So sánh và chốt một câu trả lời** (Compare and settle) and it weighs the answers and gives one.
 
-**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
+**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. **In, lưu PDF** (Print, save as PDF) under a reply prints just that reply as a clean page, and `/pdf` prints the whole conversation. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
 
 **Notifications.** Click **Báo khi AI làm xong** (Tell me when the AIs finish) at the bottom of the menu to be told when a reply is ready while you are in another window.
 
@@ -116,6 +118,7 @@ Type `/` in the text box. Keep typing to filter, move with the arrow keys and pr
 | `/folder` | Grant or withdraw access to a folder on this computer |
 | `/permission` | Change what the AIs may do in the open project |
 | `/samples` | Task templates by field |
+| `/schedule` | Give work that repeats on chosen days |
 | `/web` | Turn web search on or off |
 | `/company` | Edit the company profile |
 | `/plan` | Get a plan to approve before anything is changed |
@@ -124,6 +127,7 @@ Type `/` in the text box. Keep typing to filter, move with the arrow keys and pr
 | `/file` | Attach files or images |
 | `/skills` | Install and manage skills |
 | `/tools` | Word, Excel, PowerPoint, PDF and Notion |
+| `/pdf` | Print the conversation or save it as a PDF |
 | `/export` | Save the conversation as a Markdown file |
 | `/new` | Start a new conversation |
 | `/skill-name your request` | Use that skill for this message |
