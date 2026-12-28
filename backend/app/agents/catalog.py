@@ -52,7 +52,7 @@ TOOL_PERMISSIONS: dict[str, Permission] = {
     "excel_read": Permission.READ,
     "powerpoint_read": Permission.READ,
     "pdf_read": Permission.READ,
-    "notion_rows": Permission.READ,
+    "notion_rows": Permission.EXTERNAL,
     "word_read": Permission.READ,
     "apply_search_replace_diff": Permission.WRITE_DRAFT,
     "write_file": Permission.WRITE_DRAFT,
