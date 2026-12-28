@@ -614,6 +614,7 @@ async def test_squad_divides_reviews_and_delivers(chat, clis, tmp_path):
     assert (tool.label, tool.detail, tool.provider) == ("Đọc tệp", "a.txt", "claude")
     assert sum(e.tokens for e in events) > 0 and "đúng là bản đã duyệt" in events[-2].detail
     assert published and published[-1].payload["status"] == "done"
+    assert next(e.detail for e in events if e.kind == "done" and e.role == 4) == "phạm vi"
     assert {e.detail for e in events if e.kind == "done" and e.role == 1} == {"nhận xét"}
     review = clis("codex")[-1]
     assert "+sửa bởi claude" in review["prompt"] and "read-only" in review["args"] and review["cwd"] != str(folder)
