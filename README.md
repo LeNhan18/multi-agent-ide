@@ -47,6 +47,25 @@ The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then ope
 
 With no custom MCP configuration, select the first agent in **Vận hành chung** and open **Công cụ** to use Word in `.ai-office/word`. Put DOCX files in that folder and use **Tải công cụ**. The launcher keeps the workspace and backend log under `.ai-office/`. AI planning, Notion and Outlook use the server credentials described below.
 
+## Shared chat
+
+`run.bat` also serves <http://127.0.0.1:8000/chat>: one conversation and one memory for Claude, GPT and Gemini. It runs the official CLIs with your own sign-in and uses no API key. Install and sign in to the ones you want: `claude` (then `/login`), `codex login`, `agy`.
+
+- Pick one or more assistants per message. Each receives the same history and memory, so switching mid-conversation keeps the thread. Assistants asked together answer independently.
+- An assistant saves a lasting fact when you state one. Add or delete entries in **Bộ nhớ chung**.
+- Long conversations are folded into a summary by the first selected assistant.
+- Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
+- API-key variables are removed from the CLI processes. They start in an empty folder: Claude has no tools, Codex uses its read-only sandbox, and Antigravity uses its terminal sandbox.
+
+To use the same memory inside the CLIs themselves, register the MCP server (`memory_search`, `memory_save`, `chat_history`) with the full path to this repository's Python:
+
+```bash
+claude mcp add --scope user shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.exe -m backend.app.chat.mcp_server
+codex mcp add shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.exe -m backend.app.chat.mcp_server
+```
+
+For `agy`, add the same command and arguments to its MCP configuration.
+
 ## AI Office Workflow Lab
 
 Start the loopback-only demo server with Node.js 22 or later:

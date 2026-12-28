@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chat chung</title>
+<style>
+/* One column of talk; each assistant keeps one colour on its name, its picker and its edge. */
+:root{--bg:#f3f5f7;--panel:#fff;--fg:#18212b;--muted:#5b6875;--line:#d7dde3;--me:#e2e9f0;--action:#1d4f73;--on-action:#fff;
+--claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a}
+@media(prefers-color-scheme:dark){:root{--bg:#12171c;--panel:#1a2128;--fg:#e4eaf0;--muted:#98a5b2;--line:#303a44;--me:#26323d;
+--action:#8fc3e6;--on-action:#0e1a24;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr) 290px}
+aside{background:var(--panel);padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px;min-width:0}
+#left{border-right:1px solid var(--line)}#right{border-left:1px solid var(--line)}
+h1,h2{font-size:16px;margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button:hover{border-color:var(--muted)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+.primary{background:var(--action);color:var(--on-action);border-color:var(--action);font-weight:600}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+li{display:flex;gap:4px;align-items:start;min-width:0}
+li>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.open{text-align:left;border-color:transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.open[aria-current=true]{background:var(--me);font-weight:600}
+.del{border-color:transparent;color:var(--muted);padding:6px 8px}
+#memories li{border-bottom:1px solid var(--line);padding:6px 0;font-size:14px}
+small,.hint{color:var(--muted);font-size:13px;margin:0}
+main{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;height:100vh;height:100dvh}
+#log{overflow:auto;padding:24px 20px}
+#log>*{max-width:760px;margin:0 auto 18px}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg b{display:block;font-size:14px;color:var(--c)}
+.msg.user{background:var(--me);border-radius:8px;padding:10px 14px}
+.msg.error{color:var(--bad)}
+.msg pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;white-space:pre;font:14px/1.5 Consolas,ui-monospace,monospace;margin:8px 0}
+.claude{--c:var(--claude)}.gpt{--c:var(--gpt)}.gemini{--c:var(--gemini)}.user{--c:var(--muted)}
+form#send{border-top:1px solid var(--line);background:var(--panel);padding:14px 20px}
+form#send>*{max-width:760px;margin:0 auto}
+textarea{width:100%;display:block;resize:vertical;min-height:76px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg)}
+input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--bg)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:10px}
+.pick{display:inline-flex;gap:6px;align-items:center;color:var(--c);font-weight:600;padding:4px 6px}
+.pick input{accent-color:var(--c);width:17px;height:17px}
+.grow{flex:1}
+#status{min-height:1.5em;font-size:14px;color:var(--muted);padding-top:6px}
+.toggle{display:none}
+@media(max-width:1050px){body{grid-template-columns:220px minmax(0,1fr)}#right{position:fixed;inset:0 0 0 auto;width:min(320px,100%);z-index:2;display:none}#right.show{display:flex}.toggle{display:inline-block}}
+@media(max-width:680px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#left{border:0;border-bottom:1px solid var(--line);max-height:26vh}main{height:auto;min-height:0}#log{padding:16px}form#send{padding:12px 16px}}
+</style>
+</head>
+<body>
+<aside id="left">
+  <h1>Chat chung</h1>
+  <button class="primary" id="new" type="button">Cuộc trò chuyện mới</button>
+  <ul id="sessions"></ul>
+</aside>
+<main>
+  <div id="log" aria-live="polite"></div>
+  <form id="send">
+    <textarea id="text" aria-label="Tin nhắn" placeholder="Nhắn cho các AI đã chọn. Enter để gửi, Shift+Enter để xuống dòng"></textarea>
+    <div class="row">
+      <span id="picks" class="row" style="padding:0" role="group" aria-label="AI trả lời"></span>
+      <span class="grow"></span>
+      <button type="button" class="toggle" id="toggle">Bộ nhớ</button>
+      <button type="button" id="stop" hidden>Dừng</button>
+      <button class="primary" id="go">Gửi</button>
+    </div>
+    <div id="status" role="status"></div>
+  </form>
+</main>
+<aside id="right">
+  <div class="row" style="padding:0"><h2 class="grow">Bộ nhớ chung</h2><button type="button" class="toggle" id="close">Đóng</button></div>
+  <p class="hint">Cả ba AI đều đọc được trong mọi cuộc trò chuyện.</p>
+  <form id="remember"><input type="text" id="fact" maxlength="1000" aria-label="Điều cần nhớ" placeholder="Thêm điều cần nhớ rồi Enter"></form>
+  <ul id="memories"></ul>
+  <h2>Model</h2>
+  <p class="hint">Để trống thì dùng model mặc định của CLI.</p>
+  <div id="models" style="display:grid;gap:8px"></div>
+</aside>
+<script>
+const $=id=>document.getElementById(id), NAMES={claude:'Claude',gpt:'GPT',gemini:'Gemini',user:'Bạn'};
+const saved=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let current=null, drawn='', busy=false, timer=0, targets=saved('targets')||['claude'], models=saved('models')||{};
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+async function api(path,method='GET',body){
+  const r=await fetch('/api/chat'+path,{method,headers:{'X-AI-Office':'1',...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:'Yêu cầu không hợp lệ ('+r.status+').')}
+  return r.status===204?null:r.json();
+}
+const guard=fn=>async(...a)=>{try{return await fn(...a)}catch(e){$('status').textContent=e instanceof TypeError?'Mất kết nối tới backend. Kiểm tra cửa sổ run.bat.':e.message}};
+// Text only: replies are never inserted as HTML. Fenced code becomes <pre>.
+function body(text){return text.split(/```[^\n`]*\n([\s\S]*?)```/).map((part,i)=>i%2?el('pre',{textContent:part}):part.replace(/^\n+|\n+$/g,''))}
+function draw(view){
+  const key=JSON.stringify([view.session.id,view.messages.length,view.waiting]);
+  busy=view.waiting.length>0;$('stop').hidden=!busy;$('go').disabled=busy;
+  if(key===drawn)return;drawn=key;
+  const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
+  log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{textContent:NAMES[m.author]}),...body(m.text))));
+  if(!view.messages.length)log.append(el('p',{className:'hint',textContent:'Chọn một hoặc nhiều AI bên dưới rồi gửi tin nhắn. Đổi AI giữa chừng vẫn giữ nguyên mạch chuyện.'}));
+  $('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
+  if(end||busy)log.scrollTop=log.scrollHeight;
+}
+const refresh=guard(async()=>{
+  clearTimeout(timer);const id=current;if(!id)return;
+  const was=busy;let view;
+  try{view=await api('/sessions/'+id)}finally{if(id===current&&busy)timer=setTimeout(refresh,1500)}
+  if(id!==current)return;
+  draw(view);clearTimeout(timer);
+  if(busy)timer=setTimeout(refresh,1500);else if(was){await listSessions();await listMemories()}
+});
+async function listSessions(){
+  const all=await api('/sessions');
+  if(!all.some(s=>s.id===current))current=all[0]?.id||null;
+  $('sessions').replaceChildren(...all.map(s=>{
+    const open=el('button',{type:'button',className:'open',textContent:s.title,title:s.title,onclick:()=>select(s.id)});
+    open.setAttribute('aria-current',s.id===current);
+    let armed=false;const del=el('button',{type:'button',className:'del',textContent:'Xóa'});
+    del.onclick=guard(async()=>{if(!armed){armed=true;del.textContent='Chắc chưa?';setTimeout(()=>{armed=false;del.textContent='Xóa'},3000);return}
+      await api('/sessions/'+s.id,'DELETE');drawn='';await listSessions();if(current)await refresh();else await create()});
+    return el('li',{},open,del)}));
+  keep('current',current);
+}
+const select=guard(async id=>{current=id;drawn='';busy=false;await listSessions();await refresh()});
+const create=guard(async()=>{const s=await api('/sessions','POST');await select(s.id);$('text').focus()});
+async function listMemories(){
+  const all=await api('/memories');
+  $('memories').replaceChildren(...all.map(m=>el('li',{},el('span',{},m.text,el('br'),el('small',{textContent:'từ '+(NAMES[m.source]||m.source)})),
+    el('button',{type:'button',className:'del',textContent:'Xóa',onclick:guard(async()=>{await api('/memories/'+m.id,'DELETE');await listMemories()})}))));
+}
+$('new').onclick=create;
+$('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
+$('stop').onclick=guard(async()=>{await api('/sessions/'+current+'/cancel','POST');await refresh()});
+$('text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').requestSubmit()}};
+$('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
+  const text=$('text').value.trim();if(!text||busy)return;
+  if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
+  busy=true;$('go').disabled=true;
+  try{await api('/sessions/'+current+'/messages','POST',{text,targets,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
+  catch(err){busy=false;$('go').disabled=false;throw err}
+  $('text').value='';await refresh();
+})()};
+$('remember').onsubmit=e=>{e.preventDefault();guard(async()=>{const text=$('fact').value.trim();if(!text)return;await api('/memories','POST',{text});$('fact').value='';await listMemories()})()};
+guard(async()=>{
+  const providers=await api('/providers');
+  targets=targets.filter(t=>providers.some(p=>p.id===t&&p.installed));
+  if(!targets.length)targets=providers.filter(p=>p.installed).slice(0,1).map(p=>p.id);
+  for(const p of providers){
+    const box=el('input',{type:'checkbox',id:'pick-'+p.id,checked:targets.includes(p.id),disabled:!p.installed});
+    box.onchange=()=>{targets=providers.map(x=>x.id).filter(id=>$('pick-'+id).checked);keep('targets',targets)};
+    $('picks').append(el('label',{className:'pick '+p.id,title:p.installed?'':'Chưa tìm thấy lệnh '+p.command},box,NAMES[p.id]+(p.installed?'':' (chưa cài)')));
+    const input=el('input',{type:'text',id:'model-'+p.id,value:models[p.id]||'',onchange:()=>{models[p.id]=input.value.trim();keep('models',models)}});
+    $('models').append(el('label',{className:p.id},NAMES[p.id],input));
+  }
+  current=saved('current');await listSessions();await listMemories();
+  if(current)await refresh();else await create();
+})();
+</script>
+</body>
+</html>

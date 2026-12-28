@@ -7,8 +7,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 
+from backend.app.api.chat import page_router as chat_page_router
+from backend.app.api.chat import router as chat_router
 from backend.app.api.mcp import router as mcp_router
 from backend.app.api.orchestration import router as orchestration_router
+from backend.app.chat.cli import CLIRunner
+from backend.app.chat.hub import ChatHub
+from backend.app.chat.store import ChatStore
 from backend.app.core.bus import EventBus
 
 DEFAULT_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080"
@@ -19,13 +24,18 @@ SESSION_TOKEN = os.environ.get("AI_OFFICE_SESSION_TOKEN") or secrets.token_urlsa
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.bus = EventBus()
+    store = ChatStore()
+    app.state.chat = ChatHub(store, CLIRunner(store.path.parent / "chat-workdir"))
     print(f"[multi-agent-ide] session token: {SESSION_TOKEN}")
     yield
+    await app.state.chat.close()
 
 
 app = FastAPI(title="Multi-Agent IDE", lifespan=lifespan)
 app.include_router(mcp_router)
 app.include_router(orchestration_router)
+app.include_router(chat_router)
+app.include_router(chat_page_router)
 
 
 @app.get("/health")
