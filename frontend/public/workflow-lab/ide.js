@@ -3,27 +3,40 @@
 const navigation = document.querySelector('.ide-nav');
 const panes = [...document.querySelectorAll('[data-pane]')];
 const buttons = [...navigation.querySelectorAll('[data-ide]')];
+const pages = {
+ overview: ['Tổng quan', 'Trạng thái dịch vụ, công việc và đội agent'],
+ editor: ['Dự án & Soạn thảo', 'Mở thư mục, sửa tệp và nhờ trợ lý kiểm tra'],
+ chat: ['Chat chung', 'Một cuộc trò chuyện, bộ nhớ và kỹ năng cho Claude, GPT và Gemini'],
+ board: ['Bảng công việc', 'Kế hoạch, tiến độ và bằng chứng kiểm chứng'],
+ handoffs: ['Bàn giao agent', 'Giao việc cho agent trên máy, mỗi việc một worktree riêng'],
+ agents: ['Đội agent', 'Model, kỹ năng, công cụ và nhật ký của từng agent'],
+ network: ['Mạng agent', 'Xem các agent phối hợp và chọn công cụ'],
+ settings: ['Kết nối', 'Tài khoản và API key dùng cho các trợ lý'],
+};
 function showPane(name) {
  for (const pane of panes) pane.hidden = pane.dataset.pane !== name;
  for (const button of buttons) button.setAttribute('aria-pressed', button.dataset.ide === name);
- if (name === 'settings' || name === 'agents') {
-  const advanced = document.getElementById('ide-advanced');
-  if (advanced) advanced.open = true;
- }
+ document.getElementById('page-title').textContent = pages[name][0];
+ document.getElementById('page-note').textContent = pages[name][1];
+ document.title = pages[name][0] + ' · AI Office';
+ document.body.classList.remove('nav-open');
+ scrollTo(0, 0);
+ document.dispatchEvent(new CustomEvent('office-pane', {detail: name}));
 }
+window.officeShell = {show: showPane};
+document.getElementById('nav-toggle').onclick = () => document.body.classList.toggle('nav-open');
+document.getElementById('nav-shade').onclick = () => document.body.classList.remove('nav-open');
 for (const button of buttons) button.onclick = () => showPane(button.dataset.ide);
 
 const editor = document.getElementById('ide-editor');
 editor.innerHTML = `
  <div class="project-intro">
   <div class="project-intro-copy">
-   <h1>Làm việc với dự án</h1>
-   <p id="project-intro-note" class="muted">Mở thư mục, chọn tệp và cho trợ lý biết bạn muốn làm gì.</p>
+   <p id="project-intro-note" class="muted"></p>
   </div>
   <div class="actions"><button class="primary" id="ide-project" type="button">Mở thư mục dự án</button><button id="ide-close-project" type="button" hidden>Đóng dự án</button></div>
  </div>
- <details class="project-draft-options" id="project-drafts" open><summary>Soạn tệp nhanh trong trình duyệt</summary></details>
- <div class="ide-editor-grid" id="project-grid" hidden>
+ <div class="ide-editor-grid" id="project-grid">
   <aside class="ide-files" aria-label="Danh sách tệp">
    <div class="actions" id="ide-draft-actions"><button id="ide-add" type="button">${window.officeIcons.svg('plus')}Tệp</button><button id="ide-import" type="button">Mở tệp</button></div>
    <input type="file" id="ide-file" hidden accept=".txt,.md,.json,.yaml,.yml,.csv,.js,.ts,.html,.css,.py,.toml,.xml,.sql,.log,text/plain">
@@ -102,12 +115,9 @@ function resetAssistant() {
  by('project-run').disabled = false;
 }
 function syncProjectView() {
- by('project-grid').hidden = !project && !by('project-drafts').open;
- by('project-drafts').hidden = Boolean(project);
  by('project-assistant').hidden = !projectFile;
- by('project-intro-note').textContent = project ? 'Đang mở ' + project.name : 'Mở thư mục, chọn tệp và cho trợ lý biết bạn muốn làm gì.';
+ by('project-intro-note').textContent = project ? 'Đang mở ' + project.name : 'Đang soạn tệp nháp trong trình duyệt. Mở thư mục để làm việc với tệp trên máy.';
 }
-by('project-drafts').ontoggle = syncProjectView;
 const skillButtons = [...document.querySelectorAll('[data-skill]')];
 function selectSkill(name) {
  skill = name;
@@ -471,5 +481,5 @@ window.addEventListener('beforeunload', event => {
 });
 render();
 syncProjectView();
-showPane('editor');
+syncProjectView();
 })();

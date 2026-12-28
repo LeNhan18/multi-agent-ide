@@ -3,12 +3,14 @@ import handler from './handler.mjs';
 import { createChatGPTAccounts } from './chatgpt-accounts.mjs';
 import { createHandoffs } from './handoffs.mjs';
 import { createLogos } from './logos.mjs';
+import { createStatus } from './status.mjs';
 
 const host = '127.0.0.1';
 const port = Number(process.env.WORKFLOW_LAB_PORT || 8080);
 const origin = 'http://' + host + ':' + port;
 const handoffs = createHandoffs(origin);
 const logos = createLogos();
+const status = createStatus();
 
 let accounts;
 const server = createServer(async (incoming, outgoing) => {
@@ -50,7 +52,9 @@ const server = createServer(async (incoming, outgoing) => {
       options.body = Buffer.concat(chunks);
     }
     const request = new Request(url, options);
-    const response = request.method === 'GET' && url.pathname.startsWith('/logos/')
+    const response = request.method === 'GET' && url.pathname === '/api/local/status'
+      ? await status()
+      : request.method === 'GET' && url.pathname.startsWith('/logos/')
       ? await logos(url.pathname.slice('/logos/'.length))
       : url.pathname === '/api/local/handoffs'
       ? await handoffs(request, url)

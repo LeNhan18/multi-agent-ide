@@ -45,7 +45,7 @@ Install Python 3.11+ and Node.js 22+, then double-click `run.bat` in the reposit
 
 The launcher starts FastAPI at port 8000 and Workflow Lab at port 8080, then opens <http://127.0.0.1:8080/workflow-lab/>. Press Ctrl+C to stop both servers. For port conflicts, set `AI_OFFICE_BACKEND_PORT` or `WORKFLOW_LAB_PORT` before running.
 
-With no custom MCP configuration, select **Chuyên viên vận hành** in **Vận hành chung** under **Agent** and open **Công cụ** to use Word in `.ai-office/word`. Put DOCX files in that folder and use **Tải công cụ**. The launcher keeps the workspace and backend log under `.ai-office/`. AI planning, Notion and Outlook use the server credentials described below.
+With no custom MCP configuration, select **Chuyên viên vận hành** in **Vận hành chung** under **Đội agent** and open **Công cụ** to use Word in `.ai-office/word`. Put DOCX files in that folder and use **Tải công cụ**. The launcher keeps the workspace and backend log under `.ai-office/`. AI planning, Notion and Outlook use the server credentials described below.
 
 ## Shared chat
 
@@ -77,7 +77,7 @@ Start the loopback-only demo server with Node.js 22 or later:
 node frontend/workflow-lab-server/local.mjs
 ```
 
-Open <http://127.0.0.1:8080/workflow-lab/>. The task board starts empty and reads previously saved browser data. Under **Agent**, choose a squad and an agent to set its model, read its skills and constraints, and use its tools.
+Open <http://127.0.0.1:8080/workflow-lab/>. The task board starts empty and reads previously saved browser data. **Tổng quan** shows the state of the backend, AI connections, MCP tools, tasks, shared chat and squads. **Chat chung** opens the shared chat inside the app. Under **Đội agent**, choose a squad and an agent to set its model, read its skills and constraints, and use its tools.
 
 The short task form works without credentials. To enable AI planning, provide `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` in the server process environment. The key is read on the server. Keep this local server bound to loopback. The optional `WORKFLOW_LAB_PORT` defaults to 8080.
 
@@ -99,7 +99,7 @@ The local board and worktrees live in the OS user's application data. This featu
 
 The **Soạn thảo** tab edits text files and saves them in the current browser. Use **Mở tệp** to import a local file and **Tải xuống** to export a copy.
 
-Paste a shared OpenAI, Anthropic or Gemini key under **Cài đặt**. For an agent-specific key, select the agent under **Agent**, open **Model & kết nối**, then choose **Dùng key riêng cho agent**. Pasted keys live in page memory and reset on reload. The server uses them for the current provider request. Environment-based keys remain available as a fallback for the selected connection type.
+Paste a shared OpenAI, Anthropic or Gemini key under **Kết nối**. For an agent-specific key, select the agent under **Đội agent**, open **Model & kết nối**, then choose **Dùng key riêng cho agent**. Pasted keys live in page memory and reset on reload. The server uses them for the current provider request. Environment-based keys remain available as a fallback for the selected connection type.
 
 ### Sign in with ChatGPT on localhost
 

@@ -4,12 +4,8 @@
 const {slots,profiles}=window.officeSquads;
 const FLOW=[4,5,0,1,2,3]; // order of work: intake, specialist, produce, review, deliver, audit
 const host=document.getElementById('agents');
-host.innerHTML=`<div class="agents-head"><div><h1>Agent</h1><p class="muted">Chọn agent để đặt model, xem kỹ năng và dùng công cụ.</p></div><label>Đội theo ngành <select id="agent-squad"></select></label></div>
-<div class="agent-picks" id="agent-picks" role="group" aria-label="Chọn agent"></div>
-<div class="agent-details">
-<details class="panel" id="agent-model-panel"><summary>Model &amp; kết nối</summary><div id="agent-model-config"></div></details>
-<details class="panel"><summary>Kỹ năng và ràng buộc</summary><dl id="agent-policy"></dl></details>
-</div>`;
+host.innerHTML=`<label class="agent-squad">Đội theo ngành <select id="agent-squad"></select></label>
+<div class="agent-picks" id="agent-picks" role="group" aria-label="Chọn agent"></div>`;
 const by=id=>document.getElementById(id),squad=by('agent-squad'),picks=by('agent-picks');
 for(const [key,[label]] of Object.entries(profiles))squad.add(new Option(label,key));
 function select(role){
@@ -34,6 +30,7 @@ function loadSquad(){
  }));
  select(0);
 }
+window.officeAgents={select(key,role){squad.value=key;loadSquad();select(role);}};
 squad.onchange=loadSquad;
 loadSquad();
 })();
