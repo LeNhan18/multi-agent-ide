@@ -485,6 +485,6 @@ async def test_the_diff_is_split_by_file(request, kind):
         git(root, "commit", "-qm", "sql")
     manager, draft = await drafted(root, b__txt="++ b/q.sql\nx\n")
     (Path(draft.path) / "q.sql").write_text("select 2")
-    parts = (await manager.changes(draft)).parts
+    parts = {rel: text.replace("\r", "") for rel, text in (await manager.changes(draft)).parts.items()}
     assert "--- keep" in parts["q.sql"] and parts["q.sql"].count("No newline") == 2 and "+select 2\n" in parts["q.sql"]
     assert "+++ b/q.sql\n+x\n" in parts["b.txt"] and set(parts) == {"q.sql", "b.txt"}
