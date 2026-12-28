@@ -65,7 +65,7 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
 .files{display:flex;gap:8px;flex-wrap:wrap}.files:empty{display:none}
 .chip{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--panel);font-size:14px;max-width:240px}
 .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip img{width:52px;height:52px;object-fit:cover;border-radius:4px}.chip button{border:0;padding:2px 4px}
-form#send>.files{margin-bottom:8px}.msg .files{margin-top:8px}
+#card>.files{padding:8px 10px 0}.msg .files{margin-top:8px}
 #slash{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--panel);margin-bottom:8px}
 #slash div{padding:7px 12px;cursor:pointer;display:flex;gap:8px;justify-content:space-between}#slash div[aria-selected=true]{background:var(--me)}
 #slash div>span{white-space:nowrap}#slash div>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#slash p{margin:0;padding:8px 12px 2px;font-size:13px;font-weight:600}#slash small{margin:0}.pick small{margin:0;display:inline}
@@ -120,6 +120,9 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
 #tool-list{gap:0}.tool-card,#tool-list li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.tool-card form{flex:1 0 100%;display:grid;gap:8px}.tool-card ol{display:grid;gap:3px;margin:0;padding-left:1.4em}.tool-card ol li{display:list-item;list-style:decimal}.tool-card a{color:var(--action)}
 .state{font-size:12px;border-radius:99px;padding:2px 9px;background:var(--me)}.state.off{background:none;border:1px solid var(--line);color:var(--muted)}#notion-key{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--bg)}
 .go-plan{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.live>div::after{content:'';display:inline-block;width:7px;height:7px;margin-left:4px;border-radius:50%;background:var(--c);animation:beat 1s infinite alternate}@keyframes beat{to{opacity:.2}}@media(prefers-reduced-motion:reduce){.live>div::after{animation:none}}
+.found{white-space:normal}.found span,.found small{display:block;overflow:hidden;text-overflow:ellipsis}.found small{font-weight:400;max-height:2.9em}
+#usage{width:100%;border-collapse:collapse;font-size:14px}#usage td,#usage th{text-align:right;padding:4px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}#usage :is(td,th):first-child{text-align:left}
 /* Messages */
 .msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:14px 14px 4px 14px;padding:9px 14px;max-width:88%;white-space:pre-wrap}
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
@@ -140,7 +143,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
   <button class="primary" id="new" type="button">Cuộc trò chuyện mới</button>
   <button type="button" id="skills-open">Quản lý kỹ năng</button>
   <button type="button" id="tools-open">Word, Excel, Notion…</button>
-  <input type="text" id="find" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm cuộc trò chuyện">
+  <input type="text" id="find" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm trong các cuộc trò chuyện">
   <ul id="sessions"></ul>
 </aside>
 <main>
@@ -159,6 +162,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
     <input type="file" id="picker" multiple hidden>
     <div id="card">
       <div id="picks" role="group" aria-label="AI trả lời"></div>
+      <div class="files" id="queue"></div>
       <div class="files" id="pending"></div>
       <textarea id="text" rows="2" aria-label="Tin nhắn" placeholder="Nhắn cho AI, gõ @ để chỉ tệp, / để mở lệnh" title="Enter để gửi, Shift+Enter để xuống dòng" aria-controls="slash"></textarea>
       <div class="tools">
@@ -182,6 +186,9 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
   <h2>Model</h2>
   <p class="hint">Gõ /model trong ô chat để chọn nhanh. Để trống thì dùng model mặc định của CLI.</p>
   <div id="models" style="display:grid;gap:8px"></div>
+  <h2>Mức dùng</h2>
+  <table id="usage"></table>
+  <p class="hint">Số token do các CLI báo, tính cả phần đọc lại từ bộ nhớ đệm. Giới hạn của từng gói xem ở trang của hãng.</p>
 </aside>
 <dialog id="place" aria-labelledby="place-title"><form class="dlg" id="place-form">
   <div class="row" style="padding:0"><h2 id="place-title" class="grow">Thư mục và dự án</h2><button type="button" id="place-close">Đóng</button></div>
@@ -293,12 +300,22 @@ const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textCont
   ...(rewindable.has(m.id)&&!busy?[backButton(m)]:[]),
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
 // The send button is live only when a message can go out, and says what is missing
-function ready(){const none=!document.querySelector('#picks input:checked');$('stop').hidden=!busy;$('go').hidden=busy;$('go').disabled=busy||none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':'Gửi (Enter)';
+function ready(){const none=!document.querySelector('#picks input:checked');$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
   const box=$('text');box.style.height='auto';box.style.height=Math.max(60,box.scrollHeight)+'px'}
+// Replies while they are being written, one block each, below the finished messages
+function drawLive(view){
+  const log=$('log'),pieces=Object.entries(view.live||{});
+  for(const old of log.querySelectorAll('.live'))if(!pieces.some(([p])=>p===old.dataset.by))old.remove();
+  for(const [p,text] of pieces){let box=log.querySelector('.live[data-by='+p+']');
+    if(!box){box=el('div',{className:'msg live '+p},el('b',{},mascot(p),NAMES[p]),el('div',{}));box.dataset.by=p;log.append(box)}
+    if(box.dataset.text!==text){box.dataset.text=text;box.lastElementChild.replaceChildren(...body(text,true))}}
+}
 const followPlan=guard(async m=>{
   if(workspace?.access==='read'){await showPlace('edit');$('place-status').textContent='Kế hoạch cần sửa tệp. Chọn quyền rồi bấm Mở dự án, sau đó bấm lại Làm theo kế hoạch.';return}
   for(const p of Object.keys(ART))if($('pick-'+p))$('pick-'+p).checked=p===m.author;$('pick-'+m.author).onchange();
   setSquad('');$('text').value='Làm theo kế hoạch ở trên'+(m.author?' của '+NAMES[m.author]:'')+'. Xong thì tự kiểm tra lại theo phần kiểm tra trong kế hoạch.';$('send').requestSubmit()});
+const only=id=>{for(const p of Object.keys(ART))if($('pick-'+p))$('pick-'+p).checked=p===id;$('pick-'+id).onchange()};
+const weigh=id=>{only(id);setSquad('');$('text').value='So sánh các câu trả lời vừa rồi: chỗ nào giống, chỗ nào khác, ai đúng và vì sao. Kiểm tra lại những điểm khác nhau rồi đưa ra một câu trả lời cuối cùng.';ready();$('send').requestSubmit()};
 function startPage(rules){
   const name=workspace?.path.split(/[\\/]/).filter(Boolean).at(-1),write=workspace&&workspace.access!=='read';
   const ideas=workspace?['Giải thích dự án này làm gì và chạy ra sao','Tìm lỗi và những chỗ dễ hỏng',write?'Viết test cho phần quan trọng nhất':'Đề xuất các việc nên cải thiện trước']:['Lên kế hoạch cho một ý tưởng','Viết hoặc sửa một đoạn văn bản'];
@@ -324,12 +341,15 @@ function draw(view){
   const key=JSON.stringify([view.session.id,view.rewindable,view.waiting.length>0||view.run?.status==='running',view.messages.length?'':[view.workspace?.path,view.workspace?.access,view.rules],view.messages.map(m=>[m.id,m.note]),view.waiting]);
   busy=view.waiting.length>0||view.run?.status==='running';drawDoing(view);ready();$('now').textContent=view.session.title;
   workspace=view.workspace;$('review').hidden=!view.draft||busy;$('folder-name').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
-  if(key===drawn)return;drawn=key;rewindable=new Set(view.rewindable);
+  if(key===drawn){const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;drawLive(view);if(end&&busy)log.scrollTop=log.scrollHeight;return}drawn=key;rewindable=new Set(view.rewindable);
   const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
   log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...(m.author==='user'?[el('div',{className:'say'},...body(m.text,false))]:body(m.text,!m.error)),...(m.files.length?[el('div',{className:'files'},...m.files.map(f=>chip(view.session.id,f)))]:[]),...(m.note?[el('small',{textContent:m.note})]:[]),actions(m))));
   const plans=[];for(const m of [...view.messages].reverse()){if(m.author==='user')break;if(m.kind==='plan'&&!m.error)plans.unshift(m)}
   if(plans.length&&!busy)log.append(el('div',{className:'go-plan'},...plans.map(m=>el('button',{type:'button',className:'primary',textContent:plans.length>1?'Làm theo kế hoạch của '+NAMES[m.author]:'Làm theo kế hoạch này',onclick:()=>followPlan(m)})),el('small',{textContent:'Muốn đổi kế hoạch thì cứ nhắn tiếp.'})));
+  const answers=[];for(const m of [...view.messages].reverse()){if(m.author==='user')break;if(!m.error)answers.unshift(m)}
+  if(answers.length>1&&!plans.length&&!busy&&new Set(answers.map(m=>m.author)).size>1)log.append(el('div',{className:'go-plan'},el('small',{textContent:'So sánh và chốt một câu trả lời:'}),...answers.map(m=>el('button',{type:'button',textContent:NAMES[m.author],title:'Nhờ '+NAMES[m.author]+' tổng hợp',onclick:()=>weigh(m.author)}))));
   if(!view.messages.length)log.append(startPage(view.rules));
+  drawLive(view);
   if(busy||!$('status').textContent.startsWith('Đã'))$('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
   if(end||busy)log.scrollTop=log.scrollHeight;
 }
@@ -339,7 +359,8 @@ const refresh=guard(async()=>{
   try{view=await api('/sessions/'+id)}finally{if(id===current&&busy)timer=setTimeout(refresh,1500)}
   if(id!==current)return;
   draw(view);clearTimeout(timer);if(was&&!busy)tellDone(view);
-  if(busy)timer=setTimeout(refresh,1500);else if(was){await listSessions();await listMemories()}
+  if(!busy)sendNext(view);
+  if(busy)timer=setTimeout(refresh,Object.keys(view.live||{}).length?700:1500);else if(was){await listSessions();await listMemories()}
 });
 // The page around this one shows the notice: a framed page may not ask for that permission itself.
 const DONE={needs_human:'Đội agent cần bạn quyết định.',failed:'Có lỗi, chưa làm xong.',stopped:'Đã dừng.'};
@@ -366,10 +387,17 @@ async function listSessions(){
     return el('li',{},open,del)}));
   keep('current',current);
 }
-const select=guard(async id=>{if(id===current&&drawn)return;if(id!==current){pending=[];drawPending();if(busy&&current)away.add(current)}away.delete(id);current=id;drawn='';busy=false;await listSessions();await refresh()});
+const select=guard(async id=>{if(id===current&&drawn)return;if(id!==current){pending=[];drawPending();if(busy&&current)away.add(current)}away.delete(id);current=id;drawn='';busy=false;drawQueue();await listSessions();await refresh()});
 const create=guard(async()=>{const s=await api('/sessions','POST');$('find').value='';await select(s.id);$('text').focus()});
 const day=m=>new Date(m.updated_at||m.created_at).toLocaleDateString('vi-VN');
+const short=n=>n>=1e6?(n/1e6).toLocaleString('vi',{maximumFractionDigits:1})+' tr':n>=1e3?Math.round(n/1e3).toLocaleString('vi')+' ng':String(n);
+const showUsage=async()=>{const all=await api('/usage');$('usage').replaceChildren(el('tr',{},...['','Hôm nay','7 ngày','Lượt'].map(t=>el('th',{textContent:t}))),...all.map(u=>el('tr',{},el('td',{textContent:NAMES[u.provider]}),...[short(u.today),short(u.week),u.replies].map(t=>el('td',{textContent:t})))))};
+const exportChat=guard(async()=>{
+  const view=await api('/sessions/'+current);if(!view.messages.length)throw Error('Cuộc trò chuyện đang trống.');
+  const text='# '+view.session.title+'\n\n'+view.messages.map(m=>'## '+NAMES[m.author]+' · '+new Date(m.created_at).toLocaleString('vi')+'\n\n'+m.text+(m.files.length?'\n\n*Tệp: '+m.files.map(f=>f.slice(13)).join(', ')+'*':'')).join('\n\n')+'\n';
+  const url=URL.createObjectURL(new Blob([text],{type:'text/markdown'})),a=el('a',{href:url,download:view.session.title.replace(/[\\/:*?"<>|]/g,' ').trim().slice(0,60)+'.md'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);$('status').textContent='Đã lưu cuộc trò chuyện thành tệp .md.'});
 async function listMemories(){
+  await showUsage();
   const all=await api('/memories');
   // Leave the list alone while an entry is being edited, so a reply arriving cannot wipe the text.
   if($('memories').querySelector('textarea'))return;
@@ -543,7 +571,13 @@ $('tools-close').onclick=()=>$('tools').close();
 $('notion-form').onsubmit=e=>{e.preventDefault();const key=$('notion-key').value.trim(),button=e.target.querySelector('button');if(!key)return;
   toolGuard(async()=>{button.disabled=true;$('tools-status').textContent='Đang kiểm tra khóa…';try{const c=await api('/connectors/notion','PUT',{key});$('notion-key').value='';showNotion(c);$('tools-status').textContent='Đã kết nối Notion ('+c.name+').'}finally{button.disabled=false}})()};
 $('notion-off').onclick=toolGuard(async()=>{await api('/connectors/notion','DELETE');showNotion(await api('/connectors'));$('tools-status').textContent='Đã xóa khóa Notion khỏi máy này.'});
-$('find').oninput=guard(listSessions);
+let finding=0;
+$('find').oninput=guard(async()=>{
+  const q=$('find').value.trim(),turn=++finding;if(q.length<2)return listSessions();
+  await new Promise(r=>setTimeout(r,220));if(turn!==finding)return;const found=await api('/search?q='+encodeURIComponent(q));if(turn!==finding)return;
+  $('sessions').replaceChildren(...(found.length?found.map(f=>el('li',{},el('button',{type:'button',className:'open found',onclick:()=>{$('find').value='';select(f.id)}},el('span',{textContent:f.title}),...(f.text?[el('small',{textContent:f.text})]:[])))):[el('li',{},el('p',{className:'hint',textContent:'Không có cuộc trò chuyện nào khớp.'}))]));
+});
+$('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('sessions').querySelector('button')?.click()}};
 $('new').onclick=create;
 $('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
 $('stop').onclick=guard(async()=>{await api('/sessions/'+current+'/cancel','POST');await refresh()});
@@ -563,7 +597,7 @@ const setSquad=id=>{$('squad').value=id;keep('squad',id);$('status').textContent
 // name: [description, action]. A command with a list in LISTS opens that list instead.
 const COMMANDS={model:['Chọn model cho Claude, GPT, Gemini'],project:['Chọn dự án trong thư mục đã cấp quyền'],folder:['Cấp hoặc gỡ quyền thư mục trên máy',()=>showPlace()],
   plan:['Chỉ lập kế hoạch, bạn duyệt rồi mới làm',()=>setSquad('plan')],rules:['Viết hoặc cập nhật AGENTS.md, quy tắc dự án cho các AI',()=>writeRules()],
-  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
+  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],export:['Lưu cuộc trò chuyện thành tệp Markdown',()=>exportChat()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
 const LISTS={
   model:{load:()=>loadModels(),rows:add=>{for(const p of Object.keys(NAMES))if($('pick-'+p)&&!$('pick-'+p).disabled)for(const c of [{id:'',name:'Mặc định của CLI'},...(catalog[p]||[])])add(NAMES[p],c.name,(models[p]||'')===c.id?'đang dùng':c.id!==c.name?c.id:'',()=>useModel(p,c.id),p)}},
   project:{load:()=>loadProjects(),rows:add=>{for(const g of grants)for(const p of g.projects)add(g.path,p.name,workspace&&same(workspace.path,p.path)?'đang mở':p.git?'Git':'',guard(()=>{const {access,commands}=remembered(p.path);return openProject(p.path,access,access==='run'?commands:[])}));
@@ -618,13 +652,24 @@ $('text').onkeydown=e=>{
     if(e.key==='Escape'){e.preventDefault();return closeSlash()}
     if((e.key==='Enter'&&!e.shiftKey)||e.key==='Tab'){e.preventDefault();return pickSlash(slashAt)}}
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').requestSubmit()}};
+// Messages written while the AIs are busy go out one by one when they are done
+const queue=[];
+function drawQueue(){const mine=queue.filter(q=>q.session===current);$('queue').replaceChildren(...mine.map(q=>el('div',{className:'chip'},el('span',{textContent:'Chờ gửi: '+(q.body.text||q.body.files.length+' tệp'),title:q.body.text}),el('button',{type:'button',textContent:'✕',ariaLabel:'Bỏ tin đang chờ',onclick:()=>{queue.splice(queue.indexOf(q),1);drawQueue()}}))))}
+const sendNext=guard(async view=>{
+  const at=queue.findIndex(q=>q.session===view.session.id);if(at<0)return;
+  const [q]=queue.splice(at,1);drawQueue();
+  // After a stop or an error the user decides, so the text goes back to the box
+  if(['stopped','failed'].includes(view.run?.status)){$('text').value=[q.body.text,$('text').value].filter(Boolean).join('\n\n');pending=[...q.body.files,...pending];drawPending();$('status').textContent='Lượt trước chưa xong nên tin đang chờ được đưa lại vào ô nhập.';return}
+  busy=true;try{await api('/sessions/'+q.session+'/messages','POST',q.body)}catch(e){busy=false;$('text').value=q.body.text;ready();throw e}await refresh()});
 $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
-  let text=$('text').value.trim(),skill=$('skill').value||'auto';if(busy)return;
+  let text=$('text').value.trim(),skill=$('skill').value||'auto';
   const named=/^\/(\S+)\s*([\s\S]*)$/.exec(text),wantedSkill=named&&library.find(s=>s.enabled&&slug(s)===named[1].toLowerCase());
   if(wantedSkill){skill=wantedSkill.id;text=named[2];if(!text&&!pending.length)throw Error('Viết yêu cầu sau /'+named[1]+' rồi gửi.')}if(uploading)throw Error('Chờ tải tệp xong rồi gửi.');if(!text&&!pending.length)return;
   if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
+  const body={text,files:pending,targets,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))};
+  if(busy){queue.push({session:current,body});$('text').value='';pending=[];drawPending();ready();drawQueue();return}
   busy=true;ready();
-  try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
+  try{await api('/sessions/'+current+'/messages','POST',body)}
   catch(err){busy=false;ready();throw err}
   $('text').value='';pending=[];drawPending();await refresh();
 })()};

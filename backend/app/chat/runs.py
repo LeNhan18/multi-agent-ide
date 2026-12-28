@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable
+from datetime import date, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -30,7 +31,17 @@ CREATE TABLE IF NOT EXISTS run_events(
   kind TEXT NOT NULL, role INTEGER NOT NULL, label TEXT NOT NULL, detail TEXT NOT NULL, provider TEXT NOT NULL,
   to_role INTEGER, status TEXT NOT NULL, tokens INTEGER NOT NULL, at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS run_events_run ON run_events(run_id, id);
+CREATE TABLE IF NOT EXISTS token_use(
+  day TEXT NOT NULL, provider TEXT NOT NULL, tokens INTEGER NOT NULL, replies INTEGER NOT NULL, PRIMARY KEY(day, provider));
 """
+
+
+class Usage(BaseModel):
+    """Tokens the CLIs reported, cache included. They are a measure of work, not a price."""
+    provider: str
+    today: int = 0
+    week: int = 0
+    replies: int = 0  # in the last 7 days
 
 
 class Squad(BaseModel):
@@ -113,6 +124,9 @@ class Runs:
             db.execute("INSERT INTO run_events(run_id,kind,role,label,detail,provider,to_role,status,tokens,at) "
                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
                        (run_id, kind, role, label[:200], detail, provider, to, status, tokens, time.time()))
+            if tokens and provider:
+                db.execute("INSERT INTO token_use VALUES(?,?,?,1) ON CONFLICT(day,provider) DO UPDATE SET "
+                           "tokens=tokens+excluded.tokens, replies=replies+1", (date.today().isoformat(), provider, tokens))
         if self.publish:
             event = EventType.HITL_INTERRUPT_REQUIRED if status in ("WAITING_FOR_HUMAN", "needs_human") else (
                 _BUS.get(kind, EventType.AGENT_STATE_CHANGE))
@@ -124,6 +138,14 @@ class Runs:
         with self.store._db() as db:
             db.execute("UPDATE runs SET status=? WHERE id=?", (status, run_id))
         self.add(run_id, "end", PRODUCER, status=status)
+
+    def usage(self) -> list[Usage]:
+        today = date.today()
+        with self.store._db() as db:
+            rows = db.execute("SELECT * FROM token_use WHERE day>?", ((today - timedelta(days=7)).isoformat(),)).fetchall()
+        return [Usage(provider=p, today=sum(r["tokens"] for r in rows if r["provider"] == p and r["day"] == today.isoformat()),
+                      week=sum(r["tokens"] for r in rows if r["provider"] == p), replies=sum(r["replies"] for r in rows if r["provider"] == p))
+                for p in ("claude", "gpt", "gemini")]
 
     def restart(self, run_id: str) -> None:
         with self.store._db() as db:

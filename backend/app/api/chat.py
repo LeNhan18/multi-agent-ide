@@ -19,7 +19,7 @@ from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentEr
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
 from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
-from backend.app.chat.runs import Run, RunEvent, Squad, squads
+from backend.app.chat.runs import Run, RunEvent, Squad, Usage, squads
 from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
 from backend.app.tools import notion
 from backend.app.tools.connectors import ToolError
@@ -47,6 +47,12 @@ page_router = APIRouter()
 
 class GrantRequest(BaseModel):
     path: str = Field(default="", max_length=1000)
+
+
+class Found(BaseModel):
+    id: str
+    title: str
+    text: str
 
 
 class RewindView(BaseModel):
@@ -137,6 +143,7 @@ class SessionView(BaseModel):
     session: Session
     messages: list[Message]
     waiting: list[Provider]
+    live: dict[Provider, str] = Field(default_factory=dict)  # replies being written
     workspace: Workspace | None = None
     draft: bool = False
     rewindable: list[int] = Field(default_factory=list)  # messages that can be taken back
@@ -233,7 +240,7 @@ async def read_session(session: Session = Depends(known), chat: ChatHub = Depend
     run = chat.runs.latest(session.id)
     workspace = chat.workspaces.get(session)
     events = chat.runs.events(run.id) if run and run.status == "running" else []
-    return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting,
+    return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting, live=chat.live(session.id),
                        workspace=workspace, draft=bool(session.draft),
                        rewindable=[i for i in chat.checkpoints.ids(session.id) if i > session.summary_upto],
                        rules=project.rules_file(Path(workspace.path)) if workspace else "",
@@ -478,6 +485,16 @@ async def rewind(message_id: int, session: Session = Depends(idle), chat: ChatHu
 @router.post("/sessions/{session_id}/cancel", status_code=204)
 async def cancel(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> None:
     await chat.cancel(session.id)
+
+
+@router.get("/search")
+async def search(q: str, chat: ChatHub = Depends(hub)) -> list[Found]:
+    return [Found(id=s.id, title=s.title, text=text) for s, text in await asyncio.to_thread(chat.store.search, q[:200])]
+
+
+@router.get("/usage")
+async def usage(chat: ChatHub = Depends(hub)) -> list[Usage]:
+    return chat.runs.usage()
 
 
 @router.get("/memories")

@@ -35,7 +35,7 @@ You use the accounts you already have, through each vendor's official command-li
 | **Account** | At least one plan with CLI access: Claude (Claude Code), ChatGPT (Codex) or Google (Antigravity) |
 | **Software** | Python 3.11+, Node.js 22+ and Git. `run.bat` installs what is missing |
 
-One AI is enough to start. With two or more, one can review another's work. Every message counts against that plan's own limits.
+One AI is enough to start. With two or more, one can review another's work. Every message counts against that plan's own limits. **Mức dùng** (Usage), below the memory, shows the tokens each CLI reported today and in the last 7 days.
 
 ## Install
 
@@ -82,7 +82,11 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Attach files or images** with the paper clip, by dropping them on the page, or with Ctrl+V. A message takes up to 10 files of 25 MB each. Text, Word, Excel, PowerPoint and PDF files are read as text.
 
-**Conversations.** Double-click a conversation's name to rename it. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
+**While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
+
+**Compare answers.** When several AIs answered, click one under **So sánh và chốt một câu trả lời** (Compare and settle) and it weighs the answers and gives one.
+
+**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
 
 **Notifications.** Click **Báo khi AI làm xong** (Tell me when the AIs finish) at the bottom of the menu to be told when a reply is ready while you are in another window.
 
@@ -110,6 +114,7 @@ Type `/` in the text box. Keep typing to filter, move with the arrow keys and pr
 | `/file` | Attach files or images |
 | `/skills` | Install and manage skills |
 | `/tools` | Word, Excel, PowerPoint, PDF and Notion |
+| `/export` | Save the conversation as a Markdown file |
 | `/new` | Start a new conversation |
 | `/skill-name your request` | Use that skill for this message |
 

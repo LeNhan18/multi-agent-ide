@@ -108,7 +108,7 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
         raise CLIError(f"Tên model không hợp lệ: {model}")
     if provider == "claude":
         # No --bare here: bare mode ignores the subscription login.
-        args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+        args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config",
                 "--no-session-persistence"]
         if access == "none" and files:
             args += ["--restricted", "--tools", "Read"]
@@ -156,8 +156,10 @@ def _json_lines(stdout: str) -> list[dict]:
 
 
 class Activity(BaseModel):
-    label: str
+    label: str = ""
     detail: str = ""
+    text: str | None = None  # a piece of the reply being written, instead of a tool use
+    fresh: bool = False      # the piece starts over
 
 
 # Tool names of the three CLIs, in the words the user sees.
@@ -177,6 +179,12 @@ def read_activity(provider: Provider, line: str) -> list[Activity]:
     event = next(iter(_json_lines(line)), {})
     try:
         if provider == "claude":
+            if event.get("type") == "stream_event" and not event.get("parent_tool_use_id"):
+                part = event["event"]
+                if part.get("type") == "message_start":
+                    return [Activity(text="", fresh=True)]
+                delta = part.get("delta") or {}
+                return [Activity(text=str(delta["text"]))] if delta.get("type") == "text_delta" else []
             content = event["message"]["content"] if event.get("type") == "assistant" else []
             return [_tool(c["name"], c.get("input")) for c in content if c.get("type") == "tool_use"]
         if provider == "gpt":
@@ -186,6 +194,8 @@ def read_activity(provider: Provider, line: str) -> list[Activity]:
                 return [Activity(label="Chạy lệnh trong sandbox", detail=str(item.get("command", ""))[:300])]
             if event.get("type") == "item.completed" and kind == "file_change":
                 return [Activity(label="Sửa tệp", detail=str(c.get("path", ""))[:300]) for c in item.get("changes", [])]
+            if event.get("type") == "item.completed" and kind == "agent_message":
+                return [Activity(text=str(item.get("text") or ""), fresh=True)]
             if event.get("type") == "item.completed" and kind == "web_search":
                 return [Activity(label="Tìm trên web", detail=str(item.get("query", ""))[:300])]
             return []

@@ -78,6 +78,7 @@ log = logging.getLogger(__name__)
 _FAILURES = (CLIError, WorkspaceError, DraftError, AttachmentError)
 MAX_REVIEW_DIFF = 60_000
 MAX_TOOLS = 10  # tool calls in one reply
+_UNFINISHED = re.compile(r"<(?:tool|run|memory\w*)[\s>].*|<[a-z_]{0,14}\Z", re.S | re.I)
 MAX_REPAIRS = 2  # times an assistant may fix what the user's check commands report
 
 PLAN = """# PLAN FIRST
@@ -251,6 +252,7 @@ class ChatHub:
         self._tasks: dict[str, asyncio.Task] = {}
         self._waiting: dict[str, set[Provider]] = {}
         self._changing: set[str] = set()
+        self._live: dict[str, dict[Provider, str]] = {}
 
     def busy(self, session_id: str) -> bool:
         return session_id in self._tasks or session_id in self._changing
@@ -265,6 +267,10 @@ class ChatHub:
             yield
         finally:
             self._changing.discard(session_id)
+
+    def live(self, session_id: str) -> dict[Provider, str]:
+        """What each assistant has written so far, without tags the app acts on."""
+        return {p: shown for p, text in self._live.get(session_id, {}).items() if (shown := _UNFINISHED.sub("", text).strip())}
 
     def waiting(self, session_id: str) -> list[Provider]:
         return sorted(self._waiting.get(session_id, ()))
@@ -320,6 +326,7 @@ class ChatHub:
                 status = "stopped"
             self.runs.finish(run.id, status)
             self._waiting.pop(run.session_id, None)
+            self._live.pop(run.session_id, None)
             self._tasks.pop(run.session_id, None)
 
     async def forget(self, session_id: str) -> None:
@@ -485,6 +492,7 @@ class ChatHub:
             return False
         finally:
             self._waiting.get(session.id, set()).discard(provider)
+            self._live.get(session.id, {}).pop(provider, None)
 
     async def _reply(self, session: Session, provider: Provider, model: str | None, history: list[Message],
                      skills: list[Skill], workspace: Workspace | None, record: Record, extra: str = "",
@@ -494,7 +502,15 @@ class ChatHub:
             self.workspaces.require_grant(workspace.path)  # the user may have withdrawn it since
         loop = asyncio.get_running_loop()
 
+        def write(piece: Activity) -> None:
+            texts = self._live.setdefault(session.id, {})
+            texts[provider] = piece.text if piece.fresh else texts.get(provider, "") + piece.text
+
         def watch(activity: Activity) -> None:  # called from the thread that reads the CLI's output
+            if activity.text is not None:
+                if repair:  # a direct answer; a squad's steps are shown when they are done
+                    loop.call_soon_threadsafe(write, activity)
+                return
             loop.call_soon_threadsafe(functools.partial(record, "tool", label=activity.label, detail=activity.detail))
 
         selected = select_memories(self.store, _question(history).text)
