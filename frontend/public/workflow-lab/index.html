@@ -379,22 +379,13 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-now p{margin:3px 0 0;font-size:13.5px;color:var(--text-muted);overflow-wrap:anywhere}
 .net-product{right:22px;max-width:36%;text-align:right;font-size:13.5px;color:var(--text-muted)}
 .net-product strong{font-size:15px;color:var(--text-main);font-variant-numeric:tabular-nums}
-.net-kit{position:absolute;left:14px;bottom:14px;margin:0;padding:10px 14px 10px 10px;border-radius:12px;background:rgba(255,255,255,.93);border:1px solid var(--border);display:grid;gap:6px;pointer-events:none;font-size:13.5px}
-.net-kit div{display:grid;grid-template-columns:62px 28px minmax(0,230px);align-items:center;gap:8px}
-.net-kit dt{color:var(--text-muted)}
-.net-kit dd{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.net-kit .net-tile{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;background:var(--bg-subtle);color:var(--text-main)}
-.net-kit .net-tile.logo{background:#fff;box-shadow:inset 0 0 0 1px var(--border)}
-.net-kit img{width:21px;height:21px;object-fit:contain;display:block}
-.net-kit:empty{display:none}
-.net-kit .wait{color:var(--text-muted)}
 .net-score{--name:176px;background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border);border-radius:0 0 var(--radius-lg) var(--radius-lg);padding:12px 22px 16px}
 .net-panels{display:grid;grid-template-columns:1.25fr 1.15fr 1fr 1fr;background:var(--bg-surface);border:1px solid var(--border);border-bottom:0}
 .net-panels section{min-width:0;padding:14px 16px}
 .net-panels section+section{border-left:1px solid var(--border)}
 .net-panels h2{display:flex;justify-content:space-between;gap:8px;margin:0 0 10px;font-size:14px}
 .net-panels h2 span{font-weight:500;color:var(--text-muted);font-variant-numeric:tabular-nums}
-#net-log{list-style:none;margin:0;padding:0;min-height:134px;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#net-log{list-style:none;margin:0;padding:0;min-height:134px;font-size:13px;line-height:1.35}
 #net-log li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:6px;padding:5px 6px}
 #net-log li.none{display:block;color:var(--text-muted)}
 #net-log li>span:first-child{color:var(--text-muted)}
@@ -437,7 +428,7 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-over path.bad{stroke:#d92d20;opacity:1}
 .net-over b{position:absolute;top:-4px;bottom:-4px;left:calc(var(--t,0)*100%);width:2px;background:var(--text-main)}
 #net-seek{display:block;width:calc(100% - var(--name) + 16px);margin:8px 0 0 calc(var(--name) - 8px);padding:0;height:22px;border:0;background:transparent;accent-color:#14533e;cursor:pointer}
-@media(max-width:620px){.net-panels{grid-template-columns:1fr}.net-panels section+section{border-left:0;border-top:1px solid var(--border)}.net-kit{display:none}.net-score{--name:36px;padding:12px 14px}.net-lane button{margin-right:4px;padding:0 4px}.net-lane button span{display:none}.net-now{left:14px;top:14px}.net-product{right:14px;top:auto;bottom:12px;max-width:80%}.net-now strong{font-size:21px}.net-now{max-width:75%}}
+@media(max-width:620px){.net-panels{grid-template-columns:1fr}.net-panels section+section{border-left:0;border-top:1px solid var(--border)}.net-score{--name:36px;padding:12px 14px}.net-lane button{margin-right:4px;padding:0 4px}.net-lane button span{display:none}.net-now{left:14px;top:14px}.net-product{right:14px;top:auto;bottom:12px;max-width:80%}.net-now strong{font-size:21px}.net-now{max-width:75%}}
 </style>
 <div class="shell">
 <nav class="ide-nav" aria-label="Điều hướng">

@@ -1,9 +1,9 @@
 (() => {
 'use strict';
-// Agent network: replays an ai-office/2 scenario on a 3D mesh. Agents are hubs in the mesh, their
-// signals spread edge by edge, and a handoff walks the shortest path between two hubs.
-// The mesh is woven as the deliverable takes shape and tears when a review rejects it.
-// Every state is a function of the replay time, so the timeline can be scrubbed both ways.
+// Agent network: replays an ai-office/2 scenario as a workflow graph. Each agent is a card, each handoff
+// a bundle of fine strands (after Holten's edge bundling: strands that share a direction share a path), and
+// the working agent's tools open in a column beside it. Every state is a function of the replay time, so
+// the timeline can be scrubbed both ways.
 const {profiles}=window.officeSquads;
 const COLORS=['#0f7a55','#d9480f','#c2185b','#946c00','#1f6fd1','#5f45d8'];
 const SEAL='#0f7a55',ALERT='#d92d20',PAPER='#fcfdfc',INK='#14231d';
@@ -20,14 +20,14 @@ const SAY={
  'review.approved':'Duyệt','review.rejected':'Trả lại','work.retried':'Giao làm lại','delivery.started':'Cho phép bàn giao',
  'delivery.completed':'Bàn giao xong','human.required':'Cần người quyết định'
 };
-// How much of the mesh is woven when a status is reached.
+// How complete the deliverable is when a status is reached.
 const FORMED={SCOPING:.15,READY:.38,WORKING:.4,IN_REVIEW:.8,CHANGES_REQUESTED:.46,APPROVED:.9,DELIVERING:.92,DELIVERED:1,WAITING_FOR_HUMAN:.46};
 const host=document.getElementById('network');
 host.innerHTML=`<div class="net-head"><p>Quy trình mô phỏng, không phải phiên chạy thật.</p>
 <div class="net-controls"><label>Đội <select id="net-squad"></select></label><label>Kịch bản <select id="net-scenario"><option value="approve">Duyệt, rồi bàn giao</option><option value="reject">Trả lại 3 lần, chờ người</option></select></label><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" class="primary" id="net-play">Phát</button></div></div>
 <div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent, công cụ và luồng bàn giao"></canvas>
 <div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>
-<dl class="net-kit" id="net-kit"></dl><div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
+<div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
 <div class="net-panels">
 <section><h2>Sự kiện <span id="net-count"></span></h2><ol id="net-log"></ol></section>
 <section><h2>Thao tác theo vai trò</h2><div id="net-bars"></div></section>
@@ -47,7 +47,7 @@ const TAU=Math.PI*2,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),ease=t=>t*t*(3-
 const rgba=(hex,a)=>{const v=parseInt(hex.slice(1),16);return `rgba(${v>>16},${v>>8&255},${v&255},${a})`;};
 
 /* ---------- Timeline ---------- */
-const INTRO=1.6,PASS=1.1,OUTRO=2.2,PICK=.95;
+const INTRO=1.6,PASS=2.4,OUTRO=2.2,PICK=.95;
 const PICKS={skill:'Kỹ năng',plugin:'Plugin',mcp:'MCP'};
 let kits=[],picked=[],roles=[],ops=[],passes=[],total=0,end=0;
 function buildTimeline(){
@@ -81,75 +81,55 @@ function formedAt(t){
  return value;
 }
 
-/* ---------- Mesh ---------- */
-const HUB=[[-.15,.3,.75],[1.75,-1.35,.35],[3.75,.15,-.1],[1.95,1.65,-.55],[-3.7,.55,.1],[-2.05,-1.25,.35]];
-const COUNT=560;
+/* ---------- Graph ---------- */
+const HUB=[[-.05,.2,.6],[1.85,-1.4,.3],[3.75,.1,-.1],[2.05,1.65,-.5],[-3.1,.75,.1],[-1.75,-1.3,.3]];
+// What feeds the work, on the left, and what comes out, on the right
+const PORTS=[['Yêu cầu',-5.3,1.25,0],['Bộ nhớ chung',-5.2,-.35,.3],['Tài liệu',-4.6,-1.85,.2],['Sản phẩm',5.35,-.75,0]];
+const FEEDS=[[0,4],[0,5],[1,4],[1,5],[1,0],[2,5],[2,0]]; // [port, agent]
+const NEAR=44;                                          // small points around each agent
 let seed=1;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
-const X=[],Y=[],Z=[],edges=[],near=[];           // vertices 0-5 are the hubs
-const reach=[],back=[];                          // per hub: distance to, and previous vertex on the way to, each vertex
-let owner=[],weave=[],leaves=[];
-const gap=(a,b)=>Math.hypot(X[a]-X[b],Y[a]-Y[b],Z[a]-Z[b]);
-(function buildMesh(){
- seed=4321;
- const add=(x,y,z)=>X.push(x)&&Y.push(y)&&Z.push(z)-1;
- HUB.forEach(h=>add(...h));
- // Best of several candidates keeps the mesh even, with denser patches around the hubs.
- while(X.length<COUNT){
-  let best=null,far=-1;
-  for(let k=0;k<7;k++){
-   const a=rnd()*TAU,r=Math.sqrt(rnd()),p=[Math.cos(a)*r*5.1,Math.sin(a)*r*2.65,(rnd()-.5)*3*Math.sqrt(1-r*r*.8)];
-   let d=9,h=9;
-   for(let j=0;j<X.length;j++){const g=Math.hypot(p[0]-X[j],p[1]-Y[j],p[2]-Z[j]);d=Math.min(d,g);if(j<6)h=Math.min(h,g);}
-   const score=d*(1+.9*Math.exp(-h*1.3));if(score>far){far=score;best=p;}
-  }
-  add(...best);
- }
- const links=X.map(()=>new Map());
- const join=(a,b)=>{if(a===b||links[a].has(b))return;const d=gap(a,b);links[a].set(b,d);links[b].set(a,d);edges.push([a,b]);};
- X.forEach((_,i)=>X.map((_,j)=>j).filter(j=>j!==i&&(i<6||j>5)).sort((a,b)=>gap(i,a)-gap(i,b)).slice(0,i<6?13:3).forEach(j=>join(i,j)));
- const walk=from=>{
-  const dist=X.map(()=>Infinity),prev=X.map(()=>-1),open=new Set([from]);dist[from]=0;
-  while(open.size){let n=-1;for(const v of open)if(n<0||dist[v]<dist[n])n=v;open.delete(n);
-   for(const [m,d] of links[n])if(dist[n]+d<dist[m]){dist[m]=dist[n]+d;prev[m]=n;open.add(m);}}
-  return [dist,prev];
- };
- // Tie any separate island to the main mesh
- for(;;){const [dist]=walk(0),out=dist.findIndex(d=>d===Infinity);if(out<0)break;
-  let to=0;dist.forEach((d,j)=>{if(d<Infinity&&gap(out,j)<gap(out,to))to=j;});join(out,to);}
- for(let i=0;i<6;i++)[reach[i],back[i]]=walk(i);
- owner=X.map((_,n)=>{let o=0;for(let i=1;i<6;i++)if(reach[i][n]<reach[o][n])o=i;return o;});
- // The mesh is woven outward from the intake hub
- const rank=X.map((_,n)=>n).sort((a,b)=>reach[4][a]-reach[4][b]);rank.forEach((n,k)=>{weave[n]=k/(X.length-1);});
- edges.forEach(e=>e.push(Math.max(weave[e[0]],weave[e[1]]),rnd()));
-})();
-const MESH=X.length;
-function route(from,to){const list=[to];while(list.at(-1)!==from)list.push(back[from][list.at(-1)]);return list.reverse();}
-const choice=(role,kind)=>kits[role][kind].from.find(c=>c.id===kits[role][kind].pick);
-function buildLeaves(){
- X.length=Y.length=Z.length=MESH;leaves=[];
- for(let i=0;i<6;i++){
-  const other=[...new Set([...TOOLS[i],...window.officePolicies[squad.value][i].events])].slice(0,5).map(n=>['',n]);
-  // Chosen items sit apart from each other, with the plain tools between them
-  const names=[['skill',choice(i,'skill').name],...other.splice(0,1),['mcp',kits[i].tool],...other.splice(0,1),['plugin',choice(i,'plugin').name],...other];
-  names.forEach(([kind,name],k)=>{
-   // Fan out on the side that has room, away from the centre of the mesh
-   const side=HUB[i][0]<-1?-1:1,a=(names.length>1?k/(names.length-1)-.5:0)*2.35,r=1.12+(k%2)*.2;
-   X.push(HUB[i][0]+side*Math.cos(a)*r);Y.push(HUB[i][1]+Math.sin(a)*r*.95);Z.push(HUB[i][2]+.45);
-   leaves.push({n:X.length-1,i,name,side,kind});
-  });
- }
+const X=[],Y=[],Z=[],around=[],port=[];                  // points 0-5 are the agents
+const point=(x,y,z)=>X.push(x)&&Y.push(y)&&Z.push(z)-1;
+let strands=[];
+HUB.forEach(h=>point(...h));
+PORTS.forEach(([,...at])=>port.push(point(...at)));
+seed=90210;
+for(let i=0;i<6;i++){
+ around.push(Array.from({length:NEAR},(_,k)=>{
+  // A sunflower layout is even in every direction; a little noise keeps it from looking printed
+  const a=k*2.39996+rnd()*.35,d=.42+.78*Math.sqrt((k+.5)/NEAR)+rnd()*.12;
+  return point(HUB[i][0]+Math.cos(a)*d*1.25,HUB[i][1]+Math.sin(a)*d*.82,HUB[i][2]+(rnd()-.5)*1.1);
+ }));
 }
+const FIXED=X.length;
+function buildStrands(){
+ X.length=Y.length=Z.length=FIXED;strands=[];seed=4711;
+ // Control points sit close to a shared spine, so strands part near the ends and run together between
+ const strand=(a,b,kind,from,to,bend,loose)=>{
+  const dx=X[b]-X[a],dy=Y[b]-Y[a],n=()=>(rnd()-.5)*loose;
+  strands.push({a,b,kind,from,to,s:rnd(),
+   c:point(X[a]+dx*.36-dy*bend+n(),Y[a]+dy*.2+dx*bend+n(),Z[a]+n()),d:point(X[b]-dx*.36-dy*bend+n(),Y[b]-dy*.2+dx*bend+n(),Z[b]+n())});
+ };
+ const some=i=>around[i][rnd()*NEAR|0];
+ for(let i=0;i<6;i++)around[i].forEach(n=>strand(n,i,'near',i,i,(rnd()-.5)*.5,.12));
+ for(const [q,i] of FEEDS)for(let k=0;k<22;k++)strand(port[q],k%3?some(i):i,'feed',q,i,.05,.42);
+ for(const key of new Set(passes.map(p=>p.from+'-'+p.to))){const [f,t]=key.split('-').map(Number);for(let k=0;k<30;k++)strand(k%4?some(f):f,k%3?some(t):t,'pass',f,t,-.17,.34);}
+ for(let k=0;k<26;k++)strand(k%3?some(2):2,port[3],'out',2,3,.05,.4);
+}
+const choice=(role,kind)=>kits[role][kind].from.find(c=>c.id===kits[role][kind].pick);
 
 /* ---------- Camera ---------- */
-const HOME={x:.05,y:.12,z:0,yaw:0,pitch:.1,zoom:1},cam={...HOME};
+const HOME={x:.05,y:-.05,z:0,yaw:0,pitch:.1,zoom:1},cam={...HOME};
 let W=0,H=0,dragYaw=0,dragPitch=0,zoom=1,quality=1,sx=[],sy=[],sp=[];
-function setView(target,dt,clock){
+function setView(target,dt,clock,pass){
  let goal=HOME;
- if(target>=0){const h=HUB[target];goal={x:h[0]*.88+(h[0]<-1?-.25:.3),y:h[1]*.82+.1,z:h[2],yaw:-h[0]*.075,pitch:.1+h[1]*.05,zoom:W<620?1.7:1.72};}
+ if(target>=0){const h=HUB[target];goal={x:W<620?h[0]:h[0]*.86+1.05,y:W<620?h[1]-.9:h[1]*.55,z:h[2],yaw:0,pitch:.08,zoom:W<620?1.5:1.3};}
+ // A handoff is framed between its two agents, so the whole line is in view
+ if(target>=0&&pass){const a=HUB[pass.from],b=HUB[pass.to],y=(a[1]+b[1])/2;goal={x:(a[0]+b[0])/2,y:W<620?y-.3:y*.8,z:(a[2]+b[2])/2,yaw:0,pitch:.08,zoom:W<620?1.7:1.3};}
  const k=reduced.matches?1:1-Math.exp(-dt*2.2);
  for(const key in HOME)cam[key]+=(goal[key]-cam[key])*k;
- const yaw=cam.yaw+dragYaw+(reduced.matches?0:Math.sin(clock*.21)*.11),pitch=clamp(cam.pitch+dragPitch,-1.1,1.1);
- const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sn=Math.sin(pitch),scale=Math.min(W/11.4,H/6.3)*cam.zoom*zoom;
+ const yaw=cam.yaw+dragYaw+(reduced.matches?0:Math.sin(clock*.2)*.07),pitch=clamp(cam.pitch+dragPitch,-1.1,1.1);
+ const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sn=Math.sin(pitch),scale=Math.min(W/12.4,H/6.1)*cam.zoom*zoom;
  for(let i=0;i<X.length;i++){
   const x=X[i]-cam.x,y=Y[i]-cam.y,z=Z[i]-cam.z,u=x*c+z*s,v=z*c-x*s,f=9/Math.max(2,9-(v*cp+y*sn));
   sx[i]=W/2+u*scale*f;sy[i]=H/2+8-(y*cp-v*sn)*scale*f;sp[i]=f;
@@ -161,138 +141,202 @@ const halo=[...COLORS,SEAL,ALERT].map(c=>{const s=document.createElement('canvas
  r.addColorStop(0,rgba(c,.5));r.addColorStop(.4,rgba(c,.15));r.addColorStop(1,rgba(c,0));g.fillStyle=r;g.fillRect(0,0,128,128);return s;});
 const glow=(i,x,y,r,a)=>{ctx.globalAlpha=a;ctx.drawImage(halo[i],x-r,y-r,r*2,r*2);ctx.globalAlpha=1;};
 const seen=(x,y,m=30)=>x>-m&&x<W+m&&y>-m&&y<H+m;
-const MONO='ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
-function hexagon(x,y,r){ctx.beginPath();for(let k=0;k<6;k++){const a=k*TAU/6+TAU/12;ctx.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}ctx.closePath();}
 // Logos load from the vendor's own file through the local server; until then, or offline, a neutral icon shows.
 const kindIcons=Object.fromEntries(Object.keys(PICKS).map(k=>[k,new Path2D(window.officeIcons.path(k))]));
 const logos={};
 if(window.officeLogos!==false)for(const id in window.officeToolkits.mcp){const img=new Image();img.onload=()=>{logos[id]=img;shown='';wake();};img.src='./logos/'+id;}
 function tile(kind,id,x,y,size,color){
  const logo=kind==='mcp'&&logos[id],r=size/2;
- ctx.beginPath();ctx.roundRect(x-r,y-r,size,size,size*.26);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
+ ctx.beginPath();ctx.roundRect(x-r,y-r,size,size,size*.26);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle=logo?LINE:color;ctx.lineWidth=1.25;ctx.stroke();
  if(logo){const box=size*.74,w=logo.naturalWidth||1,h=logo.naturalHeight||1,s=box/Math.max(w,h);ctx.drawImage(logo,x-w*s/2,y-h*s/2,w*s,h*s);return;}
  const s=size/34;ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.translate(-12,-12);ctx.strokeStyle=color;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(kindIcons[kind]);ctx.restore();
 }
-// Candidates circle the agent; the highlight passes over them and settles on the one that fits.
-function choosing(op,time){
- const {role,pick}=op,{from,pick:best}=kits[role][pick],n=from.length,t=clamp((time-op.start)/(op.end-op.start)),c=COLORS[role];
- const win=from.findIndex(f=>f.id===best),settled=t>.6,at=settled?win:Math.floor(t/.6*(n+win))%n,R=Math.min(W*.33,H*.31,175),grow=ease(clamp(t/.15)),out=ease(clamp((t-.88)/.12));
- ctx.fillStyle=`rgba(252,253,252,${.74*grow*(1-out)})`;ctx.fillRect(0,0,W,H);
- from.forEach((f,k)=>{
-  const a=-Math.PI/2+k/n*TAU,r=R*grow*(k===win?1-out:1),x=sx[role]+Math.cos(a)*r*1.2,y=sy[role]+Math.sin(a)*r*.88,on=k===at;
-  ctx.globalAlpha=(settled&&k!==win?.28:1)*grow*(k===win?1-out*.6:1-out);
-  ctx.beginPath();ctx.moveTo(sx[role],sy[role]);ctx.lineTo(x,y);ctx.strokeStyle=on?(settled?SEAL:c):rgba(c,.3);ctx.lineWidth=on?2.4:1;ctx.stroke();
-  tile(pick,f.id,x,y,on?48:38,on?(settled?SEAL:c):rgba(c,.6));
-  ctx.font=`${on?700:500} ${W<620?11:13}px system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
-  let label=f.name;const max=W<620?96:190;while(label.length>4&&ctx.measureText(label).width>max)label=label.slice(0,-2).trimEnd()+'…';
-  const half=ctx.measureText(label).width/2+6,lx=clamp(x,half,W-half);
-  ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle=PAPER;ctx.strokeText(label,lx,y+36);ctx.fillStyle=on?(settled?SEAL:c):'#4d5f56';ctx.fillText(label,lx,y+36);
-  if(settled&&k===win){ctx.beginPath();ctx.arc(x+21,y-21,9,0,TAU);ctx.fillStyle=SEAL;ctx.fill();ctx.beginPath();ctx.moveTo(x+17,y-21);ctx.lineTo(x+20,y-18);ctx.lineTo(x+25.5,y-24);ctx.strokeStyle='#fff';ctx.lineWidth=2.2;ctx.stroke();}
+const FONT='"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+const MUTED='#5b6862',LINE='#d5ddd9';
+let hits=[];
+function box(x,y,w,h,r,fill,stroke,width=1,shadow=0){
+ ctx.beginPath();ctx.roundRect(x,y,w,h,r);
+ if(shadow){ctx.shadowColor='rgba(20,35,29,.16)';ctx.shadowBlur=shadow;ctx.shadowOffsetY=shadow*.3;}
+ ctx.fillStyle=fill;ctx.fill();ctx.shadowColor='transparent';ctx.shadowBlur=ctx.shadowOffsetY=0;
+ if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+}
+function text(value,x,y,font,color,max=Infinity,align='left'){
+ ctx.font=font+' '+FONT;ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='middle';
+ let shown=value;while(shown.length>3&&ctx.measureText(shown).width>max)shown=shown.replace(/…$/,'').slice(0,-1).trimEnd()+'…';
+ ctx.fillText(shown,x,y);
+}
+function checkmark(x,y,color){ctx.beginPath();ctx.moveTo(x-4,y);ctx.lineTo(x-1,y+3);ctx.lineTo(x+4.5,y-3.5);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.lineCap=ctx.lineJoin='round';ctx.stroke();ctx.lineCap='butt';}
+const cube=(a,c,d,b,t)=>{const u=1-t;return u*u*u*a+3*u*u*t*c+3*u*t*t*d+t*t*t*b;};
+// Colour and strength of a strand now: [colour, opacity, whether particles run along it]
+function strandState(l,time,active,pass,bad,over){
+ const spent=over&&bad,ink=[INK,.095,0];
+ if(l.kind==='near'){const {share}=stateOf(l.from,time,active);return share||l.from===active?[spent?ALERT:COLORS[l.from],l.from===active?.42:.2,l.from===active?1:0]:ink;}
+ if(l.kind==='feed'){const {share}=stateOf(l.to,time,active);return l.to===active?[COLORS[l.to],.3,1]:share?[COLORS[l.to],.13,0]:ink;}
+ if(l.kind==='out')return over&&!bad?[COLORS[2],.4,1]:active===2?[COLORS[2],.2,1]:ink;
+ const now=pass&&pass.from===l.from&&pass.to===l.to,last=passes.filter(p=>p.from===l.from&&p.to===l.to&&time>=p.end).at(-1);
+ if(now)return [bad?ALERT:COLORS[l.from],.4,0];
+ return last?[last.type==='review.rejected'?ALERT:COLORS[l.from],.24,0]:ink;
+}
+/* A handoff in one gesture: the sender's points gather into it, every strand of the pair closes into a single
+   line, the line runs to the receiver, and the points open out again around the receiver. */
+const part=(p,from,to)=>ease(clamp((p-from)/(to-from)));
+let route=null;
+function gather(time,pass,bad){
+ route=null;if(!pass||time<pass.start)return;
+ const still=reduced.matches,p=clamp((time-pass.start)/PASS),{from:f,to:t}=pass,ax=sx[f],ay=sy[f],bx=sx[t],by=sy[t],dx=bx-ax,dy=by-ay;
+ const q=[ax,ax+dx*.36-dy*.17,bx-dx*.36-dy*.17,bx,ay,ay+dy*.2+dx*.17,by-dy*.2+dx*.17,by];
+ const tight=still?1:part(p,0,.3)*(1-part(p,.76,1));
+ route={q,p,f,t,tight,color:bad?ALERT:COLORS[f],tail:still?0:part(p,.74,.96),head:still?1:part(p,.26,.68),still};
+ const pull=(n,x,y)=>{sx[n]+=(x-sx[n])*tight;sy[n]+=(y-sy[n])*tight;};
+ for(const n of around[f])pull(n,ax,ay);
+ for(const l of strands){
+  if(l.kind==='near'&&l.from===f){pull(l.c,ax,ay);pull(l.d,ax,ay);}
+  else if(l.kind==='pass'&&l.from===f&&l.to===t){pull(l.c,q[1],q[5]);pull(l.d,q[2],q[6]);}
+ }
+}
+const onRoute=(q,t)=>[cube(q[0],q[1],q[2],q[3],t),cube(q[4],q[5],q[6],q[7],t)];
+function drawRoute(){
+ if(!route)return;
+ const {q,p,f,t,color,tail,head,still}=route,small=W<620,wide=small?4.5:6;
+ if(head>tail){
+  ctx.beginPath();for(let k=0;k<=40;k++)ctx.lineTo(...onRoute(q,tail+(head-tail)*k/40));
+  ctx.lineCap=ctx.lineJoin='round';
+  for(const [w,c] of [[wide*4,rgba(color,.12)],[wide*2.2,rgba(color,.2)],[wide,color]]){ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke();}
+ }
+ if(still)return;
+ // The sender's points ride the line as beads, then settle where the receiver's own points are
+ const loose=[];
+ ctx.beginPath();
+ for(let k=0;k<NEAR;k+=2){
+  const late=k/NEAR*.1,go=part(p,.29+late,.71+late),open=part(p,.71+late,.9+late);if(go<=0||open>=1)continue;
+  const [x,y]=onRoute(q,go),n=around[t][k];
+  if(open>0)loose.push([x+(sx[n]-x)*open,y+(sy[n]-y)*open,1-open*.5]);else{ctx.moveTo(x+wide*.3,y);ctx.arc(x,y,wide*.3,0,TAU);}
+ }
+ ctx.fillStyle='#fff';ctx.fill();
+ for(const [x,y,a] of loose){ctx.beginPath();ctx.arc(x,y,2.8,0,TAU);ctx.fillStyle=rgba(color,a);ctx.fill();}
+ if(head>0&&head<1){const [x,y]=onRoute(q,head);ctx.beginPath();ctx.arc(x,y,wide*1.5,0,TAU);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.stroke();}
+ const hit=part(p,.66,.95);
+ if(hit>0&&hit<1){ctx.beginPath();ctx.ellipse(q[3],q[7],small?24+hit*30:70+hit*90,small?24+hit*30:34+hit*70,0,0,TAU);ctx.strokeStyle=rgba(color,.55*(1-hit));ctx.lineWidth=2.5;ctx.stroke();}
+}
+function web(time,clock,active,pass,bad,over){
+ const lines=new Map(),dots=new Map(),into=(map,key,...v)=>{let q=map.get(key);if(!q)map.set(key,q=[]);q.push(...v);};
+ for(const l of strands){
+  const {a,b,c,d}=l;if(!seen(sx[a],sy[a],200)&&!seen(sx[b],sy[b],200))continue;
+  const [color,strength,run]=strandState(l,time,active,pass,bad,over),mine=l.kind==='pass'&&route?.f===l.from&&route.t===l.to;
+  // The rest of the web steps back while the line is out
+  const quiet=route&&!mine?1-route.tight*.7:1,alpha=Math.round(strength*quiet*50)/50;
+  into(lines,rgba(color,alpha),l);
+  if(!run||reduced.matches)continue;
+  if(route&&route.tight>.4)continue;
+  const t=(clock*(.16+l.s*.12)+l.s*7)%1;
+  into(dots,rgba(color,Math.ceil(Math.sin(t*Math.PI)*4)/5),cube(sx[a],sx[c],sx[d],sx[b],t),cube(sy[a],sy[c],sy[d],sy[b],t),1.5);
+ }
+ ctx.lineWidth=.9;
+ for(const [color,list] of lines){ctx.beginPath();for(const {a,b,c,d,kind,from,to} of list){const k=kind==='pass'&&route?.f===from&&route.t===to?route.tight:0;ctx.moveTo(sx[a],sy[a]);ctx.bezierCurveTo(sx[c],sy[c],sx[d],sy[d],sx[b]+(sx[to]-sx[b])*k,sy[b]+(sy[to]-sy[b])*k);}ctx.strokeStyle=color;ctx.stroke();}
+ for(let i=0;i<6;i++){
+  const {share}=stateOf(i,time,active),color=over&&bad?ALERT:COLORS[i];
+  for(const on of [false,true]){
+   ctx.beginPath();
+   around[i].forEach((n,k)=>{if((k/NEAR<share)!==on||!seen(sx[n],sy[n]))return;const q=(k%7?1.7:3)*sp[n];ctx.moveTo(sx[n]+q,sy[n]);ctx.arc(sx[n],sy[n],q,0,TAU);});
+   ctx.fillStyle=on?rgba(color,i===active||over?.85:.55):rgba(INK,.24);ctx.fill();
+  }
+ }
+ for(const [color,list] of dots){ctx.beginPath();for(let k=0;k<list.length;k+=3){ctx.moveTo(list[k]+list[k+2],list[k+1]);ctx.arc(list[k],list[k+1],list[k+2],0,TAU);}ctx.fillStyle=color;ctx.fill();}
+}
+function ports(delivered,area){
+ PORTS.forEach(([name],k)=>{
+  const n=port[k],x=sx[n],y=sy[n],on=k<3||delivered;if(!seen(x,y,-20)||(area&&x>area.x-60&&x<area.x+area.w+40&&y>area.y-30&&y<area.y+area.h+20))return;
+  ctx.beginPath();ctx.arc(x,y,6.5,0,TAU);ctx.fillStyle=on?INK:'#fff';ctx.fill();ctx.strokeStyle=on?INK:'#9aa7a0';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.lineJoin='round';ctx.font='600 13px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle=PAPER;ctx.lineWidth=4;ctx.strokeText(name,x,y+20);text(name,x,y+20,'600 13px',INK,Infinity,'center');
  });
+}
+// The working agent's column: candidates while it is choosing, otherwise what it chose and its steps.
+function column(role,op,time){
+ if(op?.pick&&op.role===role&&focus===null){
+  const {from,pick}=kits[role][op.pick],n=from.length,t=clamp((time-op.start)/(op.end-op.start)),win=from.findIndex(f=>f.id===pick),settled=t>.6;
+  const at=settled?win:Math.floor(t/.6*(n+win))%n;
+  return from.map((f,k)=>({kind:op.pick,id:f.id,label:f.name,on:k===at,done:settled&&k===win,dim:settled&&k!==win}));
+ }
+ const rows=Object.keys(PICKS).filter(kind=>time>=picked[role]?.[kind]).map(kind=>({kind,id:choice(role,kind).id,label:choice(role,kind).name,done:true}));
+ const steps=ops.filter(o=>o.role===role&&!o.pick);
+ for(const name of new Set(steps.map(o=>o.label))){
+  const mine=steps.filter(o=>o.label===name),now=mine.find(o=>time>=o.start&&time<o.end);
+  rows.push({label:SAY[name],on:Boolean(now)&&!passAt(time),done:mine.some(o=>time>=o.end),bad:mine[0].bad&&mine.some(o=>time>=o.start),t:now?(time-now.start)/(now.end-now.start):0});
+ }
+ return rows;
+}
+function drawColumn(role,rows,card,small){
+ const c=COLORS[role],h=small?30:34,gapY=small?6:8,w=small?Math.min(230,W-40):Math.min(268,W-card.x-card.w-96),total=rows.length*(h+gapY)-gapY;
+ const x=small?(W-w)/2:card.x+card.w+72,y0=small?card.y+card.h+26:clamp(card.y+card.h/2-total/2,78,Math.max(78,H-total-16));
+ rows.forEach((row,k)=>{
+  const y=y0+k*(h+gapY),mid=y+h/2,ax=card.x+card.w,ay=card.y+card.h/2,color=row.bad?ALERT:c;
+  ctx.globalAlpha=row.dim?.4:1;
+  if(!small){
+   ctx.beginPath();ctx.moveTo(ax,ay);ctx.bezierCurveTo(ax+40,ay,x-40,mid,x,mid);ctx.strokeStyle=row.on||row.done?rgba(color,row.on?.9:.4):LINE;ctx.lineWidth=row.on?2:1.25;ctx.stroke();
+   if(row.on&&row.t&&!reduced.matches){const t=ease(row.t),u=1-t,bx=u*u*u*ax+3*u*u*t*(ax+40)+3*u*t*t*(x-40)+t*t*t*x,by=u*u*u*ay+3*u*u*t*ay+3*u*t*t*mid+t*t*t*mid;ctx.beginPath();ctx.arc(bx,by,4,0,TAU);ctx.fillStyle=color;ctx.fill();}
+  }
+  box(x,y,w,h,8,row.on?tint(color):'#fff',row.on?color:row.done?rgba(color,.45):LINE,row.on?1.5:1);
+  let left=x+12;
+  if(row.kind){tile(row.kind,row.id,x+h/2+1,mid,h-10,row.on||row.done?color:'#9aa7a0');left=x+h+6;}
+  else{ctx.beginPath();ctx.arc(x+15,mid,3.5,0,TAU);ctx.fillStyle=row.on||row.done?color:'#c3ccc7';ctx.fill();left=x+27;}
+  text(row.label,left,mid+.5,(row.on?'600':'400')+' 13.5px',row.on||row.done?INK:MUTED,x+w-left-(row.done?28:12));
+  if(row.done)checkmark(x+w-15,mid,color);
+  ctx.globalAlpha=1;
+ });
+ return {x:x-20,y:y0-8,w:w+28,h:total+16};
+}
+const tint=hex=>{const v=parseInt(hex.slice(1),16);return `rgb(${[v>>16,v>>8&255,v&255].map(q=>Math.round(255-(255-q)*.1)).join()})`;};
+function stateOf(role,time,active){
+ const mine=ops.filter(o=>o.role===role),done=mine.filter(o=>time>=o.end).length;
+ return {share:mine.length?done/mine.length:0,label:!mine.length?'Không tham gia':done===mine.length?'Đã xong':role===active?'Đang làm':done?'Chờ lượt tiếp':'Chưa bắt đầu'};
+}
+function cardAt(i,active,time){
+ const small=W<620,big=i===active&&!(small&&route),h=big?56:46;
+ ctx.font=`600 ${big?15.5:14}px ${FONT}`;
+ const logo=time>=picked[i]?.mcp,compact=small&&!big,w=compact?h:Math.max(big?178:150,ctx.measureText(roles[i]).width+h+16+(logo?34:0));
+ let x=sx[i]-w/2;if(seen(sx[i],sy[i],-10))x=clamp(x,10,Math.max(10,W-w-10));
+ return {i,big,compact,logo,x,y:sy[i]-h/2,w,h};
+}
+function drawCard(c,time,active){
+ const color=COLORS[c.i],{share,label}=stateOf(c.i,time,active),t=c.h-14;
+ box(c.x,c.y,c.w,c.h,11,'#fff',c.big?color:LINE,c.big?2:1,c.big?22:9);
+ box(c.x+7,c.y+7,t,t,8,share>0||c.i===active?color:'#eef2f0');
+ ctx.save();ctx.translate(c.x+7+t/2,c.y+7+t/2);ctx.scale(t/38,t/38);ctx.translate(-12,-12);ctx.strokeStyle=share>0||c.i===active?'#fff':MUTED;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[c.i]);ctx.restore();
+ if(!c.compact){
+  const left=c.x+t+17;
+  text(roles[c.i],left,c.y+c.h/2-(c.big?8:7),`600 ${c.big?15.5:14}px`,INK);
+  text(label,left,c.y+c.h/2+(c.big?11:10),'400 12.5px',c.big?color:MUTED);
+  if(c.logo)tile('mcp',kits[c.i].server,c.x+c.w-21,c.y+c.h/2,26,LINE);
+ }
+ if(c.big&&share>0){ctx.save();ctx.beginPath();ctx.roundRect(c.x+1,c.y+1,c.w-2,c.h-2,10);ctx.clip();ctx.fillStyle=color;ctx.fillRect(c.x,c.y+c.h-4,c.w*share,4);ctx.restore();}
  ctx.globalAlpha=1;
 }
-let hits=[];
 function draw(time,clock,active){
  const dpr=Math.min(devicePixelRatio||1,2)*quality;ctx.setTransform(dpr,0,0,dpr,0,0);
- const pass=passAt(time),op=opAt(time),formed=formedAt(time),over=time>=end;
+ const pass=passAt(time),op=opAt(time),over=time>=end,small=W<620;
  const bad=pass?.type==='review.rejected'||pass?.type==='human.required'||(over&&scenario.value==='reject');
- const lit=focus??(over||!op?-1:op.role),reading=lit===1||lit===3;
  ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H);
- // A soft band in the working agent's colour drifts down the page
- if(!reduced.matches){const y=((clock*.05)%1.3-.15)*H,c=COLORS[lit<0?0:lit],g=ctx.createLinearGradient(0,y-120,0,y);g.addColorStop(0,rgba(c,0));g.addColorStop(1,rgba(c,.07));ctx.fillStyle=g;ctx.fillRect(0,y-120,W,120);ctx.fillStyle=rgba(c,.18);ctx.fillRect(0,y,W,1);}
- for(let i=0;i<6;i++)glow(i,sx[i],sy[i],(i===lit?210:120)*sp[i]*Math.sqrt(cam.zoom*zoom),i===lit?.8:.3);
- if(over&&bad)glow(7,W/2,H/2,Math.max(W,H)*.6,.35);
- // Edges, batched by colour. Signals leave a working hub, and run toward one that is reading.
- const batches=new Map(),put=(color,width,a,b,c,d)=>{const key=color+width;let l=batches.get(key);if(!l)batches.set(key,l={color,width,p:[]});l.p.push(a,b,c,d);};
- for(const [a,b,at] of edges){
-  if(!seen(sx[a],sy[a])&&!seen(sx[b],sy[b]))continue;
-  const woven=formed>=at,depth=sp[a]+sp[b]>1.97;
-  const torn=bad&&pass&&!woven&&at<pass.was+.02;
-  put(torn?rgba(ALERT,.75*(1-clamp((time-pass.start)/PASS))+.1):woven?rgba(over&&bad?ALERT:COLORS[owner[a]],depth?.46:.26):depth?'rgba(20,35,29,.15)':'rgba(20,35,29,.08)',woven?1.1:.8,sx[a],sy[a],sx[b],sy[b]);
-  if(lit<0||(pass&&focus===null))continue;
-  const D=reach[lit],fade=Math.exp(-Math.min(D[a],D[b])*.62);if(fade<.06)continue;
-  put(rgba(COLORS[lit],Math.ceil(fade*5)/6),1.2,sx[a],sy[a],sx[b],sy[b]);
-  if(reduced.matches)continue;
-  // The bright part of a wave passes along the edge from its near end to its far end
-  const n=D[a]<D[b]?a:b,f=n===a?b:a,wave=.85,span=Math.max(.01,D[f]-D[n]);
-  const head=((clock*1.15-(reading?-1:1)*D[n])%wave+wave)%wave,t=(reading?wave-head:head)/span;
-  if(t>=0&&t<=1){const t0=clamp(t-(reading?-1:1)*.45);put(rgba(COLORS[lit],1),2.4,mix(sx[n],sx[f],t0),mix(sy[n],sy[f],t0),mix(sx[n],sx[f],t),mix(sy[n],sy[f],t));}
- }
- for(const {color,width,p} of batches.values()){ctx.beginPath();for(let j=0;j<p.length;j+=4){ctx.moveTo(p[j],p[j+1]);ctx.lineTo(p[j+2],p[j+3]);}ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
- // Vertices
- for(let i=0;i<6;i++)for(const on of [false,true]){
-  ctx.beginPath();
-  for(let n=6;n<MESH;n++){if(owner[n]!==i||(formed>=weave[n])!==on||!seen(sx[n],sy[n]))continue;const r=(on?2:1.3)*sp[n]*(n%9?1:1.9);ctx.moveTo(sx[n]+r,sy[n]);ctx.arc(sx[n],sy[n],r,0,TAU);}
-  ctx.fillStyle=on?(over&&bad?ALERT:COLORS[i]):'rgba(20,35,29,.42)';ctx.fill();
- }
- // A handoff walks the shortest path through the mesh
- if(pass){
-  const list=route(pass.from,pass.to),c=bad?ALERT:COLORS[pass.from],steps=[0];
-  for(let k=1;k<list.length;k++)steps.push(steps[k-1]+gap(list[k-1],list[k]));
-  const all=steps.at(-1),done=ease((time-pass.start)/PASS)*all;let x=sx[pass.from],y=sy[pass.from];
-  ctx.lineCap=ctx.lineJoin='round';
-  for(const [w,a] of [[11,.16],[5,.4],[2.2,1]]){
-   ctx.beginPath();ctx.moveTo(sx[list[0]],sy[list[0]]);
-   for(let k=1;k<list.length;k++){const t=clamp((done-steps[k-1])/(steps[k]-steps[k-1]));if(t<=0)break;x=mix(sx[list[k-1]],sx[list[k]],t);y=mix(sy[list[k-1]],sy[list[k]],t);ctx.lineTo(x,y);}
-   ctx.strokeStyle=rgba(c,a);ctx.lineWidth=w;ctx.stroke();
-  }
-  ctx.lineCap='butt';
-  list.forEach((n,k)=>{if(steps[k]<=done){ctx.beginPath();ctx.arc(sx[n],sy[n],3.4,0,TAU);ctx.fillStyle=c;ctx.fill();}});
-  glow(bad?7:pass.from,x,y,44,1);ctx.beginPath();ctx.arc(x,y,6.5,0,TAU);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle=c;ctx.lineWidth=3;ctx.stroke();
- }
+ if(active>=0)glow(active,sx[active],sy[active],300,.42);
+ gather(time,pass,bad);
+ web(time,clock,active,pass,bad,over);
+ drawRoute();
  // Quiet corners behind the captions
- for(const [x,y,rx,ry] of W<620?[[0,0,300,130],[W,H,330,90]]:[[0,0,400,170],[W,0,380,110]]){
+ for(const [x,y,rx,ry] of small?[[0,0,300,130],[W,H,330,90]]:[[0,0,400,150],[W,0,380,110]]){
   ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba(252,253,252,.97)');g.addColorStop(.65,'rgba(252,253,252,.88)');g.addColorStop(1,'rgba(252,253,252,0)');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
  }
- // Names reserve their space first; tool labels take what is left
- const boxes=[[0,0,Math.min(W*.6,330),104],[W-250,0,250,66]];hits=[];
- if(W>=620&&lit>=0)boxes.push([0,H-142,360,142]);
- const free=(x,y,w,h)=>!boxes.some(b=>x<b[0]+b[2]&&x+w>b[0]&&y<b[1]+b[3]&&y+h>b[1]);
- for(const i of [...FLOW].sort((a,b)=>(b===active)-(a===active))){
-  if(!seen(sx[i],sy[i],0))continue;
-  const big=i===active,size=big?17:13.5,r=(big?23:16)*clamp(sp[i],.85,1.2);
-  ctx.font=`${big?700:600} ${size}px system-ui,sans-serif`;
-  const w=ctx.measureText(roles[i]).width+(big?26:18);
-  const tx=clamp(sx[i],w/2+8,Math.max(w/2+8,W-w/2-8)),named=big||free(tx-w/2,sy[i]+r+3,w,size+12);
-  hits.push({i,big,size,r,w,named,x:tx,y:sy[i]+r+size*1.15});
-  if(!named)continue;
-  boxes.push([sx[i]-r-3,sy[i]-r-14,r*2+36,r*2+17],[tx-w/2-4,sy[i]+r,w+8,size+22]);
- }
- const picking=focus===null&&op?.pick&&!pass&&!over;
- ctx.textBaseline='middle';
- for(const l of picking?[]:[...leaves].sort((a,b)=>(b.i===lit)-(a.i===lit)||!!b.kind-!!a.kind)){
-  const mine=l.i===lit,x=sx[l.n],y=sy[l.n],c=COLORS[l.i];
-  if(!seen(x,y,0)||(!mine&&(W<900||l.kind))||(l.kind&&!(time>=picked[l.i]?.[l.kind])))continue;
-  const now=mine&&op&&!over&&!pass&&op.role===l.i&&op.label===l.name;
-  ctx.font=`${now?700:mine?600:400} ${mine?12.5:11}px ${MONO}`;
-  const pad=l.kind?19:9,w=ctx.measureText(l.name).width,left=l.side<0?x-w>10:x+w+14>W,tx=left?x-pad-w:x+pad;
-  if(tx<4||tx+w>W-4||!free(tx-3,y-9,w+6,18))continue;
-  boxes.push([tx-3,y-9,w+6,18]);
-  ctx.beginPath();ctx.moveTo(sx[l.i],sy[l.i]);ctx.lineTo(x,y);ctx.strokeStyle=rgba(c,now?1:mine?.55:.2);ctx.lineWidth=now?2:1;ctx.setLineDash(now?[]:[3,4]);ctx.stroke();ctx.setLineDash([]);
-  if(now)glow(l.i,x,y,30,1);
-  if(l.kind)tile(l.kind,kits[l.i].server,x,y,28,c);
-  else{hexagon(x,y,now?6:mine?4.5:3);ctx.fillStyle=mine?c:'#fff';ctx.fill();ctx.strokeStyle=rgba(c,mine?1:.6);ctx.lineWidth=1.2;ctx.stroke();}
-  ctx.textAlign='left';ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeStyle='rgba(252,253,252,.9)';ctx.strokeText(l.name,tx,y);
-  ctx.fillStyle=mine?c:'rgba(20,35,29,.66)';ctx.fillText(l.name,tx,y);
- }
- if(picking)choosing(op,time);
- // Every agent keeps the logo of its chosen service beside it
- if(!picking)for(const t of hits){
-  if(!(time>=picked[t.i]?.mcp))continue;
-  tile('mcp',kits[t.i].server,sx[t.i]+t.r+(t.big?16:13),sy[t.i]-t.r+2,t.big?32:25,COLORS[t.i]);
- }
- for(const t of hits.toReversed?.()??[...hits].reverse()){
-  const {i}=t,c=COLORS[i],x=sx[i],y=sy[i];
-  if(picking&&!t.big)continue;
-  if(t.big&&!reduced.matches)for(let k=0;k<2;k++){const f=(clock*.5+k*.5)%1;hexagon(x,y,t.r+f*44);ctx.strokeStyle=rgba(c,.55*(1-f));ctx.lineWidth=1.5;ctx.stroke();}
-  hexagon(x,y,t.r+3);ctx.fillStyle='#fff';ctx.fill();hexagon(x,y,t.r);ctx.fillStyle=c;ctx.fill();ctx.strokeStyle=c;ctx.lineWidth=2;ctx.stroke();
-  ctx.save();ctx.translate(x,y);ctx.scale(t.r/21,t.r/21);ctx.translate(-12,-12);ctx.strokeStyle='#fff';ctx.lineWidth=t.big?1.9:2.1;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[i]);ctx.restore();
-  if(!t.named)continue;
-  ctx.font=`${t.big?700:600} ${t.size}px system-ui,sans-serif`;ctx.textAlign='center';
-  const bh=t.size+(t.big?15:11);ctx.fillStyle=t.big?c:'#fff';ctx.fillRect(t.x-t.w/2,t.y-bh/2,t.w,bh);
-  if(!t.big){ctx.strokeStyle=rgba(c,.75);ctx.lineWidth=1;ctx.strokeRect(t.x-t.w/2+.5,t.y-bh/2+.5,t.w-1,bh-1);}
-  ctx.fillStyle=t.big?'#fff':INK;ctx.fillText(roles[i],t.x,t.y);
- }
+ const cards=FLOW.map(i=>cardAt(i,active,time)),main=cards.find(c=>c.i===active);
+ let rows=main&&(focus!==null||!pass)?column(active,op,time):[];
+ if(small&&rows.length>4){const at=rows.findIndex(q=>q.on);rows=rows.slice(clamp((at<0?rows.length:at+1)-4,0,rows.length-4)).slice(0,4);}
+ // The column's place is needed first, so cards behind it can step back
+ const area=rows.length?(small?{x:0,y:main.y+main.h+10,w:W,h:rows.length*36+24}:{x:main.x+main.w+20,y:0,w:Math.min(268,W-main.x-main.w-96)+70,h:H}):null;
+ const meets=(c,q)=>c.x<q.x+q.w&&c.x+c.w>q.x&&c.y<q.y+q.h&&c.y+c.h>q.y,caption={x:0,y:0,w:Math.min(W*.6,330),h:small?84:100};
+ // Cards that would sit under the column or the caption, or are half out of view, are left out
+ const clear=c=>seen(sx[c.i],sy[c.i],-10)&&c.y>8&&c.y+c.h<H-8&&!meets(c,caption)&&!(area&&meets(c,area));
+ for(const c of cards)if(c!==main&&clear(c))drawCard(c,time,active);
+ ports(over&&!bad,area);
+ if(rows.length){if(!small){const w=area.w+60,g=ctx.createLinearGradient(area.x,0,area.x+w,0);for(const [at,a] of [[0,0],[.2,.78],[.75,.78],[1,0]])g.addColorStop(at,`rgba(252,253,252,${a})`);ctx.fillStyle=g;ctx.fillRect(area.x,0,w,H);}drawColumn(active,rows,main,small);}
+ if(main)drawCard(main,time,active);
+ hits=cards.filter(c=>c===main||clear(c));
 }
 
 /* ---------- Panels ---------- */
@@ -324,7 +368,7 @@ function panels(time,who){
   const n=at-a.length+2+k,live=n===at+1&&!pass&&!over,row=document.createElement('li');row.style.setProperty('--c',COLORS[o.role]);
   if(live)row.className='live';else if(o.bad)row.className='alert';
   const done=!o.pick||time>=picked[o.role][o.pick];
-  row.append(text('span','#'+n),text('span',o.pick?'Chọn '+(o.pick==='skill'?'kỹ năng':o.label)+(done?': '+choice(o.role,o.pick).name:''):o.label),text('span',live?'CHẠY':o.label==='human.required'?'CHỜ NGƯỜI':o.bad?'TRẢ LẠI':'XONG'));return row;}).reverse()));
+  row.append(text('span','#'+n),text('span',o.pick?'Chọn '+(o.pick==='skill'?'kỹ năng':o.label)+(done?': '+choice(o.role,o.pick).name:''):SAY[o.label]),text('span',live?'Đang chạy':o.label==='human.required'?'Chờ người':o.bad?'Trả lại':'Xong'));return row;}).reverse()));
  for(const row of by('net-bars').children){const i=+row.dataset.role,n=ops.filter((o,k)=>k<=at&&o.role===i).length;row.classList.toggle('on',i===who);row.querySelectorAll('i').forEach((b,k)=>b.classList.toggle('on',k<n));row.lastChild.textContent=n;}
  by('net-hand-state').textContent=time>=passes.at(-1).end?'Đã xong':pass?'Đang chuyển':'Kế tiếp';
  by('net-hand-text').textContent=roles[p.from]+' → '+roles[p.to];
@@ -340,18 +384,10 @@ function buildPanels(){
 
 /* ---------- Caption and timeline ---------- */
 let focus=null,shown='',seeking=false;
-function kit(who,time){
- by('net-kit').replaceChildren(...(who<0?[]:Object.keys(PICKS)).map(kind=>{
-  const done=time>=picked[who]?.[kind],c=choice(who,kind),row=document.createElement('div'),dt=document.createElement('dt'),box=document.createElement('dd'),name=document.createElement('dd');
-  dt.textContent=PICKS[kind];box.className='net-tile';
-  const logo=done&&kind==='mcp'&&logos[c.id];
-  if(logo){const img=new Image();img.src=logo.src;img.alt='';box.classList.add('logo');box.append(img);}else box.innerHTML=window.officeIcons.svg(kind);
-  name.textContent=done?c.name:'Chưa chọn';if(!done)name.className='wait';row.append(dt,box,name);return row;}));
-}
 function caption(time){
  const op=opAt(time),pass=passAt(time),over=time>=end,waiting=over&&scenario.value==='reject';
  const formed=Math.round(formedAt(time)*100);
- by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Đã dệt '+formed+'%';
+ by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Độ hoàn thiện '+formed+'%';
  lanes.style.setProperty('--t',time/total);if(!seeking)seek.value=time/total*1000;
  drawHand(time,clock);progress(time);
  const key=[ops.indexOf(op),!!pass,over,focus,op?.pick&&time>=picked[op.role][op.pick]].join();if(key===shown)return;shown=key;
@@ -359,13 +395,13 @@ function caption(time){
  by('net-role').textContent=who<0?(over?'Kết thúc':'Chuẩn bị'):roles[who];
  by('net-role').style.color=who<0?SEAL:COLORS[who];
  by('net-action').textContent=policy?policy.specialty:over?(waiting?'Cần người quyết định':'Sản phẩm đã bàn giao'):!op?'Yêu cầu vừa đến':op.pick?'Chọn '+(op.pick==='skill'?'kỹ năng':op.label):SAY[op.label];
- by('net-detail').textContent=policy?policy.output:over?(waiting?'Bản nháp bị trả lại 3 lần nên quy trình dừng.':'Nhật ký đã được đối chiếu.'):!op?'Chưa có gì được tạo.':pass?'Chuyển sang '+roles[pass.to]:!op.pick?op.label:time>=picked[op.role][op.pick]?choice(op.role,op.pick).name:'Đang so các lựa chọn';
- kit(who,time);panels(time,who);
+ by('net-detail').textContent=policy?policy.output:over?(waiting?'Bản nháp bị trả lại 3 lần nên quy trình dừng.':'Nhật ký đã được đối chiếu.'):!op?'Chưa có gì được tạo.':pass?'Chuyển sang '+roles[pass.to]:!op.pick?'Bước '+(ops.indexOf(op)+1)+' trong '+ops.length:time>=picked[op.role][op.pick]?choice(op.role,op.pick).name:'Đang so các lựa chọn';
+ panels(time,who);
  seek.setAttribute('aria-valuetext',by('net-role').textContent+': '+by('net-action').textContent);
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.classList.toggle('on',i===who);l.firstChild.setAttribute('aria-pressed',focus===i);});
 }
 function setup(){
- buildTimeline();buildLeaves();buildPanels();shown='';by('net-product').textContent='Sản phẩm: '+profiles[squad.value][1];
+ buildTimeline();buildStrands();buildPanels();shown='';by('net-product').textContent='Sản phẩm: '+profiles[squad.value][1];
  const pc=t=>(t/total*100).toFixed(3);
  lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':o.pick?'pick':''}${o.bad?' bad':''}" title="${o.pick?'Chọn '+o.label:SAY[o.label]}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
  +`<div class="net-over"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">${passes.map(p=>{const a=FLOW.indexOf(p.from)+.5,b=FLOW.indexOf(p.to)+.5,x0=pc(p.start),x1=pc(p.end),m=(+x0+ +x1)/2;return `<path class="${p.type==='review.rejected'||p.type==='human.required'?'bad':''}" d="M${x0} ${a}C${m} ${a} ${m} ${b} ${x1} ${b}"/>`;}).join('')}</svg><b></b></div>`;
@@ -384,7 +420,7 @@ function tick(now){
  // Lower the canvas resolution on slow machines instead of dropping frames
  slow=raw>.03?slow+1:Math.max(0,slow-1);if(slow>30&&quality>.5){quality-=.25;slow=0;resize();}
  const op=opAt(time),pass=passAt(time),active=focus??(time>=end||!op?-1:pass&&time>pass.start+PASS*.5?pass.to:op.role);
- setView(active,dt,clock);draw(time,clock,active);caption(time);
+ setView(active,dt,clock,focus===null?passAt(time):null);draw(time,clock,active);caption(time);
  if(!reduced.matches||playing)frame=requestAnimationFrame(tick);else last=0;
 }
 function wake(){if(!frame&&visible&&!document.hidden)frame=requestAnimationFrame(tick);}
@@ -401,7 +437,7 @@ let drag=null;
 canvas.onpointerdown=e=>{if(e.button)return;drag={x:e.clientX,y:e.clientY,yaw:dragYaw,pitch:dragPitch};canvas.setPointerCapture(e.pointerId);};
 canvas.onpointermove=e=>{if(!drag)return;dragYaw=drag.yaw+(e.clientX-drag.x)*.007;dragPitch=clamp(drag.pitch+(e.clientY-drag.y)*.005,-.32,.75);wake();};
 canvas.onpointerup=e=>{if(!drag)return;
- if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,hit=hits.findLast(t=>Math.abs(x-t.x)<t.w/2+26&&y>t.y-t.r*2-24&&y<t.y+14);focus=hit&&hit.i!==focus?hit.i:null;dragYaw=dragPitch=0;}
+ if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,hit=hits.findLast(t=>x>t.x&&x<t.x+t.w&&y>t.y&&y<t.y+t.h);focus=hit&&hit.i!==focus?hit.i:null;dragYaw=dragPitch=0;}
  drag=null;wake();};
 canvas.onpointercancel=()=>{drag=null;};
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.7,1.9);wake();},{passive:false});
