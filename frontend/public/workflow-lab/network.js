@@ -1,33 +1,33 @@
 (() => {
 'use strict';
-// Agent network: replays an ai-office/2 scenario as a workflow graph. Each agent is a card, each handoff
+// Agent network: shows a real run of the squad, live or afterwards, from the events the backend recorded.
+// Each agent is a card, each handoff
 // a bundle of fine strands (after Holten's edge bundling: strands that share a direction share a path), and
-// the working agent's tools open in a column beside it. Every state is a function of the replay time, so
-// the timeline can be scrubbed both ways.
+// the working agent's steps open in a column beside it. Every state is a function of the replay time, so
+// the timeline can be scrubbed both ways. Steps are drawn at a readable pace; real durations are in the text.
 const {profiles}=window.officeSquads;
 const COLORS=['#0f7a55','#d9480f','#c2185b','#946c00','#1f6fd1','#5f45d8'];
 const SEAL='#0f7a55',ALERT='#d92d20',PAPER='#fcfdfc',INK='#14231d';
 const GLYPHS=window.officeIcons.roles;
 const FLOW=[4,5,0,1,2,3];
-// File tools from backend/app/tools/files.py. Only roles that may edit a draft get write tools.
-const READ='read_file_lines',LIST='list_directory',GREP='grep_search',WRITE='write_file',PATCH='apply_search_replace_diff';
-const TOOLS=[[READ,WRITE,PATCH],[READ,GREP],[LIST,READ],[READ,GREP],[LIST,READ],[LIST,GREP,READ]];
 const SAY={
- outlook_list:'Xem thư đến',outlook_create_draft:'Tạo thư nháp',word_read:'Đọc tệp Word',word_create_draft:'Tạo bản nháp Word',
- notion_read:'Đọc trang Notion',docling_convert:'Trích nội dung tài liệu',browser_get_text:'Đọc trang web',run_in_sandbox:'Chạy thử trong sandbox',
- [READ]:'Đọc tệp',[LIST]:'Xem thư mục',[GREP]:'Tìm trong tệp',[WRITE]:'Viết bản nháp',[PATCH]:'Sửa từng phần',
  'task.scoped':'Chốt phạm vi','inputs.prepared':'Đầu vào đã sẵn sàng','work.started':'Giao việc','review.requested':'Gửi duyệt',
  'review.approved':'Duyệt','review.rejected':'Trả lại','work.retried':'Giao làm lại','delivery.started':'Cho phép bàn giao',
  'delivery.completed':'Bàn giao xong','human.required':'Cần người quyết định'
 };
+const AIS={claude:'Claude',gpt:'GPT',gemini:'Gemini'};
+const named=list=>(list||'').split(',').filter(Boolean).map(id=>AIS[id]||id).join(', ');
+const ENDINGS={done:['Đã xong','Câu trả lời đã ở trong chat.'],needs_human:['Cần bạn quyết định','Xem câu trả lời trong chat rồi nhắn tiếp.'],
+ failed:['Bị lỗi','Xem lỗi trong chat. Bấm Chạy tiếp ở đó để làm lại từ bước lỗi.'],stopped:['Đã dừng','Bấm Chạy tiếp trong chat để làm tiếp từ bước đang dở.']};
 // How complete the deliverable is when a status is reached.
 const FORMED={SCOPING:.15,READY:.38,WORKING:.4,IN_REVIEW:.8,CHANGES_REQUESTED:.46,APPROVED:.9,DELIVERING:.92,DELIVERED:1,WAITING_FOR_HUMAN:.46};
 const host=document.getElementById('network');
-host.innerHTML=`<div class="net-head"><p>Quy trình mô phỏng, không phải phiên chạy thật.</p>
-<div class="net-controls"><label>Đội <select id="net-squad"></select></label><label>Kịch bản <select id="net-scenario"><option value="approve">Duyệt, rồi bàn giao</option><option value="reject">Trả lại 3 lần, chờ người</option></select></label><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" class="primary" id="net-play">Phát</button></div></div>
-<div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent, công cụ và luồng bàn giao"></canvas>
+host.innerHTML=`<div class="net-head"><p id="net-about" role="status"></p>
+<div class="net-controls"><label>Lượt làm việc <select id="net-run"></select></label><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" class="primary" id="net-play">Phát</button></div></div>
+<div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent và luồng bàn giao"></canvas>
 <div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>
 <div class="net-product"><span id="net-product"></span><strong id="net-formed"></strong></div></div>
+<section class="net-work"><h2 id="net-work-title"></h2><p id="net-work-task"></p><ul id="net-work-tools"></ul><pre id="net-work-text" tabindex="0"></pre></section>
 <div class="net-panels">
 <section><h2>Sự kiện <span id="net-count"></span></h2><ol id="net-log"></ol></section>
 <section><h2>Thao tác theo vai trò</h2><div id="net-bars"></div></section>
@@ -39,37 +39,35 @@ host.innerHTML=`<div class="net-head"><p>Quy trình mô phỏng, không phải p
 <input type="range" id="net-seek" min="0" max="1000" value="0" aria-label="Tua quy trình"></div>`;
 const by=id=>document.getElementById(id);
 const canvas=by('net-canvas'),ctx=canvas.getContext('2d');
-const squad=by('net-squad'),scenario=by('net-scenario'),speed=by('net-speed'),play=by('net-play'),seek=by('net-seek'),lanes=by('net-lanes');
-for(const [key,[label]] of Object.entries(profiles))squad.add(new Option(label,key));
+const picker=by('net-run'),speed=by('net-speed'),play=by('net-play'),seek=by('net-seek'),lanes=by('net-lanes');
 const icons=GLYPHS.map(d=>new Path2D(d));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const TAU=Math.PI*2,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),ease=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
 const rgba=(hex,a)=>{const v=parseInt(hex.slice(1),16);return `rgba(${v>>16},${v>>8&255},${v&255},${a})`;};
 
 /* ---------- Timeline ---------- */
-const INTRO=1.6,PASS=2.4,OUTRO=2.2,PICK=.95;
-const PICKS={skill:'Kỹ năng',plugin:'Plugin',mcp:'MCP'};
-let kits=[],picked=[],roles=[],ops=[],passes=[],total=0,end=0;
+const INTRO=.6,PASS=2.4,OUTRO=2.2;
+let run=null,events=[],roles=profiles.general[2],ops=[],passes=[],total=1,end=0,live=false;
+const seconds=s=>s<60?Math.round(s)+' giây':Math.floor(s/60)+' phút '+Math.round(s%60)+' giây';
+const status=()=>live?'running':run?.status??'';
+// Real events in, a drawable timeline out. While a run is live its last step stays open.
 function buildTimeline(){
- roles=profiles[squad.value][2];ops=[];passes=[];
- kits=roles.map((_,i)=>window.officeToolkits.for(squad.value,i));picked=roles.map(()=>null);
- const used=roles.map(()=>0);let t=INTRO,formed=0;
+ roles=(profiles[run?.squad]??profiles.general)[2];ops=[];passes=[];let t=INTRO,formed=0,begin=INTRO;
  const push=(op,dur)=>{ops.push({...op,start:t,end:t+dur});t+=dur;};
- const work=(role,n)=>{
-  // The first time a role works, it chooses its skill, plugin and MCP server
-  if(!picked[role]){picked[role]={};for(const kind in PICKS){push({role,label:PICKS[kind],pick:kind},PICK);picked[role][kind]=t-PICK*.4;}}
-  const tools=[kits[role].tool,...TOOLS[role]];
-  for(let k=0;k<n;k++)push({role,label:tools[used[role]++%tools.length]},.68+.12*((used[role]*7+role*3)%4));
- };
- for(const e of window.officeWorkflow.script(scenario.value)){
-  const start=t;
-  work(e.from,/started|retried|human/.test(e.type)?1:3);
-  push({role:e.from,label:e.type,event:true,bad:e.type==='review.rejected'||e.type==='human.required'},.55);
-  passes.push({from:e.from,to:e.to,type:e.type,status:e.status,begin:start,start:t,end:t+PASS,was:formed,now:FORMED[e.status]});
-  formed=FORMED[e.status];t+=PASS;
- }
- work(3,3);end=t;total=t+OUTRO;
+ events.forEach((e,k)=>{
+  const bad=e.status==='failed'||e.label==='review.rejected'||e.label==='human.required';
+  if(e.kind==='pass'){
+   push({role:e.role,label:SAY[e.label]||e.label,event:true,bad,at:e.at},.55);
+   passes.push({from:e.role,to:e.to_role,type:e.label,status:e.status,begin,start:t,end:t+PASS,was:formed,now:FORMED[e.status]??formed});
+   formed=FORMED[e.status]??formed;t+=PASS;begin=t;
+  }else if(e.kind==='start'||e.kind==='tool'){
+   const ai=e.provider&&run.agents[e.role].includes(',')?named(e.provider)+': ':'';
+   push({role:e.role,label:ai+e.label,detail:e.detail,at:e.at,until:events[k+1]?.at,open:live&&k===events.length-1},e.kind==='start'?1:.85);
+  }else if(e.kind==='done')push({role:e.role,label:e.status==='failed'?'Bị lỗi':'Xong phần việc',detail:e.detail,at:e.at,bad},.5);
+ });
+ end=t;total=live?t+.01:t+OUTRO;
 }
+const ended=t=>!live&&run&&t>=end;
 const opAt=t=>{let found=null;for(const o of ops)if(o.start<=t)found=o;return found;};
 const passAt=t=>passes.find(p=>t>=p.start&&t<p.end);
 function formedAt(t){
@@ -78,7 +76,7 @@ function formedAt(t){
   if(t<p.begin)break;
   value=p.now>=p.was?mix(p.was,p.now,clamp((t-p.begin)/(p.start-p.begin))):mix(p.was,p.now,ease(clamp((t-p.start+.35)/.7)));
  }
- return value;
+ return passes.length?value:!live&&run?.status==='done'?1:0;
 }
 
 /* ---------- Graph ---------- */
@@ -116,7 +114,6 @@ function buildStrands(){
  for(const key of new Set(passes.map(p=>p.from+'-'+p.to))){const [f,t]=key.split('-').map(Number);for(let k=0;k<30;k++)strand(k%4?some(f):f,k%3?some(t):t,'pass',f,t,-.17,.34);}
  for(let k=0;k<26;k++)strand(k%3?some(2):2,port[3],'out',2,3,.05,.4);
 }
-const choice=(role,kind)=>kits[role][kind].from.find(c=>c.id===kits[role][kind].pick);
 
 /* ---------- Camera ---------- */
 const HOME={x:.05,y:-.05,z:0,yaw:0,pitch:.1,zoom:1},cam={...HOME};
@@ -141,16 +138,6 @@ const halo=[...COLORS,SEAL,ALERT].map(c=>{const s=document.createElement('canvas
  r.addColorStop(0,rgba(c,.5));r.addColorStop(.4,rgba(c,.15));r.addColorStop(1,rgba(c,0));g.fillStyle=r;g.fillRect(0,0,128,128);return s;});
 const glow=(i,x,y,r,a)=>{ctx.globalAlpha=a;ctx.drawImage(halo[i],x-r,y-r,r*2,r*2);ctx.globalAlpha=1;};
 const seen=(x,y,m=30)=>x>-m&&x<W+m&&y>-m&&y<H+m;
-// Logos load from the vendor's own file through the local server; until then, or offline, a neutral icon shows.
-const kindIcons=Object.fromEntries(Object.keys(PICKS).map(k=>[k,new Path2D(window.officeIcons.path(k))]));
-const logos={};
-if(window.officeLogos!==false)for(const id in window.officeToolkits.mcp){const img=new Image();img.onload=()=>{logos[id]=img;shown='';wake();};img.src='./logos/'+id;}
-function tile(kind,id,x,y,size,color){
- const logo=kind==='mcp'&&logos[id],r=size/2;
- ctx.beginPath();ctx.roundRect(x-r,y-r,size,size,size*.26);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle=logo?LINE:color;ctx.lineWidth=1.25;ctx.stroke();
- if(logo){const box=size*.74,w=logo.naturalWidth||1,h=logo.naturalHeight||1,s=box/Math.max(w,h);ctx.drawImage(logo,x-w*s/2,y-h*s/2,w*s,h*s);return;}
- const s=size/34;ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.translate(-12,-12);ctx.strokeStyle=color;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(kindIcons[kind]);ctx.restore();
-}
 const FONT='"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
 const MUTED='#5b6862',LINE='#d5ddd9';
 let hits=[];
@@ -250,35 +237,28 @@ function ports(delivered,area){
   ctx.lineJoin='round';ctx.font='600 13px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle=PAPER;ctx.lineWidth=4;ctx.strokeText(name,x,y+20);text(name,x,y+20,'600 13px',INK,Infinity,'center');
  });
 }
-// The working agent's column: candidates while it is choosing, otherwise what it chose and its steps.
+// The working agent's column: what it has done so far, newest last.
 function column(role,op,time){
- if(op?.pick&&op.role===role&&focus===null){
-  const {from,pick}=kits[role][op.pick],n=from.length,t=clamp((time-op.start)/(op.end-op.start)),win=from.findIndex(f=>f.id===pick),settled=t>.6;
-  const at=settled?win:Math.floor(t/.6*(n+win))%n;
-  return from.map((f,k)=>({kind:op.pick,id:f.id,label:f.name,on:k===at,done:settled&&k===win,dim:settled&&k!==win}));
+ const rows=new Map();
+ for(const o of ops){
+  if(o.role!==role||time<o.start)continue;
+  const row=rows.get(o.label)||{label:o.label,n:0};rows.set(o.label,row);
+  row.n++;row.on=time<o.end||(o.open&&live);row.done=!row.on;row.bad=o.bad;row.t=row.on?clamp((time-o.start)/(o.end-o.start)):0;
  }
- const rows=Object.keys(PICKS).filter(kind=>time>=picked[role]?.[kind]).map(kind=>({kind,id:choice(role,kind).id,label:choice(role,kind).name,done:true}));
- const steps=ops.filter(o=>o.role===role&&!o.pick);
- for(const name of new Set(steps.map(o=>o.label))){
-  const mine=steps.filter(o=>o.label===name),now=mine.find(o=>time>=o.start&&time<o.end);
-  rows.push({label:SAY[name],on:Boolean(now)&&!passAt(time),done:mine.some(o=>time>=o.end),bad:mine[0].bad&&mine.some(o=>time>=o.start),t:now?(time-now.start)/(now.end-now.start):0});
- }
- return rows;
+ return [...rows.values()].map(r=>({...r,label:r.n>1?r.label+' ×'+r.n:r.label})).slice(-9);
 }
 function drawColumn(role,rows,card,small){
  const c=COLORS[role],h=small?30:34,gapY=small?6:8,w=small?Math.min(230,W-40):Math.min(268,W-card.x-card.w-96),total=rows.length*(h+gapY)-gapY;
  const x=small?(W-w)/2:card.x+card.w+72,y0=small?card.y+card.h+26:clamp(card.y+card.h/2-total/2,78,Math.max(78,H-total-16));
  rows.forEach((row,k)=>{
   const y=y0+k*(h+gapY),mid=y+h/2,ax=card.x+card.w,ay=card.y+card.h/2,color=row.bad?ALERT:c;
-  ctx.globalAlpha=row.dim?.4:1;
   if(!small){
    ctx.beginPath();ctx.moveTo(ax,ay);ctx.bezierCurveTo(ax+40,ay,x-40,mid,x,mid);ctx.strokeStyle=row.on||row.done?rgba(color,row.on?.9:.4):LINE;ctx.lineWidth=row.on?2:1.25;ctx.stroke();
    if(row.on&&row.t&&!reduced.matches){const t=ease(row.t),u=1-t,bx=u*u*u*ax+3*u*u*t*(ax+40)+3*u*t*t*(x-40)+t*t*t*x,by=u*u*u*ay+3*u*u*t*ay+3*u*t*t*mid+t*t*t*mid;ctx.beginPath();ctx.arc(bx,by,4,0,TAU);ctx.fillStyle=color;ctx.fill();}
   }
   box(x,y,w,h,8,row.on?tint(color):'#fff',row.on?color:row.done?rgba(color,.45):LINE,row.on?1.5:1);
   let left=x+12;
-  if(row.kind){tile(row.kind,row.id,x+h/2+1,mid,h-10,row.on||row.done?color:'#9aa7a0');left=x+h+6;}
-  else{ctx.beginPath();ctx.arc(x+15,mid,3.5,0,TAU);ctx.fillStyle=row.on||row.done?color:'#c3ccc7';ctx.fill();left=x+27;}
+  ctx.beginPath();ctx.arc(x+15,mid,3.5,0,TAU);ctx.fillStyle=row.on||row.done?color:'#c3ccc7';ctx.fill();left=x+27;
   text(row.label,left,mid+.5,(row.on?'600':'400')+' 13.5px',row.on||row.done?INK:MUTED,x+w-left-(row.done?28:12));
   if(row.done)checkmark(x+w-15,mid,color);
   ctx.globalAlpha=1;
@@ -287,15 +267,17 @@ function drawColumn(role,rows,card,small){
 }
 const tint=hex=>{const v=parseInt(hex.slice(1),16);return `rgb(${[v>>16,v>>8&255,v&255].map(q=>Math.round(255-(255-q)*.1)).join()})`;};
 function stateOf(role,time,active){
- const mine=ops.filter(o=>o.role===role),done=mine.filter(o=>time>=o.end).length;
- return {share:mine.length?done/mine.length:0,label:!mine.length?'Không tham gia':done===mine.length?'Đã xong':role===active?'Đang làm':done?'Chờ lượt tiếp':'Chưa bắt đầu'};
+ const mine=ops.filter(o=>o.role===role),done=mine.filter(o=>time>=o.end&&!(o.open&&live)).length,failed=mine.some(o=>o.bad&&!o.event&&time>=o.start);
+ const working=role===active&&!ended(time);
+ return {share:mine.length?done/(mine.length+(live&&working?1:0)):0,
+  label:!run||!mine.length?(live?'Chưa tới lượt':'Không tham gia'):failed?'Bị lỗi':working?'Đang làm':done===mine.length?'Đã xong':done?'Chờ lượt tiếp':'Chưa tới lượt'};
 }
 function cardAt(i,active,time){
  const small=W<620,big=i===active&&!(small&&route),h=big?56:46;
  ctx.font=`600 ${big?15.5:14}px ${FONT}`;
- const logo=time>=picked[i]?.mcp,compact=small&&!big,w=compact?h:Math.max(big?178:150,ctx.measureText(roles[i]).width+h+16+(logo?34:0));
+ const compact=small&&!big,w=compact?h:Math.max(big?190:166,ctx.measureText(roles[i]).width+h+16);
  let x=sx[i]-w/2;if(seen(sx[i],sy[i],-10))x=clamp(x,10,Math.max(10,W-w-10));
- return {i,big,compact,logo,x,y:sy[i]-h/2,w,h};
+ return {i,big,compact,x,y:sy[i]-h/2,w,h};
 }
 function drawCard(c,time,active){
  const color=COLORS[c.i],{share,label}=stateOf(c.i,time,active),t=c.h-14;
@@ -305,16 +287,15 @@ function drawCard(c,time,active){
  if(!c.compact){
   const left=c.x+t+17;
   text(roles[c.i],left,c.y+c.h/2-(c.big?8:7),`600 ${c.big?15.5:14}px`,INK);
-  text(label,left,c.y+c.h/2+(c.big?11:10),'400 12.5px',c.big?color:MUTED);
-  if(c.logo)tile('mcp',kits[c.i].server,c.x+c.w-21,c.y+c.h/2,26,LINE);
+  text([named(run?.agents[c.i]),label].filter(Boolean).join(' · '),left,c.y+c.h/2+(c.big?11:10),'400 12.5px',c.big?color:MUTED,c.x+c.w-left-10);
  }
  if(c.big&&share>0){ctx.save();ctx.beginPath();ctx.roundRect(c.x+1,c.y+1,c.w-2,c.h-2,10);ctx.clip();ctx.fillStyle=color;ctx.fillRect(c.x,c.y+c.h-4,c.w*share,4);ctx.restore();}
  ctx.globalAlpha=1;
 }
 function draw(time,clock,active){
  const dpr=Math.min(devicePixelRatio||1,2)*quality;ctx.setTransform(dpr,0,0,dpr,0,0);
- const pass=passAt(time),op=opAt(time),over=time>=end,small=W<620;
- const bad=pass?.type==='review.rejected'||pass?.type==='human.required'||(over&&scenario.value==='reject');
+ const pass=passAt(time),op=opAt(time),over=ended(time),small=W<620;
+ const bad=pass?.type==='review.rejected'||pass?.type==='human.required'||(over&&run.status!=='done');
  ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H);
  if(active>=0)glow(active,sx[active],sy[active],300,.42);
  gather(time,pass,bad);
@@ -341,7 +322,7 @@ function draw(time,clock,active){
 
 /* ---------- Panels ---------- */
 const hand=by('net-hand'),hctx=hand.getContext('2d');
-const nextPass=time=>passes.find(p=>time<p.end)??passes.at(-1);
+const nextPass=time=>passes.findLast(p=>time>=p.begin)??passes[0];
 const span=k=>[k?passes[k-1].end:INTRO,passes[k]?.end??end];
 function drawHand(time,clock){
  const w=hand.clientWidth,h=hand.clientHeight,d=Math.min(devicePixelRatio||1,2),p=nextPass(time);if(!w||!p)return;
@@ -357,26 +338,39 @@ function drawHand(time,clock){
  }
 }
 function progress(time){
- const share=clamp((time-INTRO)/(end-INTRO));by('net-percent').textContent=Math.round(share*100)+'%';
+ const share=ended(time)?1:formedAt(time);by('net-percent').textContent=Math.round(share*100)+'%';
  by('net-ring').querySelectorAll('line').forEach((l,k)=>{l.style.opacity=k<share*48?1:.16;});
  by('net-track').querySelectorAll('i').forEach((b,k)=>{const [a,z]=span(k);b.style.transform=`scaleX(${clamp((time-a)/(z-a))})`;});
 }
+const made=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
+// What one agent was asked, which files and commands it touched, and what it handed over. All from the run.
+function work(who){
+ const mine=events.filter(e=>e.role===who),starts=mine.filter(e=>e.kind==='start'),done=mine.findLast(e=>e.kind==='done'),task=starts.at(-1);
+ const plan=events.find(e=>e.kind==='plan'&&who===4);let divided='';
+ if(plan)try{const p=JSON.parse(plan.detail);divided='Phạm vi: '+p.scope+'\n\nTiêu chí:\n'+p.criteria.map(c=>'- '+c).join('\n')+'\n\n'+roles[5]+': '+p.specialist+'\n'+roles[0]+': '+p.producer+'\n'+roles[1]+': '+p.reviewer;}catch{}
+ by('net-work-title').textContent=who<0?(run?'Yêu cầu':''):roles[who]+(run?.agents[who]?' · '+named(run.agents[who]):'');
+ by('net-work-task').textContent=who<0?run?.request||'':task?'Việc: '+task.detail:run?'Chưa được giao việc trong lượt này.':'';
+ by('net-work-tools').replaceChildren(...(who<0?[]:mine.filter(e=>e.kind==='tool').slice(-12)).map(e=>made('li',e.label+(e.detail?': '+e.detail:''))));
+ const results=run?.agents[who]?.includes(',')?mine.filter(e=>e.kind==='done').map(e=>named(e.provider)+':\n'+e.detail).join('\n\n'):done?.detail;
+ by('net-work-text').textContent=who<0?'':divided||results||'';by('net-work-text').hidden=!by('net-work-text').textContent;
+}
 function panels(time,who){
- const op=opAt(time),at=ops.indexOf(op),pass=passAt(time),over=time>=end,p=nextPass(time),text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
+ const op=opAt(time),at=ops.indexOf(op),pass=passAt(time),over=ended(time),p=nextPass(time);
+ work(who);
  by('net-count').textContent=(at+1)+'/'+ops.length;
- by('net-log').replaceChildren(...(at<0?[text('li','Chưa có sự kiện.','none')]:ops.slice(Math.max(0,at-4),at+1).map((o,k,a)=>{
-  const n=at-a.length+2+k,live=n===at+1&&!pass&&!over,row=document.createElement('li');row.style.setProperty('--c',COLORS[o.role]);
-  if(live)row.className='live';else if(o.bad)row.className='alert';
-  const done=!o.pick||time>=picked[o.role][o.pick];
-  row.append(text('span','#'+n),text('span',o.pick?'Chọn '+(o.pick==='skill'?'kỹ năng':o.label)+(done?': '+choice(o.role,o.pick).name:''):SAY[o.label]),text('span',live?'Đang chạy':o.label==='human.required'?'Chờ người':o.bad?'Trả lại':'Xong'));return row;}).reverse()));
+ by('net-log').replaceChildren(...(at<0?[made('li','Chưa có sự kiện.','none')]:ops.slice(Math.max(0,at-4),at+1).map((o,k,a)=>{
+  const n=at-a.length+2+k,now=o.open&&live,row=document.createElement('li');row.style.setProperty('--c',COLORS[o.role]);
+  if(now)row.className='live';else if(o.bad)row.className='alert';
+  const say=made('span',o.label+(o.detail&&!o.bad?': '+o.detail:''));say.title=say.textContent;
+  row.append(made('span','#'+n),say,made('span',now?'Đang chạy':o.until?seconds(o.until-o.at):o.bad?'Chú ý':'Xong'));return row;}).reverse()));
  for(const row of by('net-bars').children){const i=+row.dataset.role,n=ops.filter((o,k)=>k<=at&&o.role===i).length;row.classList.toggle('on',i===who);row.querySelectorAll('i').forEach((b,k)=>b.classList.toggle('on',k<n));row.lastChild.textContent=n;}
- by('net-hand-state').textContent=time>=passes.at(-1).end?'Đã xong':pass?'Đang chuyển':'Kế tiếp';
- by('net-hand-text').textContent=roles[p.from]+' → '+roles[p.to];
- by('net-step').textContent=over?'Hoàn tất':'Bước '+(passes.filter(x=>time>=x.end).length+1)+'/'+(passes.length+1);
+ by('net-hand-state').textContent=!p?'':pass?'Đang chuyển':'Gần nhất';
+ by('net-hand-text').textContent=p?roles[p.from]+' → '+roles[p.to]:'Chưa có bàn giao.';
+ by('net-step').textContent=over?ENDINGS[run.status][0]:run?passes.filter(x=>time>=x.end).length+' lần bàn giao':'';
 }
 function buildPanels(){
- const steps=[...passes.map(p=>p.from),3];
- by('net-bars').innerHTML=FLOW.map(i=>`<div data-role="${i}" style="--c:${COLORS[i]}"><span></span><b>${'<i></i>'.repeat(ops.filter(o=>o.role===i).length)}</b><em>0</em></div>`).join('');
+ const steps=[...passes.map(p=>p.from),passes.at(-1)?.to??0];
+ by('net-bars').innerHTML=FLOW.map(i=>`<div data-role="${i}" style="--c:${COLORS[i]}"><span></span><b>${'<i></i>'.repeat(Math.min(24,ops.filter(o=>o.role===i).length))}</b><em>0</em></div>`).join('');
  for(const r of by('net-bars').children)r.firstChild.textContent=r.firstChild.title=roles[+r.dataset.role];
  by('net-track').innerHTML=steps.map(i=>`<b style="--c:${COLORS[i]}"><i></i></b>`).join('');
  by('net-ring').innerHTML=Array.from({length:48},(_,k)=>{const a=k/48*TAU-TAU/4,c=Math.cos(a),s=Math.sin(a),t=INTRO+(k+.5)/48*(end-INTRO),i=steps[steps.findIndex((_,n)=>t<span(n)[1])]??3;return `<line x1="${40+c*27}" y1="${40+s*27}" x2="${40+c*36}" y2="${40+s*36}" stroke="${COLORS[i]}"/>`;}).join('');
@@ -385,54 +379,88 @@ function buildPanels(){
 /* ---------- Caption and timeline ---------- */
 let focus=null,shown='',seeking=false;
 function caption(time){
- const op=opAt(time),pass=passAt(time),over=time>=end,waiting=over&&scenario.value==='reject';
- const formed=Math.round(formedAt(time)*100);
- by('net-formed').textContent=waiting?'Chờ người quyết định':formed===100?'Đã bàn giao':'Độ hoàn thiện '+formed+'%';
- lanes.style.setProperty('--t',time/total);if(!seeking)seek.value=time/total*1000;
+ const op=opAt(time),pass=passAt(time),over=ended(time),state=status(),formed=Math.round(formedAt(time)*100);
+ by('net-formed').textContent=!run?'':over?ENDINGS[state][0]:'Độ hoàn thiện '+formed+'%';
+ lanes.style.setProperty('--t',Math.min(1,time/total));if(!seeking)seek.value=time/total*1000;
  drawHand(time,clock);progress(time);
- const key=[ops.indexOf(op),!!pass,over,focus,op?.pick&&time>=picked[op.role][op.pick]].join();if(key===shown)return;shown=key;
- const who=focus??(over||!op?-1:op.role),policy=focus===null?null:window.officePolicies[squad.value][focus];
- by('net-role').textContent=who<0?(over?'Kết thúc':'Chuẩn bị'):roles[who];
+ const waited=op?.open&&live?Math.max(0,Date.now()/1000-op.at):0;
+ const key=[run?.id,events.length,ops.indexOf(op),!!pass,over,focus,state,Math.floor(waited)].join();if(key===shown)return;shown=key;
+ const who=focus??(over||!op?-1:op.role),picked=focus===null?null:events.findLast(e=>e.role===focus&&e.kind==='start');
+ by('net-role').textContent=who<0?(over?'Kết thúc':run?'Chuẩn bị':'Chưa có việc'):roles[who]+(run?.agents[who]?' · '+named(run.agents[who]):'');
  by('net-role').style.color=who<0?SEAL:COLORS[who];
- by('net-action').textContent=policy?policy.specialty:over?(waiting?'Cần người quyết định':'Sản phẩm đã bàn giao'):!op?'Yêu cầu vừa đến':op.pick?'Chọn '+(op.pick==='skill'?'kỹ năng':op.label):SAY[op.label];
- by('net-detail').textContent=policy?policy.output:over?(waiting?'Bản nháp bị trả lại 3 lần nên quy trình dừng.':'Nhật ký đã được đối chiếu.'):!op?'Chưa có gì được tạo.':pass?'Chuyển sang '+roles[pass.to]:!op.pick?'Bước '+(ops.indexOf(op)+1)+' trong '+ops.length:time>=picked[op.role][op.pick]?choice(op.role,op.pick).name:'Đang so các lựa chọn';
+ by('net-action').textContent=focus!==null?(picked?stateOf(focus,time,op?.role).label:'Không tham gia'):!run?'Các agent đang rảnh':over?ENDINGS[state][0]:!op?'Yêu cầu vừa đến':op.label;
+ by('net-detail').textContent=focus!==null?picked?.detail||'':!run?'Gửi việc trong Chat chung để xem các agent làm thật ở đây.':over?ENDINGS[state][1]:!op?'':pass?'Chuyển sang '+roles[pass.to]:(op.detail||'').slice(0,160)+(waited>=3?' ('+seconds(waited)+')':'');
  panels(time,who);
  seek.setAttribute('aria-valuetext',by('net-role').textContent+': '+by('net-action').textContent);
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.classList.toggle('on',i===who);l.firstChild.setAttribute('aria-pressed',focus===i);});
 }
 function setup(){
- buildTimeline();buildStrands();buildPanels();shown='';by('net-product').textContent='Sản phẩm: '+profiles[squad.value][1];
+ buildTimeline();buildStrands();buildPanels();shown='';by('net-product').textContent=!run?'':run.squad?'Đội '+profiles[run.squad]?.[0]:'Trả lời trực tiếp';
  const pc=t=>(t/total*100).toFixed(3);
- lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':o.pick?'pick':''}${o.bad?' bad':''}" title="${o.pick?'Chọn '+o.label:SAY[o.label]}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
+ lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[i]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':''}${o.bad?' bad':''}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
  +`<div class="net-over"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">${passes.map(p=>{const a=FLOW.indexOf(p.from)+.5,b=FLOW.indexOf(p.to)+.5,x0=pc(p.start),x1=pc(p.end),m=(+x0+ +x1)/2;return `<path class="${p.type==='review.rejected'||p.type==='human.required'?'bad':''}" d="M${x0} ${a}C${m} ${a} ${m} ${b} ${x1} ${b}"/>`;}).join('')}</svg><b></b></div>`;
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.querySelector('span').textContent=roles[i];l.firstChild.title=roles[i];l.firstChild.onclick=()=>{focus=focus===i?null:i;dragYaw=dragPitch=0;wake();};
   l.lastChild.onclick=e=>{const r=l.lastChild.getBoundingClientRect();jump((e.clientX-r.left)/r.width*total);};});
 }
 
 /* ---------- Loop ---------- */
-let time=0,clock=0,playing=false,last=0,frame=0,visible=false,started=false,slow=0;
-const label=()=>{play.textContent=playing?'Tạm dừng':time>=total?'Phát lại':time>0?'Tiếp tục':'Phát';};
-function jump(t){time=clamp(t,0,total);focus=null;label();wake();}
+let time=0,clock=0,playing=false,last=0,frame=0,visible=false,slow=0;
+const label=()=>{play.disabled=!run;play.textContent=playing?'Tạm dừng':live?'Theo dõi':time>=total?'Xem lại':time>0?'Tiếp tục':'Phát';};
+function jump(t){time=clamp(t,0,total);focus=null;if(live&&t<end-1)playing=false;label();wake();}
 function tick(now){
  frame=0;if(!visible||document.hidden){last=0;return;}
  const raw=last?(now-last)/1000:0,dt=Math.min(.05,raw);last=now;if(!reduced.matches)clock+=dt;
- if(playing&&!seeking){time=Math.min(total,time+dt*+speed.value);if(time>=total){playing=false;label();}}
+ // Following a live run speeds up when the real work is ahead of the drawing, and waits at its last step
+ if(playing&&!seeking){time=Math.min(total,time+dt*+speed.value*(live?1+Math.max(0,end-time-2)/3:1));if(time>=total&&!live){playing=false;label();}}
  // Lower the canvas resolution on slow machines instead of dropping frames
  slow=raw>.03?slow+1:Math.max(0,slow-1);if(slow>30&&quality>.5){quality-=.25;slow=0;resize();}
- const op=opAt(time),pass=passAt(time),active=focus??(time>=end||!op?-1:pass&&time>pass.start+PASS*.5?pass.to:op.role);
+ const op=opAt(time),pass=passAt(time),active=focus??(ended(time)||!op?-1:pass&&time>pass.start+PASS*.5?pass.to:op.role);
  setView(active,dt,clock,focus===null?passAt(time):null);draw(time,clock,active);caption(time);
  if(!reduced.matches||playing)frame=requestAnimationFrame(tick);else last=0;
 }
 function wake(){if(!frame&&visible&&!document.hidden)frame=requestAnimationFrame(tick);}
 function resize(){W=canvas.clientWidth;H=canvas.clientHeight;const d=Math.min(devicePixelRatio||1,2)*quality;canvas.width=Math.round(W*d);canvas.height=Math.round(H*d);}
 new ResizeObserver(()=>{resize();wake();}).observe(canvas);
-new IntersectionObserver(([e])=>{visible=e.isIntersecting&&canvas.clientWidth>0;if(visible&&!started){started=true;playing=!reduced.matches;label();}wake();}).observe(host);
-document.addEventListener('visibilitychange',wake);reduced.addEventListener('change',wake);
-play.onclick=()=>{if(time>=total)time=0;focus=null;playing=!playing;label();wake();};
+new IntersectionObserver(([e])=>{visible=e.isIntersecting&&canvas.clientWidth>0;if(visible)poll();wake();}).observe(host);
+document.addEventListener('visibilitychange',()=>{wake();if(visible&&!document.hidden)poll();});reduced.addEventListener('change',wake);
+play.onclick=()=>{if(time>=total&&!live)time=0;if(live)time=Math.max(time,end-1);focus=null;playing=!playing;label();wake();};
 seek.oninput=()=>jump(seek.value/1000*total);
 seek.onpointerdown=()=>{seeking=true;};
 for(const type of ['pointerup','pointercancel'])addEventListener(type,()=>{seeking=false;});
-squad.onchange=scenario.onchange=()=>{time=0;focus=null;playing=!reduced.matches;setup();label();wake();};
+
+/* ---------- Real runs ---------- */
+let timer=0,polling=false,chosen='',follow=true;
+const read=async path=>{const r=await fetch('/api/local/runs'+path,{signal:AbortSignal.timeout(6000)});if(!r.ok)throw Error(r.status);return r.json();};
+function about(offline){
+ by('net-about').textContent=offline?'Chưa kết nối được backend. Mở run.bat để xem các agent làm việc.':!run?'Chưa có lượt nào. Trong Chat chung, chọn một đội ở ô Cách làm rồi gửi việc.':live?'Đang chạy thật qua CLI trên máy này.':'Lượt chạy thật, ghi lại lúc '+new Date(run.created_at*1000).toLocaleString('vi')+'.';
+}
+async function poll(){
+ if(polling||window.officePreview)return about(Boolean(window.officePreview));
+ polling=true;clearTimeout(timer);
+ try{
+  const {runs}=await read('');
+  const newest=runs[0]?.id;
+  // A new run takes over the screen unless the user is looking at an older one
+  if(!chosen||follow||!runs.some(r=>r.id===chosen))chosen=newest||'';
+  const names=runs.map(r=>r.id+r.status).join();
+  if(picker.dataset.names!==names){picker.dataset.names=names;picker.replaceChildren(...(runs.length?runs.map(r=>new Option((r.status==='running'?'Đang chạy: ':'')+(r.request.length>48?r.request.slice(0,47)+'…':r.request),r.id)):[new Option('Chưa có lượt nào','')]));}
+  picker.value=chosen;picker.disabled=!runs.length;
+  if(chosen)await load(chosen);else if(run){run=null;events=[];live=false;setup();}
+  about(false);
+ }catch{about(true);}
+ polling=false;label();wake();
+ if(visible&&!document.hidden)timer=setTimeout(poll,live?700:3000);
+}
+async function load(id){
+ const same=run?.id===id;if(same&&!live&&run.status!=='running'){const known=picker.selectedOptions[0]?.text.startsWith('Đang chạy: ');if(!known)return;}
+ const data=await read('/'+id+'?after='+(same?events.at(-1)?.id||0:0));
+ const was=live;if(!same){events=[];focus=null;}
+ if(same&&!data.events.length&&data.run.status===run.status)return;
+ events.push(...data.events);run=data.run;live=run.status==='running';setup();
+ if(!same){time=live?Math.max(0,end-1):total;playing=live;dragYaw=dragPitch=0;}
+ else if(live&&!was)playing=true;
+}
+picker.onchange=()=>{chosen=picker.value;follow=picker.selectedIndex===0;poll();};
 let drag=null;
 canvas.onpointerdown=e=>{if(e.button)return;drag={x:e.clientX,y:e.clientY,yaw:dragYaw,pitch:dragPitch};canvas.setPointerCapture(e.pointerId);};
 canvas.onpointermove=e=>{if(!drag)return;dragYaw=drag.yaw+(e.clientX-drag.x)*.007;dragPitch=clamp(drag.pitch+(e.clientY-drag.y)*.005,-.32,.75);wake();};
@@ -440,7 +468,10 @@ canvas.onpointerup=e=>{if(!drag)return;
  if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,hit=hits.findLast(t=>x>t.x&&x<t.x+t.w&&y>t.y&&y<t.y+t.h);focus=hit&&hit.i!==focus?hit.i:null;dragYaw=dragPitch=0;}
  drag=null;wake();};
 canvas.onpointercancel=()=>{drag=null;};
-canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.7,1.9);wake();},{passive:false});
-const current=window.officeActiveAgent;if(current&&profiles[current.squad])squad.value=current.squad;
-setup();label();
+canvas.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.7,1.9);wake();},{passive:false});
+setup();label();about(false);
+// The same screen sits under the shared chat, so the user can scroll down while the agents work.
+document.addEventListener('office-pane',({detail})=>{if(detail==='chat'||detail==='network')document.querySelector(`[data-pane=${detail}]`).append(host);if(visible)poll();});
+addEventListener('message',e=>{const chat=document.getElementById('chat-frame');if(e.source!==chat.contentWindow||e.origin!==new URL(chat.src).origin||e.data!=='ai-office:network')return;
+ follow=true;poll();host.scrollIntoView({behavior:reduced.matches?'auto':'smooth'});});
 })();

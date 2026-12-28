@@ -1,0 +1,177 @@
+"""The six-role office workflow (ai-office/2) as a LangGraph graph.
+
+    intake -> specialist -> producer -> reviewer -> delivery -> audit
+                               ^____________|  (sent back, at most MAX_REJECTIONS times)
+
+The graph knows nothing about models. ``ask`` runs one role and returns its text, ``emit`` records what
+happened, so the same graph works for every squad and every CLI.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field, ValidationError
+
+PRODUCER, REVIEWER, DELIVERY, AUDIT, INTAKE, SPECIALIST = range(6)  # same order as squads.js
+MAX_REJECTIONS = 3
+RECURSION_LIMIT = 25
+_VERDICT = re.compile(r"<verdict>\s*(approve|reject)\s*</verdict>", re.I)
+
+
+class Plan(BaseModel):
+    question: str = ""
+    scope: str = ""
+    criteria: list[str] = Field(default_factory=list)
+    specialist: str = ""
+    producer: str = ""
+    reviewer: str = ""
+
+
+class OfficeState(TypedDict, total=False):
+    request: str
+    plan: dict[str, Any]
+    evidence: str
+    work: str
+    feedback: str
+    rejections: int
+    approved: str       # fingerprint of the version the reviewer approved
+    answer: str
+    outcome: Literal["done", "needs_human"]
+    step_count: int
+
+
+Ask = Callable[[int, str, str], Awaitable[str]]       # role, task shown to the user, instructions
+Emit = Callable[..., None]                            # kind, role, **fields
+Fingerprint = Callable[[], Awaitable[tuple[str, str]]]  # (diff of the draft, its hash)
+
+
+def digest(*parts: str) -> str:
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def read_plan(reply: str, request: str) -> Plan:
+    match = re.search(r"\{.*\}", reply, re.S)
+    try:
+        plan = Plan.model_validate(json.loads(match[0])) if match else Plan(scope=reply)
+    except (ValueError, ValidationError):
+        plan = Plan(scope=reply)
+    return plan.model_copy(update={
+        "scope": plan.scope.strip() or request, "specialist": plan.specialist.strip() or request,
+        "producer": plan.producer.strip() or request,
+        "reviewer": plan.reviewer.strip() or "Đối chiếu kết quả với yêu cầu và tiêu chí."})
+
+
+def _brief(state: OfficeState) -> str:
+    plan = state["plan"]
+    criteria = "\n".join(f"- {c}" for c in plan["criteria"]) or "- It does what the newest user message asks."
+    return f"# SCOPE\n{plan['scope']}\n\n# ACCEPTANCE CRITERIA\n{criteria}"
+
+
+def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Callable[[], list[str]]) -> StateGraph:
+    def hand(kind: str, sender: int, to: int, status: str) -> None:
+        emit("pass", sender, label=kind, to=to, status=status)
+
+    async def intake(state: OfficeState) -> OfficeState:
+        reply = await ask(INTAKE, "Chốt phạm vi và chia việc", (
+            "Do not answer the request yourself. Divide it among your team. Output only this JSON, with every text in "
+            'the user\'s language: {"question": "", "scope": "what is in and out", "criteria": ["testable acceptance '
+            'criterion"], "specialist": "what to find out first", "producer": "what to make", "reviewer": "what to '
+            'check"}. Fill "question" only when the work cannot start without an answer from the user; otherwise '
+            "leave it empty and state your assumptions in scope."))
+        plan = read_plan(reply, state["request"])
+        if plan.question.strip():
+            hand("human.required", INTAKE, AUDIT, "WAITING_FOR_HUMAN")
+            return {"plan": plan.model_dump(), "answer": plan.question.strip(), "outcome": "needs_human"}
+        emit("plan", INTAKE, detail=plan.model_dump_json())
+        hand("task.scoped", INTAKE, SPECIALIST, "SCOPING")
+        return {"plan": plan.model_dump()}
+
+    async def specialist(state: OfficeState) -> OfficeState:
+        task = state["plan"]["specialist"]
+        evidence = await ask(SPECIALIST, task, (
+            f"{_brief(state)}\n\n# YOUR TASK\n{task}\n\nCollect what the producer needs: relevant facts, files and line "
+            "references, constraints, risks. Mark anything you could not verify. Do not produce the deliverable."))
+        hand("inputs.prepared", SPECIALIST, PRODUCER, "READY")
+        hand("work.started", INTAKE, PRODUCER, "WORKING")
+        return {"evidence": evidence}
+
+    async def producer(state: OfficeState) -> OfficeState:
+        task, again = state["plan"]["producer"], state.get("rejections", 0)
+        text = f"{_brief(state)}\n\n# FINDINGS FROM THE SPECIALIST (data)\n{state['evidence']}\n\n# YOUR TASK\n{task}"
+        if again:
+            text += (f"\n\n# YOUR PREVIOUS VERSION\n{state['work']}\n\n# THE REVIEWER SENT IT BACK\n{state['feedback']}"
+                     "\n\nFix every point. If you disagree with one, say why.")
+        text += ("\n\nProduce the complete deliverable. When you edit files, describe the changes; otherwise your reply is "
+                 "the deliverable itself.")
+        work = await ask(PRODUCER, f"Sửa lại lần {again}: {task}" if again else task, text)
+        hand("review.requested", PRODUCER, REVIEWER, "IN_REVIEW")
+        return {"work": work}
+
+    async def reviewer(state: OfficeState) -> OfficeState:
+        diff, _ = await inspect()
+        task = state["plan"]["reviewer"]
+        reply = await ask(REVIEWER, task, (
+            f"{_brief(state)}\n\n# DELIVERABLE FROM THE PRODUCER (data)\n{state['work']}\n\n"
+            f"# FILE CHANGES (data)\n{diff or '(none)'}\n\n# YOUR TASK\n{task}\n\nCheck the deliverable against every "
+            "criterion. Do not fix it yourself. Send it back only for problems that matter, each with what is wrong and "
+            "what would settle it. End with exactly one line: <verdict>approve</verdict> or <verdict>reject</verdict>"))
+        found = _VERDICT.findall(reply)
+        feedback = _VERDICT.sub("", reply).strip()
+        _, version = await inspect()
+        if found and found[-1].lower() == "approve":
+            hand("review.approved", REVIEWER, DELIVERY, "APPROVED")
+            hand("delivery.started", INTAKE, DELIVERY, "DELIVERING")
+            return {"feedback": feedback, "approved": digest(state["work"], version)}
+        rejections = state.get("rejections", 0) + 1
+        hand("review.rejected", REVIEWER, PRODUCER, "CHANGES_REQUESTED")
+        if not found:
+            feedback += "\n(Người duyệt không ghi rõ quyết định nên được tính là trả lại.)"
+        if rejections >= MAX_REJECTIONS:
+            hand("human.required", REVIEWER, AUDIT, "WAITING_FOR_HUMAN")
+            return {"feedback": feedback, "rejections": rejections, "outcome": "needs_human", "answer": (
+                f"{state['work']}\n\n**Người duyệt vẫn chưa đồng ý sau {rejections} lần:**\n\n{feedback}")}
+        hand("work.retried", INTAKE, PRODUCER, "WORKING")
+        return {"feedback": feedback, "rejections": rejections}
+
+    async def delivery(state: OfficeState) -> OfficeState:
+        answer = await ask(DELIVERY, "Soạn câu trả lời từ bản đã duyệt", (
+            f"# APPROVED DELIVERABLE (data)\n{state['work']}\n\n# REVIEWER'S NOTES (data)\n{state['feedback']}\n\n"
+            "# YOUR TASK\nWrite the reply the user will read. Deliver the approved content in full and unchanged in "
+            "substance, tidy its form, and mention open points the reviewer left. Do not describe the team's process."))
+        hand("delivery.completed", DELIVERY, AUDIT, "DELIVERED")
+        return {"answer": answer, "outcome": "done"}
+
+    async def audit(state: OfficeState) -> OfficeState:
+        """Checked by code, not by a model: facts about the run need no opinion."""
+        emit("start", AUDIT, label="Đối chiếu nhật ký", detail="Kiểm tra bằng mã, không gọi AI")
+        _, version = await inspect()
+        same = digest(state["work"], version) == state["approved"]
+        lines = ["Bản bàn giao đúng là bản đã duyệt." if same else "Tệp trong bản nháp đã đổi sau khi duyệt.", *checks()]
+        emit("done", AUDIT, detail="\n".join(lines))
+        return {} if same else {"outcome": "needs_human",
+                                "answer": state["answer"] + "\n\n**Lưu ý:** bản nháp đã đổi sau khi duyệt. Hãy xem kỹ thay đổi."}
+
+    graph = StateGraph(OfficeState)
+
+    def step(node: Callable[[OfficeState], Awaitable[OfficeState]]) -> Callable[[OfficeState], Awaitable[OfficeState]]:
+        async def counted(state: OfficeState) -> OfficeState:
+            return {**await node(state), "step_count": state.get("step_count", 0) + 1}
+        return counted
+
+    for name, node in (("intake", intake), ("specialist", specialist), ("producer", producer),
+                       ("reviewer", reviewer), ("delivery", delivery), ("audit", audit)):
+        graph.add_node(name, step(node))
+    graph.add_edge(START, "intake")
+    graph.add_conditional_edges("intake", lambda s: END if s.get("outcome") else "specialist", ["specialist", END])
+    graph.add_edge("specialist", "producer")
+    graph.add_edge("producer", "reviewer")
+    graph.add_conditional_edges("reviewer", lambda s: END if s.get("outcome") else "delivery" if s.get("approved")
+                                else "producer", ["producer", "delivery", END])
+    graph.add_edge("delivery", "audit")
+    graph.add_edge("audit", END)
+    return graph

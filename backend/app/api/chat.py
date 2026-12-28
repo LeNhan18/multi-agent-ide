@@ -9,13 +9,17 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Provider, executable
+from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Provider, executable
+from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError, FolderView, browse
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
 from backend.app.chat.store import Memory, Message, PinLimitError, Session, Skill, SkillLimitError
+from backend.app.chat.runs import Run, RunEvent, Squad, squads
+from backend.app.chat.workspace import DraftView, Workspace, WorkspaceError
+from backend.app.tools.isolation import DraftError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
 # The Workflow Lab shows this page in a frame; no other site may.
@@ -37,8 +41,14 @@ router = APIRouter(prefix="/api/chat", tags=["Shared chat"], dependencies=[Depen
 page_router = APIRouter()
 
 
+class RenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
 class SendRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=100_000)
+    text: str = Field(default="", max_length=100_000)
+    files: list[str] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
+    squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
     targets: list[Provider] = Field(min_length=1, max_length=3)
     models: dict[Provider, str] = Field(default_factory=dict)
     skill: str = Field(default="auto", max_length=400)
@@ -80,10 +90,19 @@ class StarterResult(BaseModel):
     problems: list[str]
 
 
+class RunView(BaseModel):
+    run: Run
+    events: list[RunEvent]
+
+
 class SessionView(BaseModel):
     session: Session
     messages: list[Message]
     waiting: list[Provider]
+    workspace: Workspace | None = None
+    draft: bool = False
+    run: Run | None = None
+    doing: RunEvent | None = None  # newest event of a run that is still going
 
 
 def hub(request: Request) -> ChatHub:
@@ -105,6 +124,12 @@ async def page() -> FileResponse:
 @router.get("/providers")
 async def providers() -> list[dict]:
     return [{"id": p, "command": COMMANDS[p], "installed": executable(p) is not None} for p in PROVIDERS]
+
+
+@router.get("/models")
+async def models(chat: ChatHub = Depends(hub)) -> dict[Provider, list[Model]]:
+    lists = await asyncio.gather(*(asyncio.to_thread(chat.runner.models, p) for p in PROVIDERS))
+    return dict(zip(PROVIDERS, lists))
 
 
 # ------------------------------------------------------------------- sign-in
@@ -164,23 +189,154 @@ async def create_session(chat: ChatHub = Depends(hub)) -> Session:
 async def read_session(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> SessionView:
     # Read `waiting` first: a reply landing in between is then shown early, never missed.
     waiting = chat.waiting(session.id)
-    return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting)
+    run = chat.runs.latest(session.id)
+    events = chat.runs.events(run.id) if run and run.status == "running" else []
+    return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting,
+                       workspace=chat.workspaces.get(session), draft=bool(session.draft),
+                       run=run, doing=events[-1] if events else None)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
 async def delete_session(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> None:
     await chat.cancel(session.id)
     await chat.wait(session.id)
+    try:
+        await chat.workspaces.discard(chat.store.get_session(session.id))
+    except (WorkspaceError, DraftError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await chat.forget(session.id)
     chat.store.delete_session(session.id)
+    await asyncio.to_thread(chat.attachments.delete, session.id)
+
+
+@router.patch("/sessions/{session_id}")
+async def rename_session(body: RenameRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Session:
+    if not body.title.strip():
+        raise HTTPException(422, "Tên trống.")
+    chat.store.rename_session(session.id, body.title)
+    return chat.store.get_session(session.id)
+
+
+# --------------------------------------------------------------------- files
+@router.get("/folders")
+async def folders(path: str = "") -> FolderView:
+    try:
+        return await asyncio.to_thread(browse, path)
+    except AttachmentError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/sessions/{session_id}/files", status_code=201)
+async def upload(name: str, request: Request, session: Session = Depends(known),
+                 chat: ChatHub = Depends(hub)) -> dict[str, str]:
+    """The request body is the file itself."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_FILE_BYTES:
+            raise HTTPException(413, f"Tệp lớn hơn {MAX_FILE_BYTES // 1024 ** 2} MB.")
+    try:
+        return {"file": await asyncio.to_thread(chat.attachments.save, session.id, name, bytes(data))}
+    except AttachmentError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/sessions/{session_id}/files/{name}")
+async def download(name: str, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Response:
+    try:
+        file = chat.attachments.path(session.id, name)
+    except AttachmentError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return FileResponse(file, media_type="application/octet-stream", headers={"X-Content-Type-Options": "nosniff"})
+
+
+# ---------------------------------------------------------------------- runs
+@router.get("/squads")
+async def list_squads() -> list[Squad]:
+    return list(squads().values())
+
+
+@router.get("/runs")
+async def list_runs(chat: ChatHub = Depends(hub)) -> list[Run]:
+    return chat.runs.list()
+
+
+@router.get("/runs/{run_id}")
+async def read_run(run_id: str, after: int = 0, chat: ChatHub = Depends(hub)) -> RunView:
+    if (run := chat.runs.get(run_id)) is None:
+        raise HTTPException(404, "Không tìm thấy lượt làm việc.")
+    return RunView(run=run, events=chat.runs.events(run_id, after))
+
+
+@router.post("/sessions/{session_id}/resume", status_code=202)
+async def resume(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Run:
+    try:
+        return chat.resume(session.id)
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except RuntimeError:
+        raise HTTPException(409, "AI đang làm việc.") from None
+
+
+# ----------------------------------------------------------------- workspace
+def idle(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Session:
+    if chat.busy(session.id):
+        raise HTTPException(409, "AI đang làm việc. Hãy chờ xong hoặc bấm Dừng.")
+    return session
+
+
+@router.put("/sessions/{session_id}/workspace")
+async def set_workspace(body: Workspace, session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> Workspace:
+    try:
+        chat.workspaces.set(session, body)
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return chat.workspaces.get(chat.store.get_session(session.id))
+
+
+@router.delete("/sessions/{session_id}/workspace", status_code=204)
+async def clear_workspace(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> None:
+    try:
+        chat.workspaces.set(session, None)
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/sessions/{session_id}/draft")
+async def read_draft(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> DraftView | None:
+    try:
+        return await chat.workspaces.view(session)
+    except DraftError as exc:
+        raise HTTPException(409, f"Không đọc được bản nháp: {exc}") from exc
+
+
+@router.post("/sessions/{session_id}/draft/apply")
+async def apply_draft(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> dict[str, list[str]]:
+    try:
+        return {"files": await chat.workspaces.apply(session)}
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.delete("/sessions/{session_id}/draft", status_code=204)
+async def discard_draft(session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> None:
+    try:
+        await chat.workspaces.discard(session)
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/sessions/{session_id}/messages", status_code=202)
 async def send(body: SendRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Message:
-    if not body.text.strip():
+    if body.squad and body.squad not in squads():
+        raise HTTPException(422, "Không có đội này.")
+    if not body.text.strip() and not body.files:
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad)
+    except AttachmentError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(409, "Đang chờ câu trả lời trước.") from exc
 

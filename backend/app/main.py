@@ -26,7 +26,9 @@ SESSION_TOKEN = os.environ.get("AI_OFFICE_SESSION_TOKEN") or secrets.token_urlsa
 async def lifespan(app: FastAPI):
     app.state.bus = EventBus()
     store = ChatStore()
-    app.state.chat = ChatHub(store, CLIRunner(store.path.parent / "chat-workdir"))
+    loop = asyncio.get_running_loop()
+    app.state.chat = ChatHub(store, CLIRunner(store.path.parent / "chat-workdir"),
+                             publish=lambda event: loop.create_task(app.state.bus.publish(event)))
     app.state.skills = SkillCatalog()
     print(f"[multi-agent-ide] session token: {SESSION_TOKEN}")
     yield

@@ -5,6 +5,7 @@ starts from its own working directory, always open the same file.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 Author = Literal["user", "claude", "gpt", "gemini"]
 MAX_MEMORY_CHARS = 1000
@@ -42,6 +43,9 @@ CREATE TABLE IF NOT EXISTS skills(
 # Columns added after the first release; existing databases gain them on open.
 _ADDED = (
     ("messages", "note", "TEXT NOT NULL DEFAULT ''"),
+    ("messages", "files", "TEXT NOT NULL DEFAULT '[]'"),
+    ("sessions", "workspace", "TEXT NOT NULL DEFAULT ''"),
+    ("sessions", "draft", "TEXT NOT NULL DEFAULT ''"),
     ("memories", "pinned", "INTEGER NOT NULL DEFAULT 0"),
     ("memories", "updated_at", "TEXT NOT NULL DEFAULT ''"),
 )
@@ -60,6 +64,8 @@ class Session(BaseModel):
     title: str
     summary: str = ""
     summary_upto: int = 0
+    workspace: str = Field(default="", exclude=True)  # JSON, read through chat.workspace
+    draft: str = Field(default="", exclude=True)
     updated_at: str
 
 
@@ -70,7 +76,13 @@ class Message(BaseModel):
     text: str
     error: bool = False
     note: str = ""  # shown to the user under the message, never sent to an assistant
+    files: list[str] = Field(default_factory=list)  # stored attachment names
     created_at: str
+
+    @field_validator("files", mode="before")
+    @classmethod
+    def _parse(cls, value: object) -> object:
+        return json.loads(value) if isinstance(value, str) else value
 
 
 class Memory(BaseModel):
@@ -164,19 +176,28 @@ class ChatStore:
         with self._db() as db:
             db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
 
+    def set_workspace(self, session_id: str, value: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE sessions SET workspace=? WHERE id=?", (value, session_id))
+
+    def set_draft(self, session_id: str, value: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE sessions SET draft=? WHERE id=?", (value, session_id))
+
     def set_summary(self, session_id: str, summary: str, upto: int) -> None:
         with self._db() as db:
             db.execute("UPDATE sessions SET summary=?, summary_upto=? WHERE id=?", (summary, upto, session_id))
 
     # ---------------------------------------------------------------- messages
-    def add_message(self, session_id: str, author: Author, text: str, error: bool = False, note: str = "") -> Message:
+    def add_message(self, session_id: str, author: Author, text: str, error: bool = False, note: str = "",
+                    files: list[str] | None = None) -> Message:
         now = _now()
         with self._db() as db:
-            cur = db.execute("INSERT INTO messages(session_id,author,text,error,note,created_at) VALUES(?,?,?,?,?,?)",
-                             (session_id, author, text, int(error), note, now))
+            cur = db.execute("INSERT INTO messages(session_id,author,text,error,note,files,created_at) VALUES(?,?,?,?,?,?,?)",
+                             (session_id, author, text, int(error), note, json.dumps(files or []), now))
             db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now, session_id))
         return Message(id=cur.lastrowid, session_id=session_id, author=author, text=text, error=error, note=note,
-                       created_at=now)
+                       files=files or [], created_at=now)
 
     def set_note(self, message_id: int, note: str) -> None:
         with self._db() as db:

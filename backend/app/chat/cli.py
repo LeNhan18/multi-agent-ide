@@ -13,12 +13,15 @@ import shutil
 import signal
 import subprocess
 import threading
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
 Provider = Literal["claude", "gpt", "gemini"]
+Access = Literal["none", "read", "edit"]
 PROVIDERS: tuple[Provider, ...] = ("claude", "gpt", "gemini")
 
 COMMANDS: dict[Provider, str] = {"claude": "claude", "gpt": "codex", "gemini": "agy"}
@@ -35,13 +38,45 @@ _API_ENV = {
     "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY",
     "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY",
 }
-_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# This app's own secrets, which project commands and CLIs have no use for.
+_OWN_ENV = {"AI_OFFICE_SESSION_TOKEN", "MCP_BRIDGE_TOKEN", "MCP_OFFICE_TOKEN", "NOTION_API_KEY", "OUTLOOK_ACCESS_TOKEN"}
+# Antigravity may name a model like "Claude Opus 4.6 (Thinking)".
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ ()-]{0,63}$")
+# Claude Code has no command that lists models; these aliases always point at its latest versions.
+CLAUDE_MODELS = {"fable": "Fable", "opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku"}
 
 
 class CLIError(RuntimeError):
     """A CLI run that gave no usable answer; the message is shown to the user."""
 
     needs_login = False
+
+
+class Model(BaseModel):
+    id: str
+    name: str
+
+
+def parse_models(provider: Provider, stdout: str) -> list[Model]:
+    found: dict[str, str] = {}
+    if provider == "gpt":
+        try:
+            rows = json.loads(stdout)["models"]
+            for row in sorted((r for r in rows if r.get("visibility") == "list"), key=lambda r: r.get("priority", 99)):
+                found[row["slug"]] = row.get("display_name") or row["slug"]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return []
+    else:
+        for line in re.sub(r"\x1b\[[0-9;]*m", "", stdout).splitlines():
+            # "id" or "id   description", possibly bulleted. Headings and messages carry no version number.
+            name, *label = re.split(r"\s{2,}|\t+", line.strip().lstrip("*-•>✓ ").strip())
+            if re.search(r"\d", name) and not name.lower().startswith("error"):
+                found[name] = label[0] if label else name
+    return [Model(id=i, name=str(n)[:80]) for i, n in found.items() if _MODEL.fullmatch(i)][:60]
+
+
+class CLITimeout(CLIError):
+    pass
 
 
 class Login(BaseModel):
@@ -53,6 +88,7 @@ class Login(BaseModel):
 
 class CLIReply(BaseModel):
     text: str
+    tokens: int = 0
 
 
 def executable(provider: Provider) -> str | None:
@@ -61,18 +97,41 @@ def executable(provider: Provider) -> str | None:
     return shutil.which(os.environ.get(f"AI_OFFICE_{command.upper()}_BIN") or command)
 
 
-def build_args(provider: Provider, exe: str, model: str | None = None) -> list[str]:
+def build_args(provider: Provider, exe: str, model: str | None = None,
+               access: Access = "none",
+               files: Path | None = None, images: Sequence[Path] = ()) -> list[str]:
+    """``access`` is what the CLI may do in its working directory. Commands are never granted here.
+
+    ``files`` is the chat's attachment folder, readable besides the working directory.
+    """
     if model and not _MODEL.fullmatch(model):
         raise CLIError(f"Tên model không hợp lệ: {model}")
     if provider == "claude":
         # No --bare here: bare mode ignores the subscription login.
-        args = [exe, "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
-                "--no-session-persistence", "--system-prompt", "You are a helpful assistant in a shared group chat."]
+        args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+                "--no-session-persistence"]
+        if access == "none" and files:
+            args += ["--restricted", "--tools", "Read"]
+        elif access == "none":
+            args += ["--tools", "", "--system-prompt", "You are a helpful assistant in a shared group chat."]
+        else:
+            # --restricted keeps file tools inside the working directory and ignores the project's own
+            # settings, so a repository cannot start hooks or widen its permissions.
+            args += ["--restricted", "--tools", "Read,Glob,Grep" + (",Edit,Write" if access == "edit" else "")]
+            if access == "edit":
+                args += ["--permission-mode", "acceptEdits"]
+        if files:
+            args += ["--add-dir", str(files)]
     elif provider == "gpt":
-        args = [exe, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
-                "--sandbox", "read-only"]
+        # Images first: the option takes several values and must not reach the final "-".
+        args = [exe, "exec", *(f"--image={image}" for image in images), "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
+                "--sandbox", "workspace-write" if access == "edit" else "read-only"]
     else:
         args = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox"]
+        if access == "edit":
+            args += ["--mode", "accept-edits"]
+        if files:
+            args += ["--add-dir", str(files)]
     if model:
         args += ["--model", model]
     return [*args, "-"] if provider == "gpt" else args
@@ -94,6 +153,59 @@ def _json_lines(stdout: str) -> list[dict]:
         if isinstance(event, dict):
             events.append(event)
     return events
+
+
+class Activity(BaseModel):
+    label: str
+    detail: str = ""
+
+
+# Tool names of the three CLIs, in the words the user sees.
+_TOOLS = (("Tìm trên web", r"web|url|browser"), ("Đọc tệp", r"read|view_file|open"), ("Tìm tệp", r"glob|list|find"), ("Tìm trong tệp", r"grep|search_dir|codebase"),
+          ("Sửa tệp", r"edit|replace|patch"), ("Viết tệp", r"write|create"), ("Chạy lệnh", r"command|bash|shell|terminal"))
+_ARGUMENT = re.compile(r"file|path|pattern|query|command|url", re.I)
+
+
+def _tool(name: str, arguments: object) -> Activity:
+    label = next((text for text, pattern in _TOOLS if re.search(pattern, name, re.I)), name)
+    values = arguments.items() if isinstance(arguments, dict) else ()
+    return Activity(label=label[:80], detail=next((str(v)[:300] for k, v in values if _ARGUMENT.search(k) and v), ""))
+
+
+def read_activity(provider: Provider, line: str) -> list[Activity]:
+    """Tool uses announced by one line of a CLI's event stream."""
+    event = next(iter(_json_lines(line)), {})
+    try:
+        if provider == "claude":
+            content = event["message"]["content"] if event.get("type") == "assistant" else []
+            return [_tool(c["name"], c.get("input")) for c in content if c.get("type") == "tool_use"]
+        if provider == "gpt":
+            item = event.get("item") or {}
+            kind = item.get("type")
+            if event.get("type") == "item.started" and kind == "command_execution":
+                return [Activity(label="Chạy lệnh trong sandbox", detail=str(item.get("command", ""))[:300])]
+            if event.get("type") == "item.completed" and kind == "file_change":
+                return [Activity(label="Sửa tệp", detail=str(c.get("path", ""))[:300]) for c in item.get("changes", [])]
+            if event.get("type") == "item.completed" and kind == "web_search":
+                return [Activity(label="Tìm trên web", detail=str(item.get("query", ""))[:300])]
+            return []
+        step = event.get("step_update") or {}
+        if step.get("step_type") == "tool" and step.get("state") == "DONE":
+            info = step.get("tool_info") or {}
+            return [_tool(step.get("tool_name") or info.get("name") or "Công cụ", info.get("parameters"))]
+    except (KeyError, TypeError, AttributeError):
+        pass  # an unknown event shape only costs a line in the activity view
+    return []
+
+
+def read_tokens(stdout: str) -> int:
+    """Input and output tokens the CLI reports for the whole run, cache included. 0 when it does not say."""
+    event = next((e for e in reversed(_json_lines(stdout))
+                  if e.get("type") in ("result", "turn.completed") or e.get("event") == "result"), {})
+    body = event["result"] if isinstance(event.get("result"), dict) else event
+    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+    fields = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    return sum(int(usage.get(f) or 0) for f in fields)
 
 
 def parse_output(provider: Provider, stdout: str) -> str:
@@ -123,6 +235,35 @@ def parse_output(provider: Provider, stdout: str) -> str:
     if not text.strip():
         raise CLIError(error)
     return text.strip()
+
+
+def _stream(process: subprocess.Popen, data: bytes, timeout: float, on_line: Callable[[str], object]) -> tuple[bytes, bytes]:
+    """Like ``communicate``, but hands over each line of output as it arrives."""
+    out, err = [], []
+
+    def feed() -> None:
+        try:
+            process.stdin.write(data)
+            process.stdin.close()
+        except OSError:
+            pass  # the CLI stopped reading; its own output says why
+
+    def read_out() -> None:
+        for line in process.stdout:
+            out.append(line)
+            on_line(line.decode("utf-8", "replace"))
+
+    threads = [threading.Thread(target=t, daemon=True)
+               for t in (feed, read_out, lambda: err.append(process.stderr.read()))]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + timeout
+    for thread in threads:
+        thread.join(max(0, deadline - time.monotonic()))
+        if thread.is_alive():
+            raise subprocess.TimeoutExpired(process.args, timeout)
+    process.wait(max(0.1, deadline - time.monotonic()))
+    return b"".join(out), b"".join(err)
 
 
 class CLIRunner:
@@ -171,6 +312,18 @@ class CLIRunner:
                 email = ""
         return Login(id=provider, installed=True, signed_in=result.returncode == 0, email=email)
 
+    def models(self, provider: Provider) -> list[Model]:
+        """Models the installed CLI offers; empty when it is missing, signed out or cannot tell."""
+        if not executable(provider):
+            return []
+        if provider == "claude":
+            return [Model(id=i, name=n) for i, n in CLAUDE_MODELS.items()]
+        try:
+            result = self._short(provider, ["debug", "models"] if provider == "gpt" else ["models"])
+        except CLIError:
+            return []
+        return parse_models(provider, result.stdout.decode("utf-8", "replace")) if result.returncode == 0 else []
+
     def start_login(self, provider: Provider) -> None:
         """Open the vendor's own sign-in. It finishes in the browser and the CLI keeps the credentials."""
         command, options = self._command(provider, LOGIN[provider])
@@ -205,46 +358,69 @@ class CLIRunner:
             if not self._running.get(group):
                 self._running.pop(group, None)
 
-    def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "") -> CLIReply:
+    def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "",
+            cwd: str | Path | None = None, access: Access = "none", files: Path | None = None,
+            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None) -> CLIReply:
         """Blocking; call it from a worker thread. Threads also avoid the Windows event-loop limits on subprocesses."""
         exe = executable(provider)
         if not exe:
             raise CLIError(f"Chưa tìm thấy lệnh `{COMMANDS[provider]}`. Hãy cài CLI rồi mở lại ứng dụng.")
-        args = build_args(provider, exe, model)
+        args = build_args(provider, exe, model, access, files, images)
         self.workdir.mkdir(parents=True, exist_ok=True)
-        env = {k: v for k, v in os.environ.items() if k.upper() not in _API_ENV}
+        # Work on files takes several steps, so it gets longer than a plain answer.
+        timeout = self.timeout_s if access == "none" and not files else self.timeout_s * 4
+        code, out, err = self._communicate(args, group, timeout, cwd or self.workdir, encode_prompt(provider, prompt),
+                                          on_line=watch and (lambda line: [watch(a) for a in read_activity(provider, line)]))
+        try:
+            stdout = out.decode("utf-8", "replace")
+            return CLIReply(text=parse_output(provider, stdout), tokens=read_tokens(stdout))
+        except CLIError as exc:
+            detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {code}."
+            if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
+                failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
+                failure.needs_login = True
+                raise failure from exc
+            raise CLIError(detail) from exc
+
+    def command(self, line: str, cwd: str | Path, group: str = "") -> tuple[int, str]:
+        """Run one command line the user wrote in the workspace settings: (exit code, end of its output)."""
+        try:
+            code, out, _ = self._communicate(line, group, self.timeout_s, cwd, b"", shell=True)
+        except CLITimeout as exc:
+            return -1, str(exc)
+        return code, out.decode("utf-8", "replace").strip()[-8000:]
+
+    def _communicate(self, args: list[str] | str, group: str, timeout: float, cwd: str | Path, data: bytes,
+                     shell: bool = False, on_line: Callable[[str], object] | None = None) -> tuple[int, bytes, bytes]:
+        env = {k: v for k, v in os.environ.items() if k.upper() not in _API_ENV | _OWN_ENV}
         options: dict = ({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt"
                          else {"start_new_session": True})
         with self._lock:
             if group in self._cancelled:
                 raise CLIError("Đã dừng.")
             try:
-                process = subprocess.Popen(args, cwd=self.workdir, env=env, stdin=subprocess.PIPE,
-                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+                process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT if shell else subprocess.PIPE, shell=shell, **options)
             except OSError as exc:
-                raise CLIError(f"Không chạy được `{COMMANDS[provider]}`: {exc}") from exc
+                raise CLIError(f"Không chạy được `{args if shell else args[0]}`: {exc}") from exc
             self._running.setdefault(group, set()).add(process)
         try:
-            out, err = process.communicate(encode_prompt(provider, prompt), timeout=self.timeout_s)
+            out, err = (_stream(process, data, timeout, on_line) if on_line
+                        else process.communicate(data, timeout=timeout))
         except subprocess.TimeoutExpired as exc:
             self._kill(process)
-            process.communicate()
-            raise CLIError(f"Quá {self.timeout_s:.0f} giây chưa có câu trả lời.") from exc
+            if on_line:
+                process.wait()
+            else:
+                process.communicate()
+            raise CLITimeout(f"Quá {timeout:.0f} giây chưa xong nên đã dừng.") from exc
         finally:
             with self._lock:
                 self._running.get(group, set()).discard(process)
                 stopped = group in self._cancelled
         if stopped:
             raise CLIError("Đã dừng.")
-        try:
-            return CLIReply(text=parse_output(provider, out.decode("utf-8", "replace")))
-        except CLIError as exc:
-            detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {process.returncode}."
-            if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
-                failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
-                failure.needs_login = True
-                raise failure from exc
-            raise CLIError(detail) from exc
+        return process.returncode, out, err or b""
 
     def cancel(self, group: str) -> None:
         with self._lock:

@@ -57,8 +57,13 @@ With no custom MCP configuration, select **Chuyên viên vận hành** in **Vậ
 - Long conversations are folded into a summary by the first selected assistant. A long message is shortened to its start and end before older messages are left out. A note under your message says when either happens.
 - **Skills:** with **Tự chọn kỹ năng**, the first selected assistant names the task and picks up to two installed [Agent Skills](https://agentskills.io/specification) for it. The note under your message says which. This costs one short extra run per message; pick a skill by hand or turn skills off to avoid it.
 - Install skills under **Quản lý kỹ năng**: the suggested set in one click (pinned commits, listed in `backend/app/chat/skills.py`), or any public GitHub repository with `SKILL.md` files. Skills are third-party text, so read them first. Only the instructions are kept; bundled scripts are never downloaded to disk or run.
+- **Cách làm:** *Trả lời trực tiếp* sends the message to the selected AIs. *Cả đội* has six roles work on it in turn (`backend/app/graphs/office.py`): intake divides the work, a specialist gathers inputs, the producer makes it, the reviewer approves or sends it back (after 3 rejections it asks you), delivery writes the answer, and an audit step checks by code that what was delivered is what was approved. With two or more AIs selected, the producer and the reviewer are different AIs. A squad costs at least 5 CLI runs per message. If a step fails or you stop it, **Chạy tiếp** continues from that step.
+- **Chọn thư mục** opens a project for this chat. *Chỉ đọc* lets the AIs read it. *Sửa tệp* has them edit a draft (a git worktree from the latest commit, or a copy); nothing reaches your folder until you press **Áp dụng vào thư mục**. In a git repository that creates a merge commit on the current branch and never pushes. Uncommitted work, `node_modules` and `.venv` are not in a git draft.
+- *Sửa tệp và chạy lệnh* adds a list of commands. AI Office runs a command only when it equals a line you wrote. It runs in the draft but with your own Windows permissions, and it can execute code an AI just wrote. This list does not govern Codex, which may also run commands inside its own sandbox, or Antigravity, which follows its own `settings.json`.
+- **Đính kèm:** choose, drop or paste files and images (10 per message, 25 MB each). They are stored next to `chat.db` and removed with the chat.
+- Type **/** to choose a model of any AI. GPT and Gemini lists come from `codex debug models` and `agy models`; Claude Code has no such command, so its latest-version aliases are listed.
 - Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
-- API-key variables are removed from the CLI processes. They start in an empty folder: Claude has no tools, Codex uses its read-only sandbox, and Antigravity uses its terminal sandbox.
+- API-key variables are removed from the CLI processes. Without a project folder they start in an empty one: Claude has no tools, Codex uses its read-only sandbox, and Antigravity uses its terminal sandbox.
 
 To use the same memory inside the CLIs themselves, register the MCP server (`memory_search`, `memory_save`, `memory_update`, `memory_delete`, `chat_history`) with the full path to this repository's Python:
 
@@ -81,11 +86,13 @@ Open <http://127.0.0.1:8080/workflow-lab/>. The task board starts empty and read
 
 The short task form works without credentials. To enable AI planning, provide `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` in the server process environment. The key is read on the server. Keep this local server bound to loopback. The optional `WORKFLOW_LAB_PORT` defaults to 8080.
 
-Add industry profiles in `frontend/public/workflow-lab/squads.js` and corresponding role policies in `policies.js`. The simulated workflow does not call the main runtime or GitHub.
+Add industry profiles in `frontend/public/workflow-lab/squads.js` and corresponding role policies in `policies.js`. The backend reads squad and role names from `squads.js`.
 
 ### Agent network
 
-**Mạng agent** replays a workflow scenario as a graph: each agent is a card with its state, agents are joined by bundles of fine strands, a handoff gathers the sender's points into one bold line that runs to the receiver, and the working agent's choices and steps open in a column beside it. Rejected work turns red. Roles, skills and events come from `squads.js`, `policies.js` and `workflow.js`. It is a simulation, writes no checkpoint and does not read the runtime event stream. Scrub the timeline to replay any step, drag to orbit, scroll to zoom, and select an agent to see its output. The first time an agent works, it chooses a skill, a plugin and an MCP server from the candidates in `toolkits.js`. Service logos are downloaded unmodified from each vendor's own site on first use and cached in `~/.ai-office/logos`. If a download fails, the server prints why; put `<id>.svg` or `<id>.png` in that folder to use your own file. With reduced motion enabled, the replay starts paused and the camera cuts instead of moving.
+**Mạng agent** shows real runs, live or afterwards. It also sits under **Chat chung**: press **Xem mạng agent** or scroll down while the agents work. Each agent is a card with its AI and state, a handoff runs between two cards, and rejected work turns red. Select an agent to read its task, the files and commands it touched, and what it handed over. Select **Quản lý yêu cầu** (or that squad's intake role) to see how the work was divided. Drag to orbit, Ctrl+scroll to zoom, scrub the timeline to replay. Steps are drawn at a readable pace; the event list has the real durations.
+
+The Python backend records the events in `chat.db` (last 60 runs) and also publishes them on `/ws/events`; the local server reads them through `/api/local/runs`.
 
 ### Handoff board for local agents
 
