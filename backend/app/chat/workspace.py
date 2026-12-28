@@ -1,14 +1,18 @@
 """A project folder opened in a chat: where it may be, what assistants may do there, and its draft.
 
 Assistants never write to the user's folder. Edits happen in one draft per chat (DraftManager) and
-reach the folder only when the user applies them. Commands are run by AI Office, not by the CLIs,
+reach the folder only when the user applies them. A project must lie in a folder the user has granted. Commands are run by AI Office, not by the CLIs,
 and only when they equal a line the user wrote.
 """
 from __future__ import annotations
 
 import getpass
 import json
+import os
 import re
+import subprocess
+import sys
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -27,11 +31,14 @@ from backend.app.tools.isolation import (
 
 Access = Literal["read", "edit", "run"]
 MAX_COMMANDS = 20
+MAX_PROJECTS = 300
 MAX_DIFF = 200_000
 MAX_ROUNDS = 3  # times one reply may ask for commands
 # Folders that hold sign-ins or this app's own data.
 _PRIVATE = {".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".claude", ".codex", ".gemini", ".antigravity",
             ".ai-office", ".config", "appdata"}
+_NOT_PROJECTS = {"node_modules", "__pycache__", "windows", "program files", "program files (x86)", "programdata",
+                 "system volume information", "recovery"}
 _RUN = re.compile(r"```.*?(?:```|\Z)|`[^`\n]+`|<run>(?P<command>.*?)</run>", re.S | re.I)
 
 
@@ -53,18 +60,88 @@ class Workspace(BaseModel):
         return lines
 
 
-def check_folder(path: str) -> str:
+def check_folder(path: str, drive: bool = False) -> str:
     folder = Path(path.strip().strip('"')).expanduser()
     if not folder.is_absolute() or not folder.is_dir():
         raise WorkspaceError("Không tìm thấy thư mục này. Hãy dán đường dẫn đầy đủ, ví dụ E:\\du-an.")
     folder, home = folder.resolve(), Path.home().resolve()
     if home.is_relative_to(folder):  # also true for a drive root that holds the home folder
         raise WorkspaceError("Thư mục này quá rộng. Hãy chọn đúng thư mục dự án.")
-    if folder == Path(folder.anchor):
+    if folder == Path(folder.anchor) and not drive:
         raise WorkspaceError("Không mở cả ổ đĩa. Hãy chọn đúng thư mục dự án.")
     if folder.is_relative_to(home) and folder.relative_to(home).parts[0].lower() in _PRIVATE:
         raise WorkspaceError("Thư mục này chứa dữ liệu đăng nhập hoặc cấu hình, nên không mở cho AI.")
     return str(folder)
+
+
+class Project(BaseModel):
+    path: str
+    name: str
+    git: bool
+
+
+class Grant(BaseModel):
+    path: str
+    projects: list[Project] = Field(default_factory=list)
+    missing: bool = False  # the folder is gone or its drive is not connected
+
+
+def _folders(folder: Path) -> list[Path]:
+    try:
+        return sorted((Path(e.path) for e in os.scandir(folder)
+                       if e.is_dir(follow_symlinks=False) and not e.name.startswith((".", "$"))
+                       and e.name.lower() not in _NOT_PROJECTS), key=lambda p: p.name.lower())
+    except OSError:
+        return []
+
+
+def find_projects(root: str) -> list[Project]:
+    """The folders inside a granted folder, plus git repositories one level further down."""
+    base, found = Path(root), []
+
+    def add(folder: Path) -> None:
+        try:
+            path = check_folder(str(folder))
+        except (WorkspaceError, OSError):
+            return
+        found.append(Project(path=path, name=folder.name if folder == base else str(folder.relative_to(base)),
+                             git=(folder / ".git").exists()))
+
+    add(base)
+    for child in _folders(base):
+        add(child)
+        if not (child / ".git").exists():
+            for deeper in _folders(child):
+                if (deeper / ".git").exists():
+                    add(deeper)
+    return found[:MAX_PROJECTS]
+
+
+_DIALOG = """
+import sys, tkinter
+from tkinter import filedialog
+root = tkinter.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+sys.stdout.buffer.write(filedialog.askdirectory(parent=root, title="AI Office", mustexist=True).encode("utf-8"))
+"""
+_dialog_open = threading.Lock()
+
+
+def pick_folder() -> str:
+    """Show the system's own folder dialog on this computer. Empty when the user closes it."""
+    if not _dialog_open.acquire(blocking=False):
+        raise WorkspaceError("Hộp chọn thư mục đang mở. Hãy tìm cửa sổ đó trên màn hình.")
+    try:
+        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        result = subprocess.run([sys.executable, "-c", _DIALOG], capture_output=True, timeout=600, **options)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WorkspaceError("Chưa mở được hộp chọn thư mục. Hãy dán đường dẫn vào ô bên cạnh.") from exc
+    finally:
+        _dialog_open.release()
+    if result.returncode:
+        raise WorkspaceError("Chưa mở được hộp chọn thư mục. Hãy dán đường dẫn vào ô bên cạnh.")
+    return result.stdout.decode("utf-8").strip()
 
 
 def scope_rules(workspace: Workspace | None, files: bool = False) -> str:
@@ -114,6 +191,35 @@ class Workspaces:
 
     def __init__(self, store: ChatStore) -> None:
         self.store = store
+        with store._db() as db:
+            known = db.execute("SELECT 1 FROM sqlite_master WHERE name='folder_grants'").fetchone()
+            db.execute("CREATE TABLE IF NOT EXISTS folder_grants(path TEXT PRIMARY KEY)")
+            if not known:  # projects opened before grants existed were chosen by the user too
+                db.executemany("INSERT OR IGNORE INTO folder_grants VALUES(?)", [
+                    (json.loads(r["workspace"])["path"],)
+                    for r in db.execute("SELECT workspace FROM sessions WHERE workspace!=''").fetchall()])
+
+    def granted(self) -> list[str]:
+        with self.store._db() as db:
+            return [r["path"] for r in db.execute("SELECT path FROM folder_grants ORDER BY path COLLATE NOCASE")]
+
+    def grants(self) -> list[Grant]:
+        return [Grant(path=p, projects=find_projects(p), missing=not Path(p).is_dir()) for p in self.granted()]
+
+    def grant(self, path: str) -> str:
+        folder = check_folder(path, drive=True)
+        with self.store._db() as db:
+            db.execute("INSERT OR IGNORE INTO folder_grants VALUES(?)", (folder,))
+        return folder
+
+    def revoke(self, path: str) -> None:
+        with self.store._db() as db:
+            db.execute("DELETE FROM folder_grants WHERE path=?", (path,))
+
+    def require_grant(self, path: str) -> None:
+        folder = Path(path).resolve()
+        if not any(folder.is_relative_to(Path(g).resolve()) for g in self.granted()):
+            raise WorkspaceError(f"Chưa cấp quyền cho thư mục {path}. Gõ /folder để cấp quyền.")
 
     def get(self, session: Session) -> Workspace | None:
         return Workspace.model_validate_json(session.workspace) if session.workspace else None
@@ -129,6 +235,7 @@ class Workspaces:
             raise WorkspaceError("Bản nháp đang chờ duyệt. Hãy áp dụng hoặc bỏ bản nháp trước khi đổi thư mục hay quyền.")
         if workspace:
             workspace = workspace.model_copy(update={"path": check_folder(workspace.path)})
+            self.require_grant(workspace.path)
         self.store.set_workspace(session.id, workspace.model_dump_json() if workspace else "")
 
     async def open_draft(self, session: Session) -> tuple[Draft, str]:

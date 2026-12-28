@@ -66,14 +66,15 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
 form#send>.files{margin-bottom:8px}.msg .files{margin-top:8px}
 #slash{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--panel);margin-bottom:8px}
 #slash div{padding:7px 12px;cursor:pointer;display:flex;gap:8px;justify-content:space-between}#slash div[aria-selected=true]{background:var(--me)}
-#slash p{margin:0;padding:8px 12px 2px;font-size:13px;font-weight:600}#slash small{margin:0}.pick small{margin:0;display:inline}
+#slash div>span{white-space:nowrap}#slash div>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#slash p{margin:0;padding:8px 12px 2px;font-size:13px;font-weight:600}#slash small{margin:0}.pick small{margin:0;display:inline}
 form#send.drop{outline:2px dashed var(--action);outline-offset:-6px}
 form#send>#doing[hidden],form#send>#review[hidden]{display:none}
 #doing-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 form#send>#doing,form#send>#review{margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:14px}
 #folder{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #place-list{max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:6px}#place-list button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:7px 12px}
-#place-list button:hover{background:var(--me)}.dlg label.opt{display:flex;gap:8px;align-items:start}.opt small{display:block}
+#grants{display:grid;gap:4px}#grants li{display:flex;gap:8px;align-items:center}#grants span{flex:1;overflow-wrap:anywhere}#grants:empty::after{content:'Chưa có. AI chưa đọc được thư mục nào trên máy.';color:var(--muted);font-size:14px}
+#place-list button[aria-selected=true],#place-list button:hover{background:var(--me)}.dlg label.opt{display:flex;gap:8px;align-items:start}.opt small{display:block}
 #diff{font:13px/1.5 Consolas,ui-monospace,monospace;overflow:auto;max-height:50vh;border:1px solid var(--line);border-radius:6px;padding:10px;margin:0}
 #diff span{display:block;white-space:pre}.add{color:var(--gpt)}.cut{color:var(--bad)}.head{color:var(--muted);font-weight:600}
 #skill,#squad{max-width:210px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:14px}
@@ -110,10 +111,10 @@ dialog::backdrop{background:#0008}
     <div id="slash" role="listbox" aria-label="Chọn model hoặc lệnh" hidden></div>
     <div class="files" id="pending"></div>
     <input type="file" id="picker" multiple hidden>
-    <textarea id="text" aria-label="Tin nhắn" placeholder="Nhắn cho các AI đã chọn. Enter để gửi, Shift+Enter để xuống dòng, / để chọn model" aria-controls="slash"></textarea>
+    <textarea id="text" aria-label="Tin nhắn" placeholder="Nhắn cho các AI đã chọn. Enter để gửi, Shift+Enter để xuống dòng, / để mở lệnh và kỹ năng" aria-controls="slash"></textarea>
     <div class="row">
       <button type="button" id="attach">Đính kèm</button>
-      <button type="button" id="folder">Chọn thư mục</button>
+      <button type="button" id="folder">Chọn dự án</button>
       <span id="picks" class="row" style="padding:0" role="group" aria-label="AI trả lời"></span>
       <span class="grow"></span>
       <select id="squad" aria-label="Cách làm"><option value="">Trả lời trực tiếp</option></select>
@@ -131,14 +132,17 @@ dialog::backdrop{background:#0008}
   <form id="remember"><input type="text" id="fact" maxlength="1000" aria-label="Điều cần nhớ" placeholder="Thêm điều cần nhớ rồi Enter"></form>
   <ul id="memories"></ul>
   <h2>Model</h2>
-  <p class="hint">Gõ / trong ô chat để chọn nhanh. Để trống thì dùng model mặc định của CLI.</p>
+  <p class="hint">Gõ /model trong ô chat để chọn nhanh. Để trống thì dùng model mặc định của CLI.</p>
   <div id="models" style="display:grid;gap:8px"></div>
 </aside>
 <dialog id="place" aria-labelledby="place-title"><form class="dlg" id="place-form">
-  <div class="row" style="padding:0"><h2 id="place-title" class="grow">Thư mục và quyền</h2><button type="button" id="place-close">Đóng</button></div>
-  <label>Thư mục dự án<input type="text" id="place-path" required list="recent" placeholder="Ví dụ E:\du-an"></label><datalist id="recent"></datalist>
-  <div class="row" style="padding:0"><button type="button" id="place-up">Lên một cấp</button><button type="button" id="place-go">Mở đường dẫn</button><span class="hint grow" id="place-hint"></span></div>
-  <div id="place-list"></div>
+  <div class="row" style="padding:0"><h2 id="place-title" class="grow">Thư mục và dự án</h2><button type="button" id="place-close">Đóng</button></div>
+  <div class="row" style="padding:0"><strong class="grow">1. Thư mục được cấp quyền</strong><button type="button" id="grant-pick">Cấp quyền thư mục…</button></div>
+  <ul id="grants"></ul>
+  <div class="row" style="padding:0"><input type="text" id="grant-path" class="grow" aria-label="Đường dẫn thư mục" placeholder="Hoặc dán đường dẫn, ví dụ E:\"><button type="button" id="grant-add">Cấp quyền</button></div>
+  <label><strong>2. Dự án</strong><input type="text" id="project-find" placeholder="Tìm dự án"></label>
+  <div id="place-list" role="listbox" aria-label="Dự án"></div><div class="hint" id="place-hint"></div>
+  <strong>3. Quyền trong dự án</strong>
   <div role="radiogroup" aria-label="Quyền" style="display:grid;gap:8px">
     <label class="opt"><input type="radio" name="access" value="read" checked><span>Chỉ đọc<small>AI đọc tệp để trả lời, không sửa.</small></span></label>
     <label class="opt"><input type="radio" name="access" value="edit"><span>Sửa tệp<small>AI sửa trên bản nháp. Bạn duyệt rồi mới vào thư mục thật.</small></span></label>
@@ -146,7 +150,7 @@ dialog::backdrop{background:#0008}
   </div>
   <label id="commands-box" hidden>Lệnh được phép, mỗi dòng một lệnh<textarea id="commands" placeholder="pytest -q&#10;npm test" spellcheck="false"></textarea><small>Lệnh chạy bằng quyền của bạn trên máy này và có thể chạy mã AI vừa sửa.</small></label>
   <div class="hint" id="place-status" role="status"></div>
-  <div class="row" style="padding:0"><button class="primary">Dùng thư mục này</button><button type="button" id="place-clear">Bỏ thư mục</button></div>
+  <div class="row" style="padding:0"><button class="primary" id="place-use">Mở dự án</button><button type="button" id="place-clear">Đóng dự án</button></div>
 </form></dialog>
 <dialog id="changes" aria-labelledby="changes-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="changes-title" class="grow">Thay đổi chờ duyệt</h2><button type="button" id="changes-close">Đóng</button></div>
@@ -227,7 +231,7 @@ const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textCont
 function draw(view){
   const key=JSON.stringify([view.session.id,view.messages.map(m=>[m.id,m.note]),view.waiting]);
   busy=view.waiting.length>0||view.run?.status==='running';$('stop').hidden=!busy;$('go').disabled=busy;drawDoing(view);
-  workspace=view.workspace;$('review').hidden=!view.draft||busy;$('folder').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn thư mục';$('folder').title=workspace?.path||'';
+  workspace=view.workspace;$('review').hidden=!view.draft||busy;$('folder').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
   if(key===drawn)return;drawn=key;
   const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
   log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...body(m.text,m.author!=='user'&&!m.error),...(m.files.length?[el('div',{className:'files'},...m.files.map(f=>chip(view.session.id,f)))]:[]),...(m.note?[el('small',{textContent:m.note})]:[]),actions(m))));
@@ -332,25 +336,45 @@ $('text').onpaste=e=>{const files=[...e.clipboardData.files];if(files.length&&!e
 addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();$('send').classList.add('drop')}});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)$('send').classList.remove('drop')});
 addEventListener('drop',e=>{if(!e.dataTransfer.types.includes('Files'))return;e.preventDefault();$('send').classList.remove('drop');
-  const items=[...e.dataTransfer.items];if(items.some(i=>i.webkitGetAsEntry?.()?.isDirectory)){$('status').textContent='Để mở cả thư mục, bấm Chọn thư mục.';return}addFiles(e.dataTransfer.files)});
+  const items=[...e.dataTransfer.items];if(items.some(i=>i.webkitGetAsEntry?.()?.isDirectory)){$('status').textContent='Để mở cả thư mục, bấm Chọn dự án.';return}addFiles(e.dataTransfer.files)});
 // Folder and permissions
 const placeGuard=fn=>async(...a)=>{$('place-status').textContent='';try{return await fn(...a)}catch(e){$('place-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}};
-let parent=null;
-const openFolder=placeGuard(async path=>{
-  const v=await api('/folders?path='+encodeURIComponent(path||''));parent=v.parent;$('place-up').disabled=!parent;if(v.path)$('place-path').value=v.path;
-  $('place-hint').textContent=v.git?'Kho Git: khi áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':'';
-  $('place-list').replaceChildren(...v.folders.map(f=>el('button',{type:'button',textContent:v.path?f.slice(v.path.length).replace(/^[\\/]/,''):f,onclick:()=>openFolder(f)})),...(v.folders.length?[]:[el('p',{className:'hint',style:'padding:8px 12px',textContent:'Không có thư mục con.'})]));
-});
+let grants=[],project='';
+const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
+const projects=()=>[...new Map(grants.flatMap(g=>g.projects).map(p=>[p.path.toLowerCase(),p])).values()];
+async function loadGrants(){grants=await api('/folders')}
+function drawPlace(){
+  $('grants').replaceChildren(...grants.map(g=>el('li',{},el('span',{textContent:g.path+(g.missing?' (không tìm thấy)':'')}),el('button',{type:'button',className:'del',textContent:'Gỡ',ariaLabel:'Gỡ quyền '+g.path,onclick:placeGuard(async()=>{await api('/folders?path='+encodeURIComponent(g.path),'DELETE');await loadGrants();drawPlace()})}))));
+  const wanted=$('project-find').value.trim().toLowerCase(),list=projects().filter(p=>p.path.toLowerCase().includes(wanted));
+  $('place-list').replaceChildren(...list.map(p=>{const b=el('button',{type:'button',title:p.path,onclick:()=>{project=p.path;drawPlace()}},p.name+(p.git?' · Git':''));b.setAttribute('role','option');b.setAttribute('aria-selected',same(p.path,project));return b}),
+    ...(list.length?[]:[el('p',{className:'hint',style:'padding:8px 12px',textContent:grants.length?'Không có dự án khớp.':'Cấp quyền một thư mục để thấy các dự án bên trong.'})]));
+  const now=projects().find(p=>same(p.path,project));$('place-use').disabled=!now;
+  $('place-hint').textContent=now?now.path+(now.git?'. Khi áp dụng sẽ tạo commit merge trên nhánh hiện tại, không push.':''):'';
+}
+const addGrant=(button,read)=>placeGuard(async()=>{button.disabled=true;$('place-status').textContent=read()?'':'Hộp chọn thư mục đang mở trên máy này…';
+  try{const {path}=await api('/folders','POST',{path:read()});$('place-status').textContent='';if(!path)return;await loadGrants();const inside=grants.find(g=>g.path===path)?.projects||[];if(inside.length===1)project=inside[0].path;$('grant-path').value='';drawPlace()}finally{button.disabled=false}});
+$('grant-pick').onclick=addGrant($('grant-pick'),()=>'');
+$('grant-add').onclick=()=>{if($('grant-path').value.trim())addGrant($('grant-add'),()=>$('grant-path').value.trim())()};
+$('grant-path').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('grant-add').click()}};
+$('project-find').oninput=drawPlace;$('project-find').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+// Each project remembers its last permission and commands
+const remembered=path=>(saved('places')||{})[path.toLowerCase()]||{access:'read',commands:[]};
+async function openProject(path,access,commands){
+  const w=await api('/sessions/'+current+'/workspace','PUT',{path,access,commands});
+  keep('places',{...saved('places'),[w.path.toLowerCase()]:{access:w.access,commands:w.commands.length?w.commands:remembered(w.path).commands}});
+  await refresh();$('status').textContent='Đã mở '+w.path+' · '+ACCESS[w.access]+'.';
+}
 const chosen=()=>document.querySelector('[name=access]:checked').value, showCommands=()=>{$('commands-box').hidden=chosen()!=='run'};
 document.querySelectorAll('[name=access]').forEach(b=>{b.onchange=showCommands});
-$('folder').onclick=async()=>{
-  const last=workspace||saved('place')||{};document.querySelector('[name=access][value='+(last.access in ACCESS?last.access:'read')+']').checked=true;
-  $('commands').value=(last.commands||[]).join('\n');showCommands();$('place-clear').hidden=!workspace;
-  $('recent').replaceChildren(...(saved('recent')||[]).map(value=>el('option',{value})));$('place').showModal();await openFolder(last.path);if(!$('place-list').children.length)await openFolder('')};
-$('place-close').onclick=()=>$('place').close();$('place-up').onclick=()=>openFolder(parent);$('place-go').onclick=()=>openFolder($('place-path').value.trim());
+async function showPlace(access){
+  project=workspace?.path||'';const last=workspace||remembered(project);
+  document.querySelector('[name=access][value='+(access||last.access)+']').checked=true;$('commands').value=(last.commands.length?last:remembered(project)).commands.join('\n');
+  showCommands();$('place-clear').hidden=!workspace;$('project-find').value='';drawPlace();$('place').showModal();await placeGuard(loadGrants)();drawPlace();
+}
+$('folder').onclick=()=>showPlace();
+$('place-close').onclick=()=>$('place').close();
 $('place-form').onsubmit=e=>{e.preventDefault();placeGuard(async()=>{
-  const w=await api('/sessions/'+current+'/workspace','PUT',{path:$('place-path').value.trim(),access:chosen(),commands:chosen()==='run'?$('commands').value.split('\n').map(x=>x.trim()).filter(Boolean):[]});
-  keep('place',w);keep('recent',[w.path,...(saved('recent')||[]).filter(p=>p!==w.path)].slice(0,8));$('place').close();await refresh()})()};
+  await openProject(project,chosen(),chosen()==='run'?$('commands').value.split('\n').map(x=>x.trim()).filter(Boolean):[]);$('place').close()})()};
 $('place-clear').onclick=placeGuard(async()=>{await api('/sessions/'+current+'/workspace','DELETE');$('place').close();await refresh()});
 // Review
 const changeGuard=fn=>async(...a)=>{$('changes-status').textContent='';$('apply').disabled=$('discard').disabled=true;try{return await fn(...a)}catch(e){$('changes-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}finally{$('apply').disabled=$('discard').disabled=false}};
@@ -380,27 +404,55 @@ $('find').oninput=guard(listSessions);
 $('new').onclick=create;
 $('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
 $('stop').onclick=guard(async()=>{await api('/sessions/'+current+'/cancel','POST');await refresh()});
-// Slash menu: models of every AI, then actions
+// Slash menu: commands and skills first; /model, /project, /permission and /team open their own list
 let catalog=saved('catalog')||{}, slashItems=[], slashAt=0;
 const modelName=p=>models[p]?(catalog[p]||[]).find(m=>m.id===models[p])?.name||models[p]:'';
 function showModels(){for(const p of Object.keys(NAMES)){const tag=$('using-'+p);if(!tag)continue;tag.textContent=modelName(p);$('model-'+p).value=models[p]||'';
   $('list-'+p).replaceChildren(...(catalog[p]||[]).map(m=>el('option',{value:m.id,textContent:m.name})))}}
 const loadModels=guard(async()=>{const fresh=await api('/models');for(const p in fresh)if(fresh[p].length)catalog[p]=fresh[p];keep('catalog',catalog);showModels();if(!$('slash').hidden)drawSlash()});
+const loadProjects=guard(async()=>{await loadGrants();if($('text').value.startsWith('/project'))drawSlash()});
 function useModel(p,id){models[p]=id;keep('models',models);const box=$('pick-'+p);if(!box.checked){box.checked=true;box.onchange()}showModels();$('status').textContent='Đã chọn '+NAMES[p]+': '+(modelName(p)||'model mặc định')+'.'}
 function closeSlash(){$('slash').hidden=true;slashItems=[];$('text').removeAttribute('aria-activedescendant')}
+const plain=t=>t.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
+const slug=s=>plain(s.name).trim().replace(/\s+/g,'-');
+const enter=name=>{$('text').value='/'+name+' ';$('text').focus();LISTS[name].load?.();drawSlash()};
+const setSquad=id=>{$('squad').value=id;keep('squad',id);$('status').textContent='Đã chọn: '+$('squad').selectedOptions[0].textContent+'.'};
+// name: [description, action]. A command with a list in LISTS opens that list instead.
+const COMMANDS={model:['Chọn model cho Claude, GPT, Gemini'],project:['Chọn dự án trong thư mục đã cấp quyền'],folder:['Cấp hoặc gỡ quyền thư mục trên máy',()=>showPlace()],
+  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
+const LISTS={
+  model:{load:()=>loadModels(),rows:add=>{for(const p of Object.keys(NAMES))if($('pick-'+p)&&!$('pick-'+p).disabled)for(const c of [{id:'',name:'Mặc định của CLI'},...(catalog[p]||[])])add(NAMES[p],c.name,(models[p]||'')===c.id?'đang dùng':c.id!==c.name?c.id:'',()=>useModel(p,c.id),p)}},
+  project:{load:()=>loadProjects(),rows:add=>{for(const g of grants)for(const p of g.projects)add(g.path,p.name,workspace&&same(workspace.path,p.path)?'đang mở':p.git?'Git':'',guard(()=>{const {access,commands}=remembered(p.path);return openProject(p.path,access,access==='run'?commands:[])}));
+    add('Thư mục','Cấp quyền thư mục khác…','',()=>showPlace())}},
+  permission:{rows:add=>{if(!workspace)return add('Chưa mở dự án','Chọn dự án trước','',()=>enter('project'));
+    for(const [id,name] of Object.entries(ACCESS))add('Quyền trong '+workspace.path,name[0].toUpperCase()+name.slice(1),workspace.access===id?'đang dùng':'',guard(async()=>{const {commands}=remembered(workspace.path);if(id==='run'&&!commands.length)return showPlace('run');await openProject(workspace.path,id,id==='run'?commands:[])}))}},
+  team:{rows:add=>{for(const o of $('squad').options)add('Cách làm',o.textContent,o.selected?'đang dùng':'',()=>setSquad(o.value))}},
+};
 function drawSlash(){
-  const m=/^\/([^\n]*)$/.exec($('text').value);if(!m)return closeSlash();
-  const words=m[1].toLowerCase().replace(/^model\b/,'').split(/\s+/).filter(Boolean),fits=(...t)=>words.every(w=>t.join(' ').toLowerCase().includes(w)),rows=[];slashItems=[];
-  const add=(label,hint,run)=>{const i=slashItems.length,row=el('div',{id:'slash-'+i,role:'option',onmousedown:e=>{e.preventDefault();pickSlash(i)}},label,el('small',{textContent:hint}));slashItems.push({row,run});rows.push(row)};
-  const group=(title,className,fill)=>{const at=rows.length;fill();if(rows.length>at)rows.splice(at,0,el('p',{className,textContent:title,role:'presentation'}))};
-  for(const p of Object.keys(NAMES))if($('pick-'+p)&&!$('pick-'+p).disabled)group(NAMES[p],p,()=>{
-    for(const c of [{id:'',name:'Mặc định của CLI'},...(catalog[p]||[])])if(fits(NAMES[p],c.id,c.name))add(c.name,(models[p]||'')===c.id?'đang dùng':c.id!==c.name?c.id:'',()=>useModel(p,c.id))});
-  group('Lệnh','',()=>{for(const [name,hint,run] of [['Đính kèm tệp','file',()=>$('attach').click()],['Chọn thư mục và quyền','folder',()=>$('folder').click()],['Cuộc trò chuyện mới','new',()=>$('new').click()]])if(fits(name,hint))add(name,hint,run)});
+  const m=/^\/(\S*)(\s[^\n]*)?$/.exec($('text').value);if(!m)return closeSlash();
+  const [,name,rest]=m,rows=[];let title='';slashItems=[];
+  const add=(group,label,hint,run,className='')=>{const i=slashItems.length;if(group!==title)rows.push(el('p',{className,textContent:title=group,role:'presentation'}));
+    const row=el('div',{id:'slash-'+i,role:'option',onmousedown:e=>{e.preventDefault();pickSlash(i)}},el('span',{textContent:label}),el('small',{textContent:hint}));slashItems.push({row,run});rows.push(row)};
+  if(rest!==undefined){
+    if(!Object.hasOwn(LISTS,name))return closeSlash();
+    const words=plain(rest).split(/\s+/).filter(Boolean);LISTS[name].rows((group,label,hint,...more)=>{const all=plain(group+' '+label+' '+hint);if(words.every(w=>all.includes(w)))add(group,label,hint,...more)});
+  }else{
+    const q=plain(name),rank=(id,about)=>id.startsWith(q)?0:id.includes(q)?1:q.length>1&&plain(about).includes(q)?2:3;
+    const pick=(list,group)=>list.map(x=>({...x,r:rank(x.id,x.about)})).filter(x=>x.r<3).sort((a,b)=>a.r-b.r).map(x=>({...x,group}));
+    const found=[pick(Object.entries(COMMANDS).map(([id,[about,run]])=>({id,about,run:run||(()=>enter(id))})),'Lệnh'),
+      pick(library.filter(s=>s.enabled).map(s=>({id:slug(s),about:s.description,run:()=>{$('text').value='/'+slug(s)+' ';$('text').focus()}})),'Kỹ năng')];
+    // The closest match comes first, so Enter takes it
+    if(q&&found[0][0]&&found[1][0]&&found[1][0].r<found[0][0].r||q&&!found[0].length)found.reverse();
+    for(const x of found.flat())add(x.group,'/'+x.id,x.about.length>70?x.about.slice(0,69)+'…':x.about,x.run);
+  }
   $('slash').replaceChildren(...rows);$('slash').hidden=!slashItems.length;if(slashItems.length)moveSlash(0);else closeSlash();
 }
 function moveSlash(i){slashAt=(i+slashItems.length)%slashItems.length;slashItems.forEach(({row},n)=>row.setAttribute('aria-selected',n===slashAt));slashItems[slashAt].row.scrollIntoView({block:'nearest'});$('text').setAttribute('aria-activedescendant','slash-'+slashAt)}
 function pickSlash(i){const {run}=slashItems[i];$('text').value='';closeSlash();run()}
-$('text').oninput=()=>{const opening=$('slash').hidden;drawSlash();if(opening&&!$('slash').hidden)loadModels()};$('text').onblur=closeSlash;
+// Chrome gives focus back without a caret when a key press opened the dialog, so typing would do nothing
+document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>setTimeout(()=>{$('text').blur();$('text').focus()})));
+let listed='';
+$('text').oninput=()=>{const name=/^\/(\w+)\s/.exec($('text').value)?.[1]||'';drawSlash();if(name!==listed&&Object.hasOwn(LISTS,name))LISTS[name].load?.();listed=name};$('text').onblur=closeSlash;
 $('text').onkeydown=e=>{
   if(!$('slash').hidden&&!e.isComposing){const step={ArrowDown:1,ArrowUp:-1}[e.key];
     if(step){e.preventDefault();return moveSlash(slashAt+step)}
@@ -408,10 +460,12 @@ $('text').onkeydown=e=>{
     if((e.key==='Enter'&&!e.shiftKey)||e.key==='Tab'){e.preventDefault();return pickSlash(slashAt)}}
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').requestSubmit()}};
 $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
-  const text=$('text').value.trim();if(busy)return;if(uploading)throw Error('Chờ tải tệp xong rồi gửi.');if(!text&&!pending.length)return;
+  let text=$('text').value.trim(),skill=$('skill').value||'auto';if(busy)return;
+  const named=/^\/(\S+)\s*([\s\S]*)$/.exec(text),wantedSkill=named&&library.find(s=>s.enabled&&slug(s)===named[1].toLowerCase());
+  if(wantedSkill){skill=wantedSkill.id;text=named[2];if(!text&&!pending.length)throw Error('Viết yêu cầu sau /'+named[1]+' rồi gửi.')}if(uploading)throw Error('Chờ tải tệp xong rồi gửi.');if(!text&&!pending.length)return;
   if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
   busy=true;$('go').disabled=true;
-  try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,squad:$('squad').value,skill:$('skill').value||'auto',models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
+  try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,squad:$('squad').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
   catch(err){busy=false;$('go').disabled=false;throw err}
   $('text').value='';pending=[];drawPending();await refresh();
 })()};

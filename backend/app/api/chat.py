@@ -13,12 +13,12 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Provider, executable
-from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError, FolderView, browse
+from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
 from backend.app.chat.store import Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 from backend.app.chat.runs import Run, RunEvent, Squad, squads
-from backend.app.chat.workspace import DraftView, Workspace, WorkspaceError
+from backend.app.chat.workspace import DraftView, Grant, Workspace, WorkspaceError, pick_folder
 from backend.app.tools.isolation import DraftError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
@@ -39,6 +39,10 @@ def local_only(request: Request) -> None:
 
 router = APIRouter(prefix="/api/chat", tags=["Shared chat"], dependencies=[Depends(local_only)])
 page_router = APIRouter()
+
+
+class GrantRequest(BaseModel):
+    path: str = Field(default="", max_length=1000)
 
 
 class RenameRequest(BaseModel):
@@ -219,11 +223,24 @@ async def rename_session(body: RenameRequest, session: Session = Depends(known),
 
 # --------------------------------------------------------------------- files
 @router.get("/folders")
-async def folders(path: str = "") -> FolderView:
+async def folders(chat: ChatHub = Depends(hub)) -> list[Grant]:
+    """Folders the user has granted, each with the projects in it."""
+    return await asyncio.to_thread(chat.workspaces.grants)
+
+
+@router.post("/folders", status_code=201)
+async def grant_folder(body: GrantRequest, chat: ChatHub = Depends(hub)) -> dict[str, str]:
+    """Without a path, the system's folder dialog opens on this computer. An empty path back means it was closed."""
     try:
-        return await asyncio.to_thread(browse, path)
-    except AttachmentError as exc:
+        path = body.path.strip() or await asyncio.to_thread(pick_folder)
+        return {"path": chat.workspaces.grant(path) if path else ""}
+    except WorkspaceError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.delete("/folders", status_code=204)
+async def revoke_folder(path: str, chat: ChatHub = Depends(hub)) -> None:
+    chat.workspaces.revoke(path)
 
 
 @router.post("/sessions/{session_id}/files", status_code=201)
