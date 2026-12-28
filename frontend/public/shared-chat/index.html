@@ -10,6 +10,9 @@
 --claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a}
 @media(prefers-color-scheme:dark){:root{--bg:#12171c;--panel:#1a2128;--fg:#e4eaf0;--muted:#98a5b2;--line:#303a44;--me:#26323d;
 --action:#8fc3e6;--on-action:#0e1a24;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;color-scheme:dark}}
+/* Beside the code the editor's own theme decides */
+:root.light{--bg:#f6f7f7;--panel:#fff;--fg:#17211d;--muted:#5b6862;--line:#dfe5e2;--me:#e5f0ea;--action:#14533e;--on-action:#fff;--claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a;color-scheme:light}
+:root.dark{--bg:#1e2227;--panel:#181b20;--fg:#dfe5ea;--muted:#9aa6b1;--line:#30363f;--me:#2a3a35;--action:#7cc9a5;--on-action:#0e1a14;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr) 290px}
@@ -478,7 +481,7 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   busy=true;$('go').disabled=true;
   try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,squad:$('squad').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
   catch(err){busy=false;$('go').disabled=false;throw err}
-  $('text').value='';pending=[];drawPending();await refresh();
+  $('text').value='';$('text').style.height='';pending=[];drawPending();await refresh();
 })()};
 $('remember').onsubmit=e=>{e.preventDefault();guard(async()=>{const text=$('fact').value.trim();if(!text)return;await api('/memories','POST',{text});$('fact').value='';await listMemories()})()};
 guard(async()=>{
@@ -502,11 +505,20 @@ guard(async()=>{
   if(current)await refresh();else await create();
   if(inOffice)window.parent.postMessage('ai-office:ready','*');
 })();
+// Keys the editor uses keep working while the chat has focus. Escape goes back to the code.
+let officeKeys={};
+addEventListener('keydown',e=>{
+  if(!Object.keys(officeKeys).length||document.querySelector('dialog[open]')||e.isComposing)return;
+  const letter=/^Key[A-Z]$/.test(e.code)?e.code[3].toLowerCase():e.code==='Backquote'?'`':e.key.toLowerCase();
+  const id=e.key==='Escape'?($('slash').hidden?'escape':''):officeKeys[[(e.ctrlKey||e.metaKey)&&'c',e.altKey&&'a',e.shiftKey&&'s',letter].filter(Boolean).join('+')];
+  if(!id)return;e.preventDefault();e.stopPropagation();window.parent.postMessage({type:'ai-office:key',id:id==='ai-chat'?'escape':id},'*')
+},true);
 // The editor page shows this chat beside the code: it opens the same project here and sends code to ask about.
 // Only the Workflow Lab may frame this page (see FRAME_POLICY), so the parent is always that page.
 addEventListener('message',guard(async e=>{
   if(!inOffice||e.source!==window.parent||!e.data)return;const {type,path,text}=e.data;
-  if(type==='ai-office:insert'&&typeof text==='string'){const box=$('text');box.value=(box.value.trim()?box.value.replace(/\s*$/,'\n\n'):'')+text.slice(0,60000)+'\n';box.focus();box.setSelectionRange(box.value.length,box.value.length);box.scrollTop=box.scrollHeight}
+  if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{}}
+  if(type==='ai-office:insert'&&typeof text==='string'){const box=$('text');box.value=(box.value.trim()?box.value.replace(/\s*$/,'\n\n'):'')+text.slice(0,60000)+'\n';box.focus();box.setSelectionRange(box.value.length,box.value.length);box.style.height=Math.min(box.scrollHeight+4,innerHeight*.45)+'px';box.scrollTop=0}
   if(type==='ai-office:project'&&typeof path==='string'){
     if(workspace&&same(workspace.path,path))return;
     const all=await api('/sessions');let open=null;

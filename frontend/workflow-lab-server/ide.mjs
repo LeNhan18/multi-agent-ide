@@ -16,7 +16,7 @@ const KEEP_OUTPUT = 200_000;
 const GRANTS_FOR = 15_000;
 const SKIP = new Set(['.git', '.agent-worktrees', '.agent-drafts', 'node_modules', '.venv', 'venv', '__pycache__', '.next', '.mypy_cache', '.pytest_cache', '.ruff_cache']);
 const HIDDEN = new Set(['.git', '.agent-worktrees', '.agent-drafts']);
-const IMAGES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon' };
+const IMAGES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon' };
 // This app's own secrets, which a shell or Git has no use for.
 const OWN_ENV = ['AI_OFFICE_SESSION_TOKEN', 'MCP_BRIDGE_TOKEN', 'MCP_OFFICE_TOKEN', 'NOTION_API_KEY', 'OUTLOOK_ACCESS_TOKEN'];
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -112,14 +112,14 @@ export function createIde(origin, {
       return { name: entry.name, dir, dim: SKIP.has(entry.name) };
     }));
     const sorter = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
-    return rows.sort((a, b) => b.dir - a.dir || sorter.compare(a.name, b.name)).slice(0, 5000);
+    return rows.sort((a, b) => b.dir - a.dir || sorter.compare(a.name, b.name));
   }
 
   async function read(root, name) {
     const target = await locate(root, name);
     const info = await stat(target).catch(() => null);
     if (!info?.isFile()) throw new Problem('Tệp đã được di chuyển hoặc xóa.', 404, 'missing');
-    if (Object.hasOwn(IMAGES, path.extname(target).slice(1).toLowerCase())) return { kind: 'image', size: info.size };
+    if (!/\.svg$/i.test(target) && Object.hasOwn(IMAGES, path.extname(target).slice(1).toLowerCase())) return { kind: 'image', size: info.size };
     if (info.size > MAX_FILE) return { kind: 'large', size: info.size };
     const data = await readFile(target);
     let text;
@@ -146,6 +146,13 @@ export function createIde(origin, {
     return { hash: hash(data) };
   }
 
+  async function copyEntry(root, { from, to }) {
+    const source = await locate(root, from, { write: true }), target = await locate(root, fileName(to), { write: true });
+    if (inside(source, target)) throw new Problem('Không chép thư mục vào chính nó.');
+    if (await lstat(target).catch(() => null)) throw new Problem('Đã có mục trùng tên.', 409);
+    await cp(source, target, { recursive: true, verbatimSymlinks: true });
+    return {};
+  }
   async function create(root, { path: name, dir }) {
     const target = await locate(root, fileName(name), { write: true });
     if (await lstat(target).catch(() => null)) throw new Problem('Đã có mục trùng tên.', 409);
@@ -167,6 +174,7 @@ export function createIde(origin, {
     const folder = path.join(trash, new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 4));
     const place = path.join(folder, path.basename(root), path.relative(root, target));
     await mkdir(path.dirname(place), { recursive: true });
+    await writeFile(path.join(folder, 'origin.json'), JSON.stringify({ root, at: Date.now() / 1000, paths: [rel(root, target)] }));
     if (keep) await cp(target, place, { recursive: true, verbatimSymlinks: true });
     else await rename(target, place).catch(async error => {
       if (error.code !== 'EXDEV') throw error; // the trash is on another drive
@@ -175,18 +183,39 @@ export function createIde(origin, {
     });
     return place;
   }
-  async function remove(root, { path: name }) {
+  async function deleted(root) {
+    const items = [];
+    for (const name of (await readdir(trash).catch(() => [])).sort().reverse()) {
+      const origin = await readFile(path.join(trash, name, 'origin.json'), 'utf8').then(JSON.parse).catch(() => null);
+      if (origin?.root !== root || !Array.isArray(origin.paths)) continue;
+      for (const file of origin.paths) if (typeof file === 'string' && await lstat(path.join(trash, name, path.basename(root), file)).catch(() => null)) items.push({ from: name, path: file, at: origin.at });
+      if (items.length >= 300) break;
+    }
+    return items;
+  }
+  // What stands in the place now goes to the trash itself, so restoring can be undone too.
+  async function restore(root, { from, path: name }) {
+    if (!(await deleted(root)).some(i => i.from === from && i.path === name)) throw new Problem('Mục này không còn trong thùng rác.', 404);
+    const target = await locate(root, name, { write: true });
+    if (await lstat(target).catch(() => null)) await toTrash(root, target);
+    await mkdir(path.dirname(target), { recursive: true });
+    await cp(path.join(trash, from, path.basename(root), name), target, { recursive: true, verbatimSymlinks: true });
+    return {};
+  }
+  // `text` is an open file's unsaved text, kept beside the saved version.
+  async function remove(root, { path: name, text }) {
     const target = await locate(root, name, { write: true });
     if (!await lstat(target).catch(() => null)) throw new Problem('Mục này không còn nữa.', 404);
+    if (typeof text === 'string') { await toTrash(root, target, true); await writeFile(target, text); }
     return { trash: await toTrash(root, target) };
   }
 
   // -------------------------------------------------------------------- git
-  function git(root, args, { input, ok = [0], timeout = 30_000 } = {}) {
+  function git(root, args, { input, ok = [0], timeout = 30_000, literal = '1' } = {}) {
     return new Promise((resolve, reject) => {
       const child = execFile('git', ['-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', ...args], {
         cwd: root, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'buffer', windowsHide: true,
-        env: childEnv({ GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1', GIT_OPTIONAL_LOCKS: '0' }),
+        env: childEnv({ GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: literal, GIT_OPTIONAL_LOCKS: '0' }),
       }, (error, out, err) => {
         const code = error ? error.code : 0;
         if (code === 'ENOENT') return reject(new Problem('Chưa cài Git trên máy.', 409, 'nogit'));
@@ -203,7 +232,7 @@ export function createIde(origin, {
     catch (error) { if (error.code === 'nogit' || /not a git repository/i.test(error.message)) return { repo: false, git: error.code !== 'nogit' }; throw error; }
     const prefix = (await git(root, ['rev-parse', '--show-prefix'])).toString().trim();
     const local = name => prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
-    const state = { repo: true, branch: '', upstream: '', ahead: 0, behind: 0, staged: [], changed: [] };
+    const state = { repo: true, branch: '', upstream: '', ahead: 0, behind: 0, staged: [], changed: [], stashes: 0, doing: '', message: '' };
     const parts = out.split('\0'), own = name => name.split('/').some(part => HIDDEN.has(part)); // drafts are not the user's files
     for (let n = 0; n < parts.length; n++) {
       const line = parts[n];
@@ -219,26 +248,47 @@ export function createIde(origin, {
         if (fields[1][1] !== '.') state.changed.push({ path: name, state: fields[1][1] });
       }
     }
+    state.stashes = (await git(root, ['stash', 'list', '--format=%H'], { ok: [0, 128] })).toString().split('\n').filter(Boolean).length;
+    for (const [doing, file] of [['merge', 'MERGE_HEAD'], ['cherry-pick', 'CHERRY_PICK_HEAD'], ['revert', 'REVERT_HEAD'], ['rebase', 'rebase-merge'], ['rebase', 'rebase-apply']]) {
+      const where = path.resolve(root, (await git(root, ['rev-parse', '--git-path', file])).toString().trim());
+      if (!await stat(where).catch(() => null)) continue;
+      state.doing = doing;
+      if (doing === 'merge') state.message = (await readFile(path.join(path.dirname(where), 'MERGE_MSG'), 'utf8').catch(() => '')).replace(/^#.*\n?/gm, '').trim();
+      break;
+    }
     return state;
   }
   async function show(root, name, ref) {
     await locate(root, name);
-    const spec = (ref === 'index' ? ':' : 'HEAD:') + './' + name;
+    if (ref && !/^(?:index|HEAD|[0-9a-f]{40}\^?)$/.test(ref)) throw new Problem('Phiên bản không hợp lệ.');
+    const spec = (ref === 'index' ? ':' : (ref || 'HEAD') + ':') + './' + name;
     const data = await git(root, ['show', spec], { ok: [0, 128] });
     return { text: data.subarray(0, 8192).includes(0) || data.length > MAX_FILE ? null : data.toString('utf8').replace(/^\uFEFF/, '') };
   }
   async function branches(root) {
-    const rows = (await git(root, ['for-each-ref', '--sort=-committerdate', '--count=200', '--format=%(refname:short)%09%(HEAD)', 'refs/heads'])).toString();
-    return rows.split('\n').filter(Boolean).map(row => ({ name: row.split('\t')[0], current: row.endsWith('*') }));
+    const rows = (await git(root, ['for-each-ref', '--sort=-committerdate', '--count=400', '--format=%(refname)%09%(HEAD)', 'refs/heads', 'refs/remotes'])).toString();
+    const all = rows.split('\n').filter(row => row && !/^refs\/remotes\/[^/]+\/HEAD\t/.test(row)).map(row => {
+      const [ref, head] = row.split('\t'), remote = ref.startsWith('refs/remotes/');
+      return { name: ref.slice(remote ? 13 : 11), current: head === '*', remote };
+    });
+    const local = new Set(all.filter(b => !b.remote).map(b => b.name));
+    return all.filter(b => !b.remote || !local.has(b.name.split('/').slice(1).join('/')));
   }
   async function log(root, name) {
-    const rows = await git(root, ['log', '-n', '60', '--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e', ...(name ? ['--', name] : [])], { ok: [0, 128] });
+    const rows = await git(root, ['log', '-n', '100', '--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e', ...(name ? ['--', name] : [])], { ok: [0, 128] });
     return rows.toString().split('\x1e').map(r => r.trim()).filter(Boolean).map(row => {
       const [id, short, author, at, subject] = row.split('\x1f');
       return { id, short, author, at: Number(at), subject };
     });
   }
-  async function gitAction(root, { action, paths = [], message = '', name = '' }) {
+  async function commitFiles(root, id) {
+    if (!/^[0-9a-f]{40}$/.test(id ?? '')) throw new Problem('Commit không hợp lệ.');
+    const parts = (await git(root, ['diff-tree', '-r', '-z', '--root', '--no-commit-id', '--name-status', '--no-renames', '-m', '--first-parent', '--relative', id])).toString().split('\0');
+    const files = [];
+    for (let n = 0; n + 1 < parts.length; n += 2) files.push({ state: parts[n][0], path: parts[n + 1] });
+    return { files: files.slice(0, 2000), message: (await git(root, ['show', '-s', '--format=%B', id])).toString().trim() };
+  }
+  async function gitAction(root, { action, paths = [], message = '', name = '', mode = '' }) {
     if (!Array.isArray(paths) || paths.length > 200_000) throw new Problem('Danh sách tệp không hợp lệ.');
     for (const p of paths) await locate(root, p);
     // Paths go through stdin: Windows limits a command line to about 32,000 characters.
@@ -258,15 +308,45 @@ export function createIde(origin, {
         if (changed.get(p) !== 'U') tracked.push(p);
       }
       if (tracked.length) await listed(['checkout', '-q'], tracked);
+    } else if (action === 'ours' || action === 'theirs') {
+      for (const p of paths) {
+        // A side that deleted the file has no version to check out.
+        const taken = await git(root, ['checkout', '--' + action, '--', p]).then(() => true, () => false);
+        await git(root, taken ? ['add', '--', p] : ['rm', '-q', '--force', '--', p]);
+      }
+    } else if (action === 'abort' || action === 'continue') {
+      const { doing } = await status(root);
+      if (!doing) throw new Problem('Không có việc gộp nào đang dở.');
+      await git(root, ['-c', 'core.editor=true', doing, '--' + action], { timeout: 180_000 });
+    } else if (action === 'merge') {
+      if (typeof name !== 'string' || !(await branches(root)).some(b => b.name === name)) throw new Problem('Không có nhánh này.');
+      await git(root, ['merge', '--no-edit', name], { ok: [0, 1], timeout: 180_000 });
+      const after = await status(root);
+      if (!after.doing && !(await git(root, ['for-each-ref', '--merged=HEAD', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'])).toString().split('\n').includes(name)) throw new Problem('Chưa gộp được vì có tệp đang sửa dở. Hãy commit trước rồi thử lại.', 409);
+      return after;
     } else if (action === 'commit') {
       if (typeof message !== 'string' || !message.trim() || message.length > 20_000) throw new Problem('Hãy viết nội dung commit.');
-      await git(root, ['commit', '-q', '-F', '-'], { input: message, timeout: 180_000 }); // hooks may take a while
+      await git(root, ['commit', '-q', ...(mode === 'amend' ? ['--amend'] : []), '-F', '-'], { input: message, timeout: 180_000 }); // hooks may take a while
     } else if (action === 'checkout' || action === 'branch') {
       if (typeof name !== 'string' || name.startsWith('-') || name.length > 200) throw new Problem('Tên nhánh không hợp lệ.');
       await git(root, ['check-ref-format', '--branch', name]).catch(() => { throw new Problem('Tên nhánh không hợp lệ.'); });
       await git(root, action === 'branch' ? ['checkout', '-q', '-b', name] : ['checkout', '-q', name, '--'], { timeout: 180_000 });
     } else if (action === 'fetch') await git(root, ['fetch', '--prune'], remote);
-    else if (action === 'pull') await git(root, ['pull', '--ff-only'], remote);
+    else if (action === 'pull') {
+      const how = { merge: ['--no-rebase', '--no-edit'], rebase: ['--rebase'] }[mode] ?? ['--ff-only'];
+      try { await git(root, ['pull', ...how], remote); } catch (error) { if (!(await status(root)).doing) throw error; } // stopped at a conflict
+    } else if (action === 'track') {
+      if (!(await branches(root)).some(b => b.remote && b.name === name)) throw new Problem('Không có nhánh này.');
+      await git(root, ['checkout', '-q', '--track', name], { timeout: 180_000 });
+    } else if (action === 'stash') await git(root, ['stash', 'push', '--include-untracked', '-m', message.slice(0, 200) || 'AI Office'], { literal: '0', timeout: 180_000 }); // stash uses patterns itself
+    else if (action === 'unstash') {
+      try { await git(root, ['stash', 'pop'], { literal: '0', timeout: 180_000 }); }
+      catch (error) { if (!(await status(root)).changed.some(c => c.state === '!')) throw error; } // a conflict is shown in the list
+    }
+    else if (action === 'undo') {
+      if (!(await git(root, ['rev-parse', '--verify', '-q', 'HEAD^'], { ok: [0, 1] })).length) throw new Problem('Đây là commit đầu tiên nên không hoàn tác được.');
+      await git(root, ['reset', '-q', '--soft', 'HEAD^']);
+    }
     else if (action === 'push') {
       const { branch, upstream } = await status(root);
       await git(root, upstream ? ['push'] : ['push', '-u', 'origin', branch], remote);
@@ -293,25 +373,40 @@ export function createIde(origin, {
     const source = g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?|\*|\?/g, m => m === '?' ? '[^/]' : m === '*' ? '[^/]*' : '.*');
     return new RegExp(g.includes('/') ? '^' + source + '(?:/|$)' : '(?:^|/)' + source + '(?:/|$)', 'i');
   });
-  async function search(root, params, signal) {
-    const query = params.get('q') ?? '', regex = params.get('regex') === '1';
-    if (!query || query.length > 1000) throw new Problem('Nhập nội dung cần tìm.');
+  async function look(root, { q: query, regex, case: matchCase, word, include, exclude, paths, replacement }, signal) {
+    if (typeof query !== 'string' || !query || query.length > 1000) throw new Problem('Nhập nội dung cần tìm.');
     if (regex) try { new RegExp(query, 'u'); } catch { throw new Problem('Biểu thức tìm kiếm không hợp lệ.'); }
-    const only = globs(params.get('include') ?? ''), all = await list(root);
+    const only = globs(include ?? ''), never = globs(exclude ?? ''), all = paths ?? await list(root);
     // Links could point outside the folder, so they are not followed here.
     const files = [];
-    for (const file of all) if ((!only.length || only.some(g => g.test(file))) && !(await lstat(path.join(root, file)).catch(() => null))?.isSymbolicLink()) files.push(file);
+    for (const file of all) if ((!only.length || only.some(g => g.test(file))) && !never.some(g => g.test(file)) && !(await lstat(path.join(root, file)).catch(() => null))?.isSymbolicLink()) files.push(file);
     return new Promise((resolve, reject) => {
       const results = [];
       const worker = new Worker(new URL('./ide-search.mjs', import.meta.url), { workerData: {
-        root, files, query, regex, matchCase: params.get('case') === '1', word: params.get('word') === '1', maxBytes: 1024 * 1024, maxMatches: 2000 } });
+        root, files, query, regex, matchCase, word, replacement, maxBytes: MAX_FILE, maxMatches: 2000 } });
       const finish = value => { clearTimeout(timer); worker.terminate(); value instanceof Error ? reject(value) : resolve(value); };
-      const done = cut => finish({ results: results.sort((a, b) => a.path.localeCompare(b.path)), cut });
-      const timer = setTimeout(() => done(true), 20_000);
+      const done = (cut, large = 0) => finish({ results: results.sort((a, b) => a.path.localeCompare(b.path)), cut, large });
+      const timer = setTimeout(() => replacement === undefined ? done(true) : finish(new Problem('Biểu thức này chạy quá lâu. Chưa thay gì.')), 20_000);
       signal?.addEventListener('abort', () => done(true), { once: true });
-      worker.on('message', m => { if (m.done) done(m.cut); else results.push(m); });
+      worker.on('message', m => { if (m.done) done(m.cut, m.large); else results.push(m); });
       worker.on('error', finish);
     });
+  }
+  const search = (root, params, signal) => look(root, { q: params.get('q'), include: params.get('include') ?? '', exclude: params.get('exclude') ?? '', ...Object.fromEntries(['regex', 'case', 'word'].map(k => [k, params.get(k) === '1'])) }, signal);
+  // The version before the change goes to the trash folder, as with every other overwritten file.
+  async function replace(root, body) {
+    if (typeof body.replacement !== 'string' || body.replacement.length > 10_000 || !Array.isArray(body.paths)) throw new Problem('Yêu cầu không hợp lệ.');
+    for (const p of body.paths) await locate(root, p, { write: true });
+    const { results } = await look(root, { ...body, include: '' });
+    let count = 0;
+    for (const r of results) {
+      const target = await locate(root, r.path, { write: true }), current = await readFile(target);
+      if (current.toString('utf8') !== r.before || !Buffer.from(r.before).equals(current)) continue; // changed meanwhile, or not UTF-8
+      await toTrash(root, target, true);
+      await save(root, { path: r.path, text: r.after });
+      count += r.count;
+    }
+    return { files: results.length, count };
   }
 
   // ------------------------------------------------------- events, terminals
@@ -383,17 +478,19 @@ export function createIde(origin, {
   }
 
   const READ = {
-    tree: async (root, q) => ({ entries: await tree(root, q.get('path') ?? '') }),
+    tree: async (root, q) => { const entries = await tree(root, q.get('path') ?? ''); return { entries: entries.slice(0, 5000), more: Math.max(0, entries.length - 5000) }; },
     file: (root, q) => read(root, q.get('path')),
     stamp: async (root, q) => { const info = await stat(await locate(root, q.get('path'))).catch(() => null); return { stamp: info ? info.mtimeMs + ':' + info.size : '' }; },
+    trash: async root => ({ items: await deleted(root) }),
     files: async root => ({ files: await list(root) }),
     search: (root, q, signal) => search(root, q, signal),
     git: root => status(root),
     show: (root, q) => show(root, q.get('path'), q.get('ref')),
+    commit: (root, q) => commitFiles(root, q.get('commit')),
     branches: async root => ({ branches: await branches(root) }),
     log: async (root, q) => { const name = q.get('path'); if (name) await locate(root, name); return { commits: await log(root, name) }; },
   };
-  const WRITE = { save, create, move, remove, git: gitAction };
+  const WRITE = { save, replace, copy: copyEntry, create, move, remove, restore, git: gitAction };
 
   async function route(request, url) {
     const name = url.pathname.slice('/api/ide/'.length), q = url.searchParams;
@@ -403,7 +500,8 @@ export function createIde(origin, {
         if (name === 'raw') {
           const root = await rootOf(q.get('id')), target = await locate(root, q.get('path')), type = IMAGES[path.extname(target).slice(1).toLowerCase()];
           if (!type || (await stat(target)).size > 25 * 1024 * 1024) throw new Problem('Không xem được tệp này.', 415);
-          return new Response(await readFile(target), { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } });
+          return new Response(await readFile(target), { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" } }); // an SVG opened on its own runs nothing
         }
         if (!Object.hasOwn(READ, name)) return reply({ error: 'Not found' }, 404);
         return reply(await READ[name](await rootOf(q.get('id')), q, request.signal));

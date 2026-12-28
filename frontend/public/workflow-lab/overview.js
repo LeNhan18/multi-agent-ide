@@ -74,9 +74,9 @@ function frame(){
 }
 by('chat-retry').onclick=refresh;
 by('chat-mascots').innerHTML=['claude','gpt','gemini'].map(window.officeMascots.svg).join('');
-document.addEventListener('office-pane',({detail})=>{if(detail==='overview'||detail==='chat')refresh();});
+document.addEventListener('office-pane',({detail})=>{if(detail==='overview'||detail==='chat'||!state.status)refresh();});
 document.addEventListener('office-tasks-changed',work);
 services();chat();
 // The launcher opens #accounts when no assistant is signed in yet.
-const signIn=location.hash==='#accounts';window.officeShell.show(signIn?'settings':'overview');if(signIn)by('accounts').scrollIntoView();
+const signIn=location.hash==='#accounts',place=location.hash.slice(1);window.officeShell.show(signIn?'settings':window.officeShell.has(place)?place:'overview');if(signIn)by('accounts').scrollIntoView();
 })();

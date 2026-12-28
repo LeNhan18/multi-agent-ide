@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -444,6 +445,9 @@ class DraftManager:
                 else:
                     (self.root / rel).unlink(missing_ok=True)
                 done.append(rel)
+            if self.backup and kept:  # lets the editor list and restore them
+                (place.parent / "origin.json").write_text(json.dumps({"root": str(self.root), "at": time.time(),
+                                                                    "paths": sorted(kept)}), encoding="utf-8")
         except OSError:
             for rel in done:
                 if rel in kept:

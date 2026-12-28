@@ -338,7 +338,7 @@ function drawHand(time,clock){
  }
 }
 function progress(time){
- const share=ended(time)?1:formedAt(time);by('net-percent').textContent=Math.round(share*100)+'%';
+ const share=ended(time)&&run.status==='done'?1:formedAt(time);by('net-percent').textContent=Math.round(share*100)+'%';
  by('net-ring').querySelectorAll('line').forEach((l,k)=>{l.style.opacity=k<share*48?1:.16;});
  by('net-track').querySelectorAll('i').forEach((b,k)=>{const [a,z]=span(k);b.style.transform=`scaleX(${clamp((time-a)/(z-a))})`;});
 }

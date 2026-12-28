@@ -77,6 +77,14 @@ try {
   const { trash: place } = await act('remove', { path: 'src/moi' });
   assert.ok(!existsSync(path.join(root, 'src/moi')) && existsSync(path.join(place, 'c.py')));
   await act('remove', { path: '' }, 403);
+  const [lost] = (await get('trash')).items;
+  assert.equal(lost.path, 'src/moi');
+  await act('restore', lost);
+  assert.ok(existsSync(path.join(root, 'src/moi/c.py')));
+  await act('restore', { from: '../..', path: 'x' }, 404);
+  await act('remove', { path: 'src/moi/c.py', text: 'chưa lưu' });
+  assert.deepEqual((await get('trash')).items.filter(i => i.path === 'src/moi/c.py').length, 2);
+  await act('remove', { path: 'src/moi' });
 
   // Search
   const hits = await get('search', { q: 'mot' });
@@ -84,6 +92,13 @@ try {
   assert.deepEqual((await get('search', { q: 'mot', case: '1', include: '*.js' })).results[0].matches[1], { line: 2, column: 13, length: 3, before: 'const hai = ', hit: 'mot', after: ';' });
   assert.equal((await get('search', { q: 'm.t = \\d', regex: '1' })).results.length, 1);
   await get('search', { q: '(', regex: '1' }, 400);
+  writeFileSync(path.join(root, 'thay.txt'), 'gia $1 GIA\r\ngia_x');
+  assert.deepEqual(await act('replace', { q: 'gia', word: true, replacement: '$& giá', paths: ['thay.txt'] }), { files: 1, count: 2 });
+  assert.equal(readFileSync(path.join(root, 'thay.txt'), 'utf8'), '$& giá $1 $& giá\r\ngia_x');
+  await act('replace', { q: '(\\w+)_x', regex: true, replacement: '[$1]', paths: ['thay.txt'] });
+  assert.match(readFileSync(path.join(root, 'thay.txt'), 'utf8'), /\[gia\]$/);
+  await act('replace', { q: 'a', replacement: 'b', paths: ['../khác/mat.txt'] }, 403);
+  rmSync(path.join(root, 'thay.txt'));
   writeFileSync(path.join(root, 'vi.txt'), 'con đường mòn, đường\nđườngray');
   assert.equal((await get('search', { q: 'đường', word: '1' })).results[0].matches.length, 2);
   rmSync(path.join(root, 'vi.txt'));
@@ -117,6 +132,49 @@ try {
   assert.equal((await get('git')).branch, 'tinh-nang/x');
   await act('git', { action: 'checkout', name: '--orphan' }, 400);
   assert.equal((await get('branches')).branches.length, 2);
+  // Merging with a conflict: pick a side, finish; or abort
+  const edit = text => { writeFileSync(path.join(root, 'src/a.js'), text); return act('git', { action: 'stage', paths: ['src/a.js'] }).then(() => act('git', { action: 'commit', message: text })); };
+  await edit('nhánh\n');
+  const first = (await get('branches')).branches.find(b => !b.current).name;
+  await act('git', { action: 'checkout', name: first }); await edit('chính\n');
+  let merging = await act('git', { action: 'merge', name: 'tinh-nang/x' });
+  assert.deepEqual([merging.doing, merging.changed.find(c => c.state === '!').path], ['merge', 'src/a.js']);
+  assert.match(merging.message, /^Merge branch/);
+  assert.equal((await act('git', { action: 'abort' })).doing, '');
+  await act('git', { action: 'merge', name: 'tinh-nang/x' });
+  merging = await act('git', { action: 'theirs', paths: ['src/a.js'] });
+  assert.equal(readFileSync(path.join(root, 'src/a.js'), 'utf8'), 'nhánh\n');
+  assert.equal((await act('git', { action: 'commit', message: merging.message })).doing, '');
+  await act('git', { action: 'merge', name: '--abort' }, 400);
+
+  // A remote: track, diverge, pull with a merge; stash, amend, undo, commit details
+  const far = path.join(base, 'xa.git'), other = path.join(base, 'may-khac'), run = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', ...args], { cwd, stdio: 'pipe' }).toString();
+  run(base, 'init', '-q', '--bare', far); run(root, 'remote', 'add', 'origin', far);
+  const here = (await act('git', { action: 'push' })).branch;
+  run(base, 'clone', '-q', '-b', here, far, other); writeFileSync(path.join(other, 'moi.txt'), '1'); run(other, 'add', '.'); run(other, 'commit', '-qm', 'xa'); run(other, 'push', '-q', 'origin', here);
+  run(other, 'checkout', '-qb', 'tu-xa'); run(other, 'push', '-q', 'origin', 'tu-xa');
+  await edit('gần\n');
+  const apart = await act('git', { action: 'fetch' });
+  assert.deepEqual([apart.ahead, apart.behind], [1, 1]);
+  await act('git', { action: 'pull' }, 409);
+  const joined = await act('git', { action: 'pull', mode: 'merge' });
+  assert.deepEqual([joined.behind, joined.doing, existsSync(path.join(root, 'moi.txt'))], [0, '', true]);
+  assert.ok((await get('branches')).branches.some(b => b.remote && b.name === 'origin/tu-xa'));
+  assert.equal((await act('git', { action: 'track', name: 'origin/tu-xa' })).upstream, 'origin/tu-xa');
+  await act('git', { action: 'checkout', name: here });
+  writeFileSync(path.join(root, 'src/a.js'), 'cất đi');
+  assert.equal((await act('git', { action: 'stash' })).stashes, 1);
+  assert.notEqual(readFileSync(path.join(root, 'src/a.js'), 'utf8'), 'cất đi');
+  assert.equal((await act('git', { action: 'unstash' })).stashes, 0);
+  await edit('cất đi');
+  await act('git', { action: 'commit', mode: 'amend', message: 'Đổi lời' });
+  const [last] = (await get('log')).commits, detail = await get('commit', { commit: last.id });
+  assert.deepEqual([last.subject, detail.files], ['Đổi lời', [{ state: 'M', path: 'src/a.js' }]]);
+  assert.equal((await get('show', { path: 'src/a.js', ref: last.id + '^' })).text, 'gần\n');
+  await get('show', { path: 'src/a.js', ref: '--help' }, 400);
+  assert.equal((await act('git', { action: 'undo' })).staged[0].path, 'src/a.js');
+  await act('copy', { from: 'src', to: 'src-ban-sao' });
+  assert.ok(existsSync(path.join(root, 'src-ban-sao/a.js')));
   mkdirSync(path.join(root, 'node_modules')); writeFileSync(path.join(root, '.gitignore'), 'node_modules\n'); writeFileSync(path.join(root, 'node_modules/x.js'), 'mot');
   assert.ok(!(await get('files')).files.some(f => f.startsWith('node_modules')));
 

@@ -13,6 +13,7 @@ const pages = {
  network: ['Mạng agent', 'Xem các agent đang làm gì và chia việc ra sao'],
  settings: ['Kết nối', 'Tài khoản và API key dùng cho các trợ lý'],
 };
+let started = false;
 function showPane(name) {
  for (const pane of panes) pane.hidden = pane.dataset.pane !== name;
  for (const button of buttons) button.setAttribute('aria-pressed', button.dataset.ide === name);
@@ -22,9 +23,10 @@ function showPane(name) {
  document.body.classList.remove('nav-open');
  document.body.classList.toggle('ide-mode', name === 'editor');
  scrollTo(0, 0);
+ if (started) history.replaceState(null, '', '#' + name); started = true;
  document.dispatchEvent(new CustomEvent('office-pane', {detail: name}));
 }
-window.officeShell = {show: showPane};
+window.officeShell = {show: showPane, has: name => Object.hasOwn(pages, name)};
 document.getElementById('nav-toggle').onclick = () => document.body.classList.toggle('nav-open');
 document.getElementById('nav-shade').onclick = () => document.body.classList.remove('nav-open');
 for (const button of buttons) button.onclick = () => showPane(button.dataset.ide);

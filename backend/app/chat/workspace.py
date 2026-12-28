@@ -117,13 +117,15 @@ def find_projects(root: str) -> list[Project]:
                              git=(folder / ".git").exists()))
 
     add(base)
+    whole = (base / ".git").exists()  # its folders are parts of one project, not projects
     for child in _folders(base):
-        add(child)
+        if not whole or (child / ".git").exists():
+            add(child)
         if not (child / ".git").exists():
             for deeper in _folders(child):
                 if (deeper / ".git").exists():
                     add(deeper)
-    return found[:MAX_PROJECTS]
+    return sorted(found, key=lambda p: not p.git)[:MAX_PROJECTS]
 
 
 _DIALOG = """
