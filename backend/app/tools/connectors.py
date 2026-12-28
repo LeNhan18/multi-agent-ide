@@ -166,6 +166,8 @@ _ASK = re.compile(r"```.*?(?:```|\Z)|`[^`\n]+`|<tool\s+name=[\"'](?P<name>\w+)[\
 def split_tools(text: str) -> tuple[str, list[tuple[str, object]]]:
     """Take <tool> tags out of a reply, leaving code samples alone. Broken JSON is passed on as its text."""
     asked: list[tuple[str, object]] = []
+    # Some assistants put the call itself in a code block at the end
+    text = re.sub(r"```\w*\s*((?:<tool\s+name=[\"']\w+[\"']\s*>(?:(?!```).)*?</tool>\s*)+)```\s*\Z", r"\1", text, flags=re.S | re.I)
 
     def take(match: re.Match[str]) -> str:
         if match["name"] is None:

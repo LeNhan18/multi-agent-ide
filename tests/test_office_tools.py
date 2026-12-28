@@ -99,6 +99,7 @@ async def test_tools_stay_in_their_folder(tmp_path):
 def test_tags_and_arguments():
     text, asked = split_tools('Xem.\n`<tool name="a">{}</tool>`\n<tool name="excel_read">{"path": "a.xlsx"}</tool><tool name="word_read">hỏng</tool>')
     assert text.startswith("Xem.") and "`<tool" in text and asked == [("excel_read", {"path": "a.xlsx"}), ("word_read", "hỏng")]
+    assert split_tools('Đợi nhé.\n```xml\n<tool name="office_list"></tool>\n```') == ("Đợi nhé.", [("office_list", {})])
     for bad in ("hỏng", {}, {"path": 1}, {"path": "a", "x": 1}):
         with pytest.raises(ToolError):
             TOOLS["excel_read"].check(bad)

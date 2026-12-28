@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS actions(
 _ADDED = (
     ("messages", "note", "TEXT NOT NULL DEFAULT ''"),
     ("messages", "files", "TEXT NOT NULL DEFAULT '[]'"),
+    ("messages", "kind", "TEXT NOT NULL DEFAULT ''"),
     ("sessions", "workspace", "TEXT NOT NULL DEFAULT ''"),
     ("sessions", "draft", "TEXT NOT NULL DEFAULT ''"),
     ("memories", "pinned", "INTEGER NOT NULL DEFAULT 0"),
@@ -80,6 +81,7 @@ class Message(BaseModel):
     error: bool = False
     note: str = ""  # shown to the user under the message, never sent to an assistant
     files: list[str] = Field(default_factory=list)  # stored attachment names
+    kind: str = ""  # "plan" for a plan that waits for the user's go-ahead
     created_at: str
 
     @field_validator("files", mode="before")
@@ -206,14 +208,14 @@ class ChatStore:
 
     # ---------------------------------------------------------------- messages
     def add_message(self, session_id: str, author: Author, text: str, error: bool = False, note: str = "",
-                    files: list[str] | None = None) -> Message:
+                    files: list[str] | None = None, kind: str = "") -> Message:
         now = _now()
         with self._db() as db:
-            cur = db.execute("INSERT INTO messages(session_id,author,text,error,note,files,created_at) VALUES(?,?,?,?,?,?,?)",
-                             (session_id, author, text, int(error), note, json.dumps(files or []), now))
+            cur = db.execute("INSERT INTO messages(session_id,author,text,error,note,files,kind,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                             (session_id, author, text, int(error), note, json.dumps(files or []), kind, now))
             db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now, session_id))
         return Message(id=cur.lastrowid, session_id=session_id, author=author, text=text, error=error, note=note,
-                       files=files or [], created_at=now)
+                       files=files or [], kind=kind, created_at=now)
 
     def add_action(self, session_id: str, author: Author, tool: str, args: dict) -> bool:
         """False when the same request is waiting already."""
@@ -234,6 +236,12 @@ class ChatStore:
         with self._db() as db:
             return db.execute("UPDATE actions SET status=? WHERE id=? AND session_id=? AND status=?",
                               (new, action_id, session_id, old)).rowcount > 0
+
+    def delete_from(self, session_id: str, message_id: int) -> None:
+        """Drop a message and everything after it, with the requests that still wait."""
+        with self._db() as db:
+            db.execute("DELETE FROM messages WHERE session_id=? AND id>=?", (session_id, message_id))
+            db.execute("UPDATE actions SET status='refused' WHERE session_id=? AND status='waiting'", (session_id,))
 
     def set_note(self, message_id: int, note: str) -> None:
         with self._db() as db:

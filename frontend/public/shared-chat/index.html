@@ -119,6 +119,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
 .ask-card{border:1px solid var(--action);border-radius:10px;background:var(--panel);padding:10px 12px;margin-bottom:8px;font-size:14px;display:grid;gap:8px}.ask-card pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;background:var(--bg);border-radius:6px;padding:8px 10px;font:13px/1.5 "Segoe UI",system-ui,sans-serif}.ask-card .row{padding:0}
 #tool-list{gap:0}.tool-card,#tool-list li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.tool-card form{flex:1 0 100%;display:grid;gap:8px}.tool-card ol{display:grid;gap:3px;margin:0;padding-left:1.4em}.tool-card ol li{display:list-item;list-style:decimal}.tool-card a{color:var(--action)}
 .state{font-size:12px;border-radius:99px;padding:2px 9px;background:var(--me)}.state.off{background:none;border:1px solid var(--line);color:var(--muted)}#notion-key{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--bg)}
+.go-plan{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 /* Messages */
 .msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:14px 14px 4px 14px;padding:9px 14px;max-width:88%;white-space:pre-wrap}
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
@@ -159,10 +160,10 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
     <div id="card">
       <div id="picks" role="group" aria-label="AI trả lời"></div>
       <div class="files" id="pending"></div>
-      <textarea id="text" rows="2" aria-label="Tin nhắn" placeholder="Nhắn cho AI, gõ / để mở lệnh" title="Enter để gửi, Shift+Enter để xuống dòng" aria-controls="slash"></textarea>
+      <textarea id="text" rows="2" aria-label="Tin nhắn" placeholder="Nhắn cho AI, gõ @ để chỉ tệp, / để mở lệnh" title="Enter để gửi, Shift+Enter để xuống dòng" aria-controls="slash"></textarea>
       <div class="tools">
         <button type="button" class="ico" id="attach" title="Đính kèm tệp, ảnh" aria-label="Đính kèm tệp, ảnh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11.500l-7.300 7.300a4.600 4.600 0 0 1-6.500-6.500l7.600-7.600a3 3 0 0 1 4.300 4.300l-7.600 7.600a1.500 1.500 0 0 1-2.100-2.100l6.900-6.900"/></svg></button>
-        <select id="squad" aria-label="Cách làm" title="Cách làm"><option value="">Trả lời trực tiếp</option></select>
+        <select id="squad" aria-label="Cách làm" title="Cách làm"><option value="">Trả lời trực tiếp</option><option value="plan">Lập kế hoạch trước</option></select>
         <select id="skill" aria-label="Kỹ năng" title="Kỹ năng"></select>
         <span class="grow"></span>
         <button type="button" class="ico toggle" id="toggle" title="Bộ nhớ chung" aria-label="Bộ nhớ chung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1.500 1.500 0 0 1 1.500 1.500V20L12 16l-6.500 4V5.500A1.500 1.500 0 0 1 7 4z"/></svg></button>
@@ -196,7 +197,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
     <label class="opt"><input type="radio" name="access" value="run"><span>Sửa tệp và chạy lệnh<small>Thêm quyền yêu cầu chạy đúng các lệnh bên dưới, trong bản nháp.</small></span></label>
   </div>
   <label id="commands-box" hidden>Lệnh được phép, mỗi dòng một lệnh<textarea id="commands" placeholder="pytest -q&#10;npm test" spellcheck="false"></textarea><small>Lệnh chạy bằng quyền của bạn trên máy này và có thể chạy mã AI vừa sửa.</small></label>
-  <label id="checks-box" hidden>Lệnh kiểm tra khi giao cả đội<textarea id="checks" placeholder="npm test" spellcheck="false"></textarea><small>Tự chạy mỗi lần đội làm xong một bản. Báo lỗi thì đội phải làm lại. Chỉ ghi lệnh kiểm tra, đừng ghi lệnh đưa lên mạng.</small></label>
+  <label id="checks-box" hidden>Lệnh tự kiểm tra<textarea id="checks" placeholder="npm test" spellcheck="false"></textarea><small>Tự chạy mỗi khi AI hoặc cả đội sửa xong. Báo lỗi thì AI phải tự sửa lại. Chỉ ghi lệnh kiểm tra, đừng ghi lệnh đưa lên mạng.</small></label>
   <div class="hint" id="place-status" role="status"></div>
   <div class="row" style="padding:0"><button class="primary" id="place-use">Mở dự án</button><button type="button" id="place-clear">Đóng dự án</button></div>
 </form></dialog>
@@ -283,18 +284,29 @@ async function copy(text,button){
   try{await navigator.clipboard.writeText(text)}catch{const t=el('textarea',{value:text});document.body.append(t);t.select();document.execCommand('copy');t.remove()}
   button.textContent='Đã chép';setTimeout(()=>{button.textContent='Chép'},1500);
 }
+let rewindable=new Set();
+// Takes back this message, what came after it and what the AIs changed since
+function backButton(m){const b=el('button',{type:'button',textContent:'Quay lại trước tin này',title:'Bỏ tin này và mọi thứ sau nó, đưa bản nháp về như trước đó'});let armed=false;
+  b.onclick=guard(async()=>{if(!armed){armed=true;b.textContent='Bỏ từ tin này trở đi?';setTimeout(()=>{armed=false;b.textContent='Quay lại trước tin này'},3500);return}
+    const r=await api('/sessions/'+current+'/messages/'+m.id+'/rewind','POST');drawn='';$('text').value=r.text;pending=[...r.files];drawPending();await refresh();$('status').textContent=r.note||'Đã quay lại. Sửa tin nhắn rồi gửi lại nếu muốn.';$('text').focus()});return b}
 const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textContent:'Chép',onclick:e=>copy(m.text,e.target)}),
+  ...(rewindable.has(m.id)&&!busy?[backButton(m)]:[]),
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
 // The send button is live only when a message can go out, and says what is missing
 function ready(){const none=!document.querySelector('#picks input:checked');$('stop').hidden=!busy;$('go').hidden=busy;$('go').disabled=busy||none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':'Gửi (Enter)';
   const box=$('text');box.style.height='auto';box.style.height=Math.max(60,box.scrollHeight)+'px'}
-function startPage(){
+const followPlan=guard(async m=>{
+  if(workspace?.access==='read'){await showPlace('edit');$('place-status').textContent='Kế hoạch cần sửa tệp. Chọn quyền rồi bấm Mở dự án, sau đó bấm lại Làm theo kế hoạch.';return}
+  for(const p of Object.keys(ART))if($('pick-'+p))$('pick-'+p).checked=p===m.author;$('pick-'+m.author).onchange();
+  setSquad('');$('text').value='Làm theo kế hoạch ở trên'+(m.author?' của '+NAMES[m.author]:'')+'. Xong thì tự kiểm tra lại theo phần kiểm tra trong kế hoạch.';$('send').requestSubmit()});
+function startPage(rules){
   const name=workspace?.path.split(/[\\/]/).filter(Boolean).at(-1),write=workspace&&workspace.access!=='read';
   const ideas=workspace?['Giải thích dự án này làm gì và chạy ra sao','Tìm lỗi và những chỗ dễ hỏng',write?'Viết test cho phần quan trọng nhất':'Đề xuất các việc nên cải thiện trước']:['Lên kế hoạch cho một ý tưởng','Viết hoặc sửa một đoạn văn bản'];
   const put=t=>{$('text').value=t;ready();$('text').focus()};
   return el('div',{className:'start'},el('div',{className:'crew'},...Object.keys(ART).map(mascot)),el('h2',{textContent:name?'Bạn muốn làm gì với '+name+'?':'Bạn muốn làm gì hôm nay?'}),
     el('p',{className:'hint',textContent:'Chọn một hoặc nhiều AI. Đổi AI giữa chừng vẫn giữ mạch chuyện.'}),
-    el('div',{className:'ideas'},...ideas.map(t=>el('button',{type:'button',textContent:t,onclick:()=>put(t)})),...(workspace?[]:[el('button',{type:'button',textContent:'Mở một dự án để AI đọc tệp…',onclick:()=>showPlace()})])));
+    ...(rules?[el('p',{className:'hint',textContent:'Các AI đang theo quy tắc trong '+rules+'.'})]:[]),
+    el('div',{className:'ideas'},...ideas.map(t=>el('button',{type:'button',textContent:t,onclick:()=>put(t)})),...(workspace&&!rules&&write?[el('button',{type:'button',textContent:'Viết AGENTS.md: quy tắc dự án cho các AI',onclick:()=>writeRules()})]:[]),...(workspace?[]:[el('button',{type:'button',textContent:'Mở một dự án để AI đọc tệp…',onclick:()=>showPlace()})])));
 }
 // Writes to outside services wait here for the user's yes
 const ASKS={notion_append:['thêm nội dung vào một trang Notion','page'],notion_create:['tạo một trang mới trong Notion','parent']};
@@ -309,13 +321,15 @@ function drawAsks(view){
 }
 function draw(view){
   drawAsks(view);
-  const key=JSON.stringify([view.session.id,view.messages.length?'':view.workspace?.path,view.messages.map(m=>[m.id,m.note]),view.waiting]);
+  const key=JSON.stringify([view.session.id,view.rewindable,view.waiting.length>0||view.run?.status==='running',view.messages.length?'':[view.workspace?.path,view.workspace?.access,view.rules],view.messages.map(m=>[m.id,m.note]),view.waiting]);
   busy=view.waiting.length>0||view.run?.status==='running';drawDoing(view);ready();$('now').textContent=view.session.title;
   workspace=view.workspace;$('review').hidden=!view.draft||busy;$('folder-name').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
-  if(key===drawn)return;drawn=key;
+  if(key===drawn)return;drawn=key;rewindable=new Set(view.rewindable);
   const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
   log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...(m.author==='user'?[el('div',{className:'say'},...body(m.text,false))]:body(m.text,!m.error)),...(m.files.length?[el('div',{className:'files'},...m.files.map(f=>chip(view.session.id,f)))]:[]),...(m.note?[el('small',{textContent:m.note})]:[]),actions(m))));
-  if(!view.messages.length)log.append(startPage());
+  const plans=[];for(const m of [...view.messages].reverse()){if(m.author==='user')break;if(m.kind==='plan'&&!m.error)plans.unshift(m)}
+  if(plans.length&&!busy)log.append(el('div',{className:'go-plan'},...plans.map(m=>el('button',{type:'button',className:'primary',textContent:plans.length>1?'Làm theo kế hoạch của '+NAMES[m.author]:'Làm theo kế hoạch này',onclick:()=>followPlan(m)})),el('small',{textContent:'Muốn đổi kế hoạch thì cứ nhắn tiếp.'})));
+  if(!view.messages.length)log.append(startPage(view.rules));
   if(busy||!$('status').textContent.startsWith('Đã'))$('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
   if(end||busy)log.scrollTop=log.scrollHeight;
 }
@@ -510,6 +524,7 @@ $('to-network').onclick=()=>window.parent.postMessage('ai-office:network','*');
 $('resume').onclick=guard(async()=>{await api('/sessions/'+current+'/resume','POST');await refresh()});
 $('squad').onchange=()=>keep('squad',$('squad').value);
 let squads=[];
+const writeRules=()=>{$('text').value='Đọc dự án này rồi viết hoặc cập nhật tệp AGENTS.md ở thư mục gốc cho các AI làm việc sau này. Ngắn gọn, dưới 120 dòng, chỉ ghi điều có thật trong dự án: dự án làm gì, cách cài, chạy và kiểm tra, cấu trúc thư mục, quy ước viết mã, và những chỗ dễ sai.';ready();$('text').focus()};
 function drawDoing(view){
   const run=view.run,e=view.doing,squad=squads.find(s=>s.id===run?.squad),going=run?.status==='running';
   const again=Boolean(run?.squad)&&['failed','stopped'].includes(run.status);
@@ -547,6 +562,7 @@ const enter=name=>{$('text').value='/'+name+' ';$('text').focus();LISTS[name].lo
 const setSquad=id=>{$('squad').value=id;keep('squad',id);$('status').textContent='Đã chọn: '+$('squad').selectedOptions[0].textContent+'.'};
 // name: [description, action]. A command with a list in LISTS opens that list instead.
 const COMMANDS={model:['Chọn model cho Claude, GPT, Gemini'],project:['Chọn dự án trong thư mục đã cấp quyền'],folder:['Cấp hoặc gỡ quyền thư mục trên máy',()=>showPlace()],
+  plan:['Chỉ lập kế hoạch, bạn duyệt rồi mới làm',()=>setSquad('plan')],rules:['Viết hoặc cập nhật AGENTS.md, quy tắc dự án cho các AI',()=>writeRules()],
   permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
 const LISTS={
   model:{load:()=>loadModels(),rows:add=>{for(const p of Object.keys(NAMES))if($('pick-'+p)&&!$('pick-'+p).disabled)for(const c of [{id:'',name:'Mặc định của CLI'},...(catalog[p]||[])])add(NAMES[p],c.name,(models[p]||'')===c.id?'đang dùng':c.id!==c.name?c.id:'',()=>useModel(p,c.id),p)}},
@@ -556,7 +572,22 @@ const LISTS={
     for(const [id,name] of Object.entries(ACCESS))add('Quyền trong '+workspace.path,name[0].toUpperCase()+name.slice(1),workspace.access===id?'đang dùng':'',guard(async()=>{const {commands}=remembered(workspace.path);if(id==='run'&&!commands.length)return showPlace('run');await openProject(workspace.path,id,id==='run'?commands:[])}))}},
   team:{rows:add=>{for(const o of $('squad').options)add('Cách làm',o.textContent,o.selected?'đang dùng':'',()=>setSquad(o.value))}},
 };
+let names={path:'',at:0,list:[]};
+async function projectFiles(){if(!workspace)return[];if(names.path!==workspace.path||Date.now()-names.at>20000)names={path:workspace.path,at:Date.now(),list:await api('/sessions/'+current+'/project-files')};return names.list}
+// The @word being typed at the caret: where it starts, and what follows the @
+function mention(){const box=$('text'),before=box.value.slice(0,box.selectionStart),m=/(?:^|[\s(])@("[^"\n]*|[^\s"@]*)$/.exec(before);return m&&{from:before.length-m[1].length-1,to:before.length,q:plain(m[1].replace(/^"/,''))}}
+let asked=0;
+const drawNames=guard(async()=>{
+  const m=mention();if(!m)return closeSlash();const turn=++asked,list=await projectFiles();if(turn!==asked||!mention())return;
+  slashItems=[];const rows=[el('p',{textContent:workspace?'Tệp trong dự án':'Mở một dự án để nhắc tới tệp',role:'presentation'})];
+  const folders=[...new Set(list.flatMap(f=>{const parts=f.split('/').slice(0,-1);return parts.map((_,i)=>parts.slice(0,i+1).join('/')+'/')}))];
+  const score=f=>{const p=plain(f),base=p.replace(/\/$/,'').split('/').pop();return !m.q?0:base.startsWith(m.q)?0:base.includes(m.q)?1:p.includes(m.q)?2:9};
+  for(const f of [...list,...folders].map(f=>[score(f),f.length,f]).filter(x=>x[0]<9).sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2].localeCompare(b[2])).slice(0,40).map(x=>x[2])){
+    const i=slashItems.length,cut=f.replace(/\/$/,'').lastIndexOf('/')+1,row=el('div',{id:'slash-'+i,role:'option',onmousedown:e=>{e.preventDefault();pickSlash(i)}},el('span',{textContent:f.slice(cut)}),el('small',{textContent:f.slice(0,cut)}));
+    slashItems.push({row,keep:true,run:()=>{const box=$('text'),word='@'+(/\s/.test(f)?'"'+f+'"':f)+' ';box.setRangeText(word,m.from,m.to,'end');box.focus();closeSlash()}});rows.push(row)}
+  $('slash').replaceChildren(...rows);$('slash').hidden=!slashItems.length;if(slashItems.length)moveSlash(0);else closeSlash()});
 function drawSlash(){
+  if(!$('text').value.startsWith('/')&&mention())return drawNames();
   const m=/^\/(\S*)(\s[^\n]*)?$/.exec($('text').value);if(!m)return closeSlash();
   const [,name,rest]=m,rows=[];let title='';slashItems=[];
   const add=(group,label,hint,run,className='')=>{const i=slashItems.length;if(group!==title)rows.push(el('p',{className,textContent:title=group,role:'presentation'}));
@@ -576,7 +607,7 @@ function drawSlash(){
   $('slash').replaceChildren(...rows);$('slash').hidden=!slashItems.length;if(slashItems.length)moveSlash(0);else closeSlash();
 }
 function moveSlash(i){slashAt=(i+slashItems.length)%slashItems.length;slashItems.forEach(({row},n)=>row.setAttribute('aria-selected',n===slashAt));slashItems[slashAt].row.scrollIntoView({block:'nearest'});$('text').setAttribute('aria-activedescendant','slash-'+slashAt)}
-function pickSlash(i){const {run}=slashItems[i];$('text').value='';closeSlash();run();ready()}
+function pickSlash(i){const {run,keep}=slashItems[i];if(!keep)$('text').value='';closeSlash();run();ready()}
 // Chrome gives focus back without a caret when a key press opened the dialog, so typing would do nothing
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>setTimeout(()=>{$('text').blur();$('text').focus()})));
 let listed='';
@@ -593,7 +624,7 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   if(wantedSkill){skill=wantedSkill.id;text=named[2];if(!text&&!pending.length)throw Error('Viết yêu cầu sau /'+named[1]+' rồi gửi.')}if(uploading)throw Error('Chờ tải tệp xong rồi gửi.');if(!text&&!pending.length)return;
   if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
   busy=true;ready();
-  try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,squad:$('squad').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
+  try{await api('/sessions/'+current+'/messages','POST',{text,files:pending,targets,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))})}
   catch(err){busy=false;ready();throw err}
   $('text').value='';pending=[];drawPending();await refresh();
 })()};
