@@ -146,6 +146,10 @@ class Runs:
         with self.store._db() as db:
             db.execute("UPDATE runs SET config=? WHERE id=?", (json.dumps(config), run_id))
 
+    def delete_newest(self, session_id: str, count: int) -> None:
+        with self.store._db() as db:
+            db.execute("DELETE FROM runs WHERE id IN (SELECT id FROM runs WHERE session_id=? ORDER BY created_at DESC LIMIT ?)", (session_id, count))
+
     def latest(self, session_id: str) -> Run | None:
         with self.store._db() as db:
             row = db.execute("SELECT * FROM runs WHERE session_id=? ORDER BY created_at DESC LIMIT 1",

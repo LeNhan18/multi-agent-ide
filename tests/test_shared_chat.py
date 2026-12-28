@@ -4,6 +4,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from pathlib import Path
 import time
 
 import pytest
@@ -912,3 +913,100 @@ async def test_writes_to_notion_wait_for_the_user(chat, clis, tmp_path, monkeypa
     await ask(chat, session, "TOOL", "claude")
     await chat.answer_action(session.id, chat.store.actions(session.id)[0].id, False)
     assert len(calls) == 3 and "không cho phép" in chat.store.messages(session.id)[-1].text
+
+
+@pytest.mark.parametrize("git", [True, False])
+async def test_going_back_to_a_message_restores_the_draft(chat, clis, tmp_path, git):
+    import subprocess
+
+    project = tmp_path / "du-an"
+    project.mkdir()
+    (project / "a.txt").write_text("gốc\n", encoding="utf-8")
+    (project / "xoa.txt").write_text("x\n", encoding="utf-8")
+    if git:
+        for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "1"]):
+            subprocess.run(["git", *args], cwd=project, check=True)
+    chat.workspaces.grant(str(project))
+    session = chat.store.create_session()
+    chat.workspaces.set(session, Workspace(path=str(project), access="edit"))
+    await ask(chat, session, "EDIT một", "claude")
+    draft = Path(chat.workspaces.draft(chat.store.get_session(session.id)).path)
+    (draft / "moi").mkdir()
+    (draft / "moi" / "b.txt").write_text("b\n")
+    (draft / "xoa.txt").unlink()
+    messages = await ask(chat, session, "EDIT hai", "gpt")
+    first, second = [m for m in messages if m.author == "user"]
+    (draft / "moi" / "b.txt").unlink()
+    (draft / "xoa.txt").write_text("lại\n")
+    (draft / "c.txt").write_text("c\n")
+    assert "codex" in (draft / "a.txt").read_text(encoding="utf-8")
+    message, note = await chat.rewind(session.id, second.id)
+    view = await chat.workspaces.view(chat.store.get_session(session.id))
+    assert message.text == "EDIT hai" and not note and view.files == ["a.txt", "moi/b.txt", "xoa.txt"] and view.deleted == ["xoa.txt"]
+    assert (draft / "a.txt").read_text(encoding="utf-8") == "gốc\nsửa bởi claude\n"
+    assert [m.text for m in chat.store.messages(session.id)] == [m.text for m in messages[:2]]
+    assert chat.checkpoints.ids(session.id) == [first.id] and chat.runs.latest(session.id).request == "EDIT một"
+    await chat.rewind(session.id, first.id)
+    assert not chat.store.messages(session.id) and not chat.store.get_session(session.id).draft
+    assert (project / "a.txt").read_text(encoding="utf-8") == "gốc\n"
+    # Applied work stays in the project, and the user is told
+    await ask(chat, session, "EDIT", "claude")
+    later = [m for m in await ask(chat, session, "EDIT", "claude") if m.author == "user"][-1]
+    await chat.workspaces.apply(chat.store.get_session(session.id))
+    _, note = await chat.rewind(session.id, later.id)
+    assert "đã áp dụng" in note and "claude" in (project / "a.txt").read_text(encoding="utf-8")
+
+
+async def test_plan_first_changes_nothing(chat, clis, tmp_path):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    chat.workspaces.grant(str(project))
+    session = chat.store.create_session()
+    chat.workspaces.set(session, Workspace(path=str(project), access="edit"))
+    chat.send(session.id, "EDIT", ["claude", "gpt"], {}, plan=True)
+    await chat.wait(session.id)
+    assert [m.kind for m in chat.store.messages(session.id)] == ["", "plan", "plan"]
+    call = clis("claude")[-1]
+    assert "# PLAN FIRST" in call["prompt"] and "acceptEdits" not in call["args"] and not chat.store.get_session(session.id).draft
+
+
+async def test_project_rules_and_pointed_files(chat, clis, tmp_path):
+    from backend.app.chat import project as own
+
+    project = tmp_path / "du-an"
+    (project / "src").mkdir(parents=True)
+    (project / "CLAUDE.md").write_text("@AGENTS.md\n")
+    (project / "AGENTS.md").write_text("Luôn dùng tab.\n", encoding="utf-8")
+    (project / "src" / "AGENTS.md").write_text("riêng", encoding="utf-8")
+    (project / "src" / "a b.js").write_text("một\nhai\nba\n", encoding="utf-8")
+    (tmp_path / "ngoai.txt").write_text("bí mật")
+    chat.workspaces.grant(str(project))
+    session = chat.store.create_session()
+    chat.workspaces.set(session, Workspace(path=str(project), access="read"))
+    reply = (await ask(chat, session, 'Xem @"src/a b.js:2-3" và @src/ với @khong.js, @../ngoai.txt. Mail a@b.vn, chào @Lan', "gpt"))[-1]
+    prompt = clis("codex")[-1]["prompt"]
+    assert "Luôn dùng tab." in prompt and "read the nearest one" in prompt and "src/AGENTS.md" in prompt
+    assert "## src/a b.js, lines 2-3\n<file>\nhai\nba\n</file>" in prompt and "## src/ (folder)" in prompt and "bí mật" not in prompt
+    assert "khong.js, ../ngoai.txt" in reply.note and "Lan" not in reply.note
+    assert prompt.endswith("chào @Lan") and own.rules_file(project) == "AGENTS.md" and own.rules_file(project / "src") == "AGENTS.md"
+
+
+async def test_checks_send_a_direct_answer_back_for_repair(chat, clis, tmp_path):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    (project / "a.txt").write_text("gốc\n", encoding="utf-8")
+    chat.workspaces.grant(str(project))
+    session = chat.store.create_session()
+    twice = f'"{sys.executable}" -c "import sys; sys.exit(open(\'a.txt\', encoding=\'utf-8\').read().count(\'claude\') < 2)"'
+    chat.workspaces.set(session, Workspace(path=str(project), access="run", checks=[twice]))
+    note = (await ask(chat, session, "EDIT", "claude"))[-1].note
+    assert "đạt." in note and "tự sửa 1 lần" in note and "THE USER'S CHECK COMMANDS FAILED" in clis("claude")[-1]["prompt"]
+    chat.workspaces.store.set_draft(session.id, "")
+    session = chat.store.create_session()
+    chat.workspaces.set(session, Workspace(path=str(project), access="run", checks=["false"]))
+    before = len(clis("claude"))
+    note = (await ask(chat, session, "EDIT", "claude"))[-1].note
+    assert len(clis("claude")) - before == 3 and "báo lỗi, mã 1" in note
+    before = len(clis("claude"))
+    await ask(chat, session, "Chào", "claude")  # nothing changed, so nothing to check
+    assert len(clis("claude")) - before == 1

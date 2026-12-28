@@ -86,6 +86,12 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Notifications.** Click **Báo khi AI làm xong** (Tell me when the AIs finish) at the bottom of the menu to be told when a reply is ready while you are in another window.
 
+**Point to a file.** Type `@` and choose a file or folder of the open project, for example `@src/refund.js`. Add lines with `@src/refund.js:10-20`. Its contents go with your message.
+
+**Plan first.** Under **Cách làm** (How to work), choose **Lập kế hoạch trước** (Plan first), or type `/plan`. The AI only reads and replies with a plan. Change it by replying, then click **Làm theo kế hoạch này** (Follow this plan).
+
+**Go back.** Under each of your messages, **Quay lại trước tin này** (Go back to before this message) removes that message and everything after it, returns the draft to how it was, and puts your text back in the box. Changes you have already applied stay in the project; undo those with Git.
+
 ### Slash commands
 
 Type `/` in the text box. Keep typing to filter, move with the arrow keys and press Enter to choose.
@@ -98,6 +104,8 @@ Type `/` in the text box. Keep typing to filter, move with the arrow keys and pr
 | `/project` | Choose a project inside a granted folder |
 | `/folder` | Grant or withdraw access to a folder on this computer |
 | `/permission` | Change what the AIs may do in the open project |
+| `/plan` | Get a plan to approve before anything is changed |
+| `/rules` | Write or update `AGENTS.md`, the project's rules for AIs |
 | `/team` | Get a direct reply or give the work to a squad |
 | `/file` | Attach files or images |
 | `/skills` | Install and manage skills |
@@ -123,7 +131,9 @@ At first the AIs see no files except the ones you attach. Access has two steps: 
 
 AI Office runs a command only when it matches a line of your list exactly.
 
-The third permission has a second list, **Lệnh kiểm tra khi giao cả đội** (Check commands for squads). AI Office runs these by itself on every version a squad makes. If one fails, the squad must fix the work.
+The third permission has a second list, **Lệnh tự kiểm tra** (Check commands). AI Office runs these by itself after an AI or a squad changes files. If one fails, the AI sees the output and must fix its work, at most twice for a direct reply.
+
+**Project rules.** If the project has an `AGENTS.md` (or `CLAUDE.md`, `GEMINI.md`, `.cursorrules`), all three AIs follow it. Type `/rules` to have one written.
 
 Folders that hold sign-ins or settings, such as `.ssh` and `AppData`, cannot be granted.
 
@@ -314,6 +324,7 @@ Everything is in `C:\Users\<you>\.ai-office\`:
 | --- | --- |
 | `chat.db` | Conversations, memory, skills and runs |
 | `attachments\` | Files you attached |
+| `checkpoints\` | Earlier states of drafts, for going back. Removed with the conversation |
 | `keys\` | The Notion key, encrypted for your Windows account |
 | `trash\` | Files that were deleted or overwritten. Nothing empties it, so clear it when it grows |
 

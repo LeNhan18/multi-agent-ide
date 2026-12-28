@@ -270,6 +270,13 @@ class Workspaces:
         return draft, (f"Bản nháp lấy từ commit mới nhất; {unsaved} tệp chưa commit của bạn không có trong đó."
                        if unsaved else "")
 
+    async def restore(self, session: Session, files: dict[str, Path | None]) -> None:
+        """Take the chat's draft back to a checkpoint."""
+        async with self._project(session):
+            draft = await self._manager(session).restore(self.draft(session), files)
+        self.store.set_draft(session.id, draft.model_dump_json())
+        await self.drop_if_empty(self.store.get_session(session.id))
+
     async def temporary(self, session: Session, name: str) -> tuple[DraftManager, Draft]:
         manager = self._manager(session)
         async with self._project(session):

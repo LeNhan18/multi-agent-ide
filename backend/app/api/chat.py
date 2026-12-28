@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+from backend.app.chat import project
 from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Provider, executable
 from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
 from backend.app.chat.hub import ChatHub
@@ -48,6 +49,12 @@ class GrantRequest(BaseModel):
     path: str = Field(default="", max_length=1000)
 
 
+class RewindView(BaseModel):
+    text: str
+    files: list[str]
+    note: str
+
+
 class AnswerRequest(BaseModel):
     allow: bool
 
@@ -70,6 +77,7 @@ class SendRequest(BaseModel):
     text: str = Field(default="", max_length=100_000)
     files: list[str] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
     squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
+    plan: bool = False  # read only, and reply with a plan to approve
     targets: list[Provider] = Field(min_length=1, max_length=3)
     models: dict[Provider, str] = Field(default_factory=dict)
     skill: str = Field(default="auto", max_length=400)
@@ -131,6 +139,8 @@ class SessionView(BaseModel):
     waiting: list[Provider]
     workspace: Workspace | None = None
     draft: bool = False
+    rewindable: list[int] = Field(default_factory=list)  # messages that can be taken back
+    rules: str = ""  # the project's rules file, when it has one
     actions: list[Action] = Field(default_factory=list)  # writes waiting for the user's yes
     run: Run | None = None
     doing: RunEvent | None = None  # newest event of a run that is still going
@@ -221,9 +231,12 @@ async def read_session(session: Session = Depends(known), chat: ChatHub = Depend
     # Read `waiting` first: a reply landing in between is then shown early, never missed.
     waiting = chat.waiting(session.id)
     run = chat.runs.latest(session.id)
+    workspace = chat.workspaces.get(session)
     events = chat.runs.events(run.id) if run and run.status == "running" else []
     return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting,
-                       workspace=chat.workspaces.get(session), draft=bool(session.draft),
+                       workspace=workspace, draft=bool(session.draft),
+                       rewindable=[i for i in chat.checkpoints.ids(session.id) if i > session.summary_upto],
+                       rules=project.rules_file(Path(workspace.path)) if workspace else "",
                        actions=chat.store.actions(session.id), run=run, doing=events[-1] if events else None)
 
 
@@ -270,6 +283,7 @@ async def delete_session(session: Session = Depends(known), chat: ChatHub = Depe
     await chat.forget(session.id)
     chat.store.delete_session(session.id)
     await asyncio.to_thread(chat.attachments.delete, session.id)
+    await asyncio.to_thread(chat.checkpoints.delete, session.id)
 
 
 @router.patch("/sessions/{session_id}")
@@ -431,11 +445,34 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(409, "Đang chờ câu trả lời trước.") from exc
+
+
+@router.get("/sessions/{session_id}/project-files")
+async def project_files(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> list[str]:
+    """Names to choose from after typing @."""
+    workspace = chat.workspaces.get(session)
+    if workspace is None:
+        return []
+    try:
+        chat.workspaces.require_grant(workspace.path)
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return await asyncio.to_thread(project.list_files, Path(workspace.path))
+
+
+@router.post("/sessions/{session_id}/messages/{message_id}/rewind")
+async def rewind(message_id: int, session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> RewindView:
+    try:
+        with chat.changing(session.id):
+            message, note = await chat.rewind(session.id, message_id)
+    except (WorkspaceError, DraftError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return RewindView(text=message.text, files=message.files, note=note)
 
 
 @router.post("/sessions/{session_id}/cancel", status_code=204)

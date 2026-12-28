@@ -64,6 +64,7 @@ class DraftKind(str, Enum):
 
 
 class Draft(BaseModel):
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     agent_id: str
     task_id: str
     kind: DraftKind
@@ -387,6 +388,34 @@ class DraftManager:
                 else:
                     (root / rel).unlink(missing_ok=True)
                     draft.snapshot.pop(rel, None)
+        except OSError as exc:
+            raise _file_error(exc) from exc
+        return draft
+
+    async def restore(self, draft: Draft, files: dict[str, Path | None]) -> Draft:
+        """Give the draft exactly these changes: contents by name, None for a deleted file. Returns the draft to store."""
+        change, root = await self.changes(draft), Path(draft.path).resolve()
+        if extra := [f for f in change.files if f not in files]:
+            draft = await self.drop(draft, extra)
+
+        def put() -> None:
+            for name, source in files.items():
+                target = root / name
+                if not target.parent.resolve().is_relative_to(root):
+                    raise DraftBlockedError(f"Tệp {name} nằm ngoài bản nháp.")
+                if source is None:
+                    if target.is_file():
+                        target.unlink()
+                    continue
+                if target.is_dir() and not target.is_symlink():
+                    _remove_tree(target)
+                for parent in reversed(Path(name).parents[:-1]):
+                    if (root / parent).is_file():
+                        (root / parent).unlink()
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+        try:
+            await asyncio.to_thread(put)
         except OSError as exc:
             raise _file_error(exc) from exc
         return draft
