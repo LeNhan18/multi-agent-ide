@@ -191,6 +191,7 @@ class ChatHub:
         await asyncio.to_thread(self.runner.cancel, session_id)
 
     async def close(self) -> None:
+        await asyncio.to_thread(self.runner.close)
         for session_id in list(self._tasks):
             await self.cancel(session_id)
             await self.wait(session_id)

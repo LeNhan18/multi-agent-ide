@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import handler from './handler.mjs';
 import { createChatGPTAccounts } from './chatgpt-accounts.mjs';
+import { createCliAccounts } from './cli-accounts.mjs';
 import { createHandoffs } from './handoffs.mjs';
 import { createLogos } from './logos.mjs';
 import { createStatus } from './status.mjs';
@@ -11,6 +12,12 @@ const origin = 'http://' + host + ':' + port;
 const handoffs = createHandoffs(origin);
 const logos = createLogos();
 const status = createStatus();
+const cli = createCliAccounts(origin);
+// One entry point for the planner: CLI sign-ins and ChatGPT accounts share the accountId field.
+const signedIn = {
+  infer: (id, input, model, signal) => id.startsWith('cli-') ? cli.infer(id, input, signal)
+    : accounts ? accounts.infer(id, input, model, signal) : { error: 'account_missing' },
+};
 
 let accounts;
 const server = createServer(async (incoming, outgoing) => {
@@ -58,9 +65,11 @@ const server = createServer(async (incoming, outgoing) => {
       ? await logos(url.pathname.slice('/logos/'.length))
       : url.pathname === '/api/local/handoffs'
       ? await handoffs(request, url)
+      : url.pathname.startsWith('/api/local/cli/')
+      ? await cli.route(request, url)
       : url.pathname.startsWith('/api/local/chatgpt/') || url.pathname === '/auth/callback'
       ? (accounts ? await accounts.route(request, url) : new Response(null, { status: 503 }))
-      : await handler.fetch(request, process.env, accounts);
+      : await handler.fetch(request, process.env, signedIn);
 
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));

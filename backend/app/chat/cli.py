@@ -23,10 +23,14 @@ PROVIDERS: tuple[Provider, ...] = ("claude", "gpt", "gemini")
 
 COMMANDS: dict[Provider, str] = {"claude": "claude", "gpt": "codex", "gemini": "agy"}
 LOGIN_HINT: dict[Provider, str] = {
-    "claude": "Mở terminal, chạy `claude` rồi gõ /login.",
-    "gpt": "Mở terminal, chạy `codex login`.",
-    "gemini": "Mở terminal, chạy `agy` và đăng nhập Google.",
+    "claude": "Đăng nhập trong mục Kết nối, hoặc chạy `claude auth login`.",
+    "gpt": "Đăng nhập trong mục Kết nối, hoặc chạy `codex login`.",
+    "gemini": "Đăng nhập trong mục Kết nối, hoặc chạy `agy login`.",
 }
+LOGIN: dict[Provider, list[str]] = {"claude": ["auth", "login"], "gpt": ["login"], "gemini": ["login"]}
+LOGOUT: dict[Provider, list[str]] = {"claude": ["auth", "logout"], "gpt": ["logout"], "gemini": ["logout"]}
+STATUS: dict[Provider, list[str]] = {
+    "claude": ["auth", "status", "--json"], "gpt": ["login", "status"], "gemini": ["login", "--status"]}
 _API_ENV = {
     "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY",
     "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY",
@@ -36,6 +40,15 @@ _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 class CLIError(RuntimeError):
     """A CLI run that gave no usable answer; the message is shown to the user."""
+
+    needs_login = False
+
+
+class Login(BaseModel):
+    id: Provider
+    installed: bool
+    signed_in: bool = False
+    email: str = ""
 
 
 class CLIReply(BaseModel):
@@ -121,10 +134,76 @@ class CLIRunner:
         self._lock = threading.Lock()
         self._running: dict[str, set[subprocess.Popen]] = {}
         self._cancelled: set[str] = set()
+        self._logins: dict[Provider, subprocess.Popen] = {}
+
+    # ---------------------------------------------------------------- sign-in
+    def _command(self, provider: Provider, args: list[str]) -> tuple[list[str], dict]:
+        exe = executable(provider)
+        if not exe:
+            raise CLIError(f"Chưa tìm thấy lệnh `{COMMANDS[provider]}`. Hãy cài CLI rồi mở lại ứng dụng.")
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        # Without API keys, so the answer is about the plan sign-in.
+        env = {k: v for k, v in os.environ.items() if k.upper() not in _API_ENV}
+        return [exe, *args], {"cwd": self.workdir, "env": env}
+
+    def _short(self, provider: Provider, args: list[str]) -> subprocess.CompletedProcess:
+        command, options = self._command(provider, args)
+        if os.name == "nt":
+            options["creationflags"] = subprocess.CREATE_NO_WINDOW
+        try:
+            return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=20, **options)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise CLIError(f"`{COMMANDS[provider]}` không phản hồi.") from exc
+
+    def login_status(self, provider: Provider) -> Login:
+        """Ask the CLI itself; its credential files are never opened."""
+        if not executable(provider):
+            return Login(id=provider, installed=False)
+        try:
+            result = self._short(provider, STATUS[provider])
+        except CLIError:
+            return Login(id=provider, installed=True)
+        email = ""
+        if provider == "claude":
+            try:
+                email = str(json.loads(result.stdout).get("email") or "")[:200]
+            except (ValueError, AttributeError):
+                email = ""
+        return Login(id=provider, installed=True, signed_in=result.returncode == 0, email=email)
+
+    def start_login(self, provider: Provider) -> None:
+        """Open the vendor's own sign-in. It finishes in the browser and the CLI keeps the credentials."""
+        command, options = self._command(provider, LOGIN[provider])
+        if os.name == "nt":
+            # A visible console: the CLI may ask for a code when the browser cannot return to it.
+            options["creationflags"] = subprocess.CREATE_NEW_CONSOLE
+        else:
+            options |= {"start_new_session": True, "stdin": subprocess.DEVNULL,
+                        "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        with self._lock:
+            if previous := self._logins.pop(provider, None):
+                self._kill(previous)  # an abandoned attempt still holds its callback port
+            try:
+                self._logins[provider] = subprocess.Popen(command, **options)
+            except OSError as exc:
+                raise CLIError(f"Không chạy được `{COMMANDS[provider]}`: {exc}") from exc
+
+    def logout(self, provider: Provider) -> None:
+        if self._short(provider, LOGOUT[provider]).returncode:
+            raise CLIError("CLI chưa đăng xuất được. Hãy thử lại.")
+
+    def close(self) -> None:
+        with self._lock:
+            for process in self._logins.values():
+                self._kill(process)
+            self._logins.clear()
 
     def begin(self, group: str) -> None:
+        """Forget an earlier cancel of this group."""
         with self._lock:
             self._cancelled.discard(group)
+            if not self._running.get(group):
+                self._running.pop(group, None)
 
     def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "") -> CLIReply:
         """Blocking; call it from a worker thread. Threads also avoid the Windows event-loop limits on subprocesses."""
@@ -162,7 +241,9 @@ class CLIRunner:
         except CLIError as exc:
             detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {process.returncode}."
             if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
-                detail += f"\n{LOGIN_HINT[provider]}"
+                failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
+                failure.needs_login = True
+                raise failure from exc
             raise CLIError(detail) from exc
 
     def cancel(self, group: str) -> None:

@@ -44,6 +44,11 @@ async function connection(request, env, url) {
   }
 }
 
+// ChatGPT accounts have a UUID; the official CLIs have one sign-in each. A CLI needs longer to start.
+const cliProviders = { 'cli-claude': 'anthropic', 'cli-gpt': 'openai', 'cli-gemini': 'gemini' };
+const accountIds = /^(?:[0-9a-f-]{36}|cli-(?:claude|gpt|gemini))$/;
+const accountTimeout = id => Object.hasOwn(cliProviders, id ?? '') ? 115000 : 55000;
+
 const roleIds = ['PRODUCE', 'REVIEW', 'DELIVERY', 'AUDIT', 'INTAKE', 'SPECIALIST'];
 const providers = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY' };
 const models = {
@@ -148,8 +153,8 @@ async function taskPlan(request, env, url, accounts) {
   const started = Date.now();
   const requestId = crypto.randomUUID();
   if (accountId !== undefined && (!accounts || typeof accountId !== 'string' ||
-      !/^[0-9a-f-]{36}$/.test(accountId))) return json('invalid', 400);
-  const provider = accountId ? 'openai' : models[model][0];
+      !accountIds.test(accountId))) return json('invalid', 400);
+  const provider = accountId ? cliProviders[accountId] ?? 'openai' : models[model][0];
   const secret = connection === 'dedicated' ? secretName(provider, squad, role) : providers[provider];
   const pasted = requestKey(request);
   if (request.headers.has('X-AI-Office-Key') && !pasted) return json('invalid', 400);
@@ -163,7 +168,7 @@ async function taskPlan(request, env, url, accounts) {
     ' Áp dụng kỹ năng và giới hạn phù hợp vào tiêu chí kiểm chứng và bước tiếp theo.';
   try {
     const schema = { type: 'object', properties: planFields, required: Object.keys(planFields), additionalProperties: false };
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(55000)]);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(accountTimeout(accountId))]);
     const result = accountId
       ? await accounts.infer(accountId, {
         instructions, input: [{ role: 'user', content: input.prompt.trim() }], reasoning: { effort },
@@ -212,8 +217,8 @@ async function projectAssist(request, env, url, accounts) {
       path.length > 240 || typeof goal !== 'string' || goal.length > 400 ||
       (skill === 'edit' && !goal.trim())) return json('invalid', 400);
   if (accountId !== undefined && (!accounts || typeof accountId !== 'string' ||
-      !/^[0-9a-f-]{36}$/.test(accountId))) return json('invalid', 400);
-  const provider = accountId ? 'openai' : models[model][0];
+      !accountIds.test(accountId))) return json('invalid', 400);
+  const provider = accountId ? cliProviders[accountId] ?? 'openai' : models[model][0];
   const pasted = requestKey(request);
   if (request.headers.has('X-AI-Office-Key') && !pasted) return json('invalid', 400);
   const key = pasted || env[providers[provider]]?.trim();
@@ -236,7 +241,7 @@ async function projectAssist(request, env, url, accounts) {
   };
   try {
     const payload = JSON.stringify({ path, goal, scope: selection ? 'Đoạn được chọn' : 'Cả tệp', source });
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(55000)]);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(accountTimeout(accountId))]);
     const maxOutput = skill === 'edit' ? 6500 : 2800;
     const result = accountId
       ? await accounts.infer(accountId, {
