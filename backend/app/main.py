@@ -13,6 +13,7 @@ from backend.app.api.mcp import router as mcp_router
 from backend.app.api.orchestration import router as orchestration_router
 from backend.app.chat.cli import CLIRunner
 from backend.app.chat.hub import ChatHub
+from backend.app.chat.skills import SkillCatalog
 from backend.app.chat.store import ChatStore
 from backend.app.core.bus import EventBus
 
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     app.state.bus = EventBus()
     store = ChatStore()
     app.state.chat = ChatHub(store, CLIRunner(store.path.parent / "chat-workdir"))
+    app.state.skills = SkillCatalog()
     print(f"[multi-agent-ide] session token: {SESSION_TOKEN}")
     yield
     await app.state.chat.close()

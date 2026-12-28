@@ -6,7 +6,7 @@ const positions=[
 ];
 let agents=[];
 const host=document.getElementById('office');
-host.innerHTML='<div class="office-head"><div><div class="eyebrow">Mô phỏng tương tác · AI Office</div><h2>Văn phòng agent 3D</h2></div><div class="office-actions"><button id="office-run">▶ Chạy mô phỏng</button><button id="office-reset">Đặt lại góc nhìn</button></div></div><div class="office-layout"><div class="office-stage"><canvas aria-label="Mô hình 3D sáu agent cùng các máy tính được kết nối"></canvas><div class="office-hint">Kéo để xoay · Cuộn để thu phóng · Theo dõi kiện hàng giữa các trạm</div></div><aside><label>Đội theo ngành <select id="office-squad"></select></label><p id="office-artifact"></p><div class="office-picks"></div><h3 id="office-agent"></h3><a class="office-workspace-link" href="#agent-workspace">Công cụ &amp; nhật ký ↓</a><details class="office-policy" id="agent-model-panel"><summary>Model &amp; kết nối</summary><div id="agent-model-config"></div></details><details class="office-policy"><summary>Kỹ năng và ràng buộc</summary><dl id="office-policy"></dl></details><label>Kịch bản <select id="office-scenario"><option value="approve">Duyệt → Bàn giao</option><option value="reject">3 lần reject → Chờ người</option></select></label><p id="office-status" role="status">Sẵn sàng chạy mô phỏng.</p></aside></div>';
+host.innerHTML='<div class="office-head"><div><div class="eyebrow">Mô phỏng tương tác · AI Office</div><h2>Văn phòng agent 3D</h2></div><div class="office-actions"><button id="office-run">Chạy mô phỏng</button><button id="office-reset">Đặt lại góc nhìn</button></div></div><div class="office-layout"><div class="office-stage"><canvas aria-label="Mô hình 3D sáu agent cùng các máy tính được kết nối"></canvas><div class="office-hint">Kéo để xoay · Cuộn để thu phóng · Theo dõi kiện hàng giữa các trạm</div></div><aside><label>Đội theo ngành <select id="office-squad"></select></label><p id="office-artifact"></p><div class="office-picks"></div><h3 id="office-agent"></h3><a class="office-workspace-link" href="#agent-workspace">Công cụ &amp; nhật ký ↓</a><details class="office-policy" id="agent-model-panel"><summary>Model &amp; kết nối</summary><div id="agent-model-config"></div></details><details class="office-policy"><summary>Kỹ năng và ràng buộc</summary><dl id="office-policy"></dl></details><label>Kịch bản <select id="office-scenario"><option value="approve">Duyệt → Bàn giao</option><option value="reject">3 lần reject → Chờ người</option></select></label><p id="office-status" role="status">Sẵn sàng chạy mô phỏng.</p></aside></div>';
 const canvas=host.querySelector('canvas'),ctx=canvas.getContext('2d');
 const by=id=>document.getElementById(id);
 let angle=-.56, pitch=.59, zoom=1, selected=0, drag=null, hits=[], run=null, frame=0, packet=null;
@@ -338,16 +338,16 @@ const workflow=window.officeWorkflow;
 const pending=workflow.pending();
 if(pending){
  scenario.value=pending.scenario;scenario.disabled=true;squad.value=pending.squad;squad.disabled=true;
- button.textContent='▶ Tiếp tục mô phỏng';status.textContent='Đã tải checkpoint.';
+ button.textContent='Tiếp tục mô phỏng';status.textContent='Đã tải checkpoint.';
 }
 button.onclick=()=>{
- if(run){cancelAnimationFrame(frame);run=null;packet=null;workflow.pause();button.textContent='▶ Tiếp tục mô phỏng';status.textContent='Đã tạm dừng tại checkpoint.';draw();return;}
+ if(run){cancelAnimationFrame(frame);run=null;packet=null;workflow.pause();button.textContent='Tiếp tục mô phỏng';status.textContent='Đã tạm dừng tại checkpoint.';draw();return;}
  const reject=scenario.value==='reject';
  const [producer,reviewer,delivery,auditor,intake,specialist]=profiles[squad.value][2];
  const steps=[[5,intake+' chuyển yêu cầu'],[6,specialist+' chuẩn bị đầu vào'],...(reject?
  [[0,producer+' gửi bản nháp lần 1'],[2,reviewer+' trả lại lần 1'],[0,producer+' gửi bản nháp lần 2'],[2,reviewer+' trả lại lần 2'],[0,producer+' gửi bản nháp lần 3'],[4,auditor+' ghi nhận lần trả lại thứ ba']]:
  [[0,producer+' gửi bản nháp'],[1,reviewer+' duyệt và chuyển bàn giao'],[3,delivery+' hoàn tất · '+auditor+' ghi nhận']])];
- run={steps,index:workflow.begin(scenario.value,squad.value),start:null};button.textContent='■ Tạm dừng';scenario.disabled=true;squad.disabled=true;
+ run={steps,index:workflow.begin(scenario.value,squad.value),start:null};button.textContent='Tạm dừng';scenario.disabled=true;squad.disabled=true;
  function animate(now){
   if(!run)return;
   if(run.start===null){run.start=now;status.textContent=steps[run.index][1];}
@@ -356,7 +356,7 @@ button.onclick=()=>{
   const t=Math.min(1,(now-run.start)/duration);
   packet={route:steps[run.index][0],t:reduced?1:t};draw();
   if(t===1){workflow.advance();run.index++;run.start=null;
-   if(run.index===steps.length){run=null;packet=null;button.textContent='▶ Chạy mô phỏng';scenario.disabled=false;squad.disabled=false;status.textContent=reject?'Chờ người xử lý sau 3 lần reject.':'Đã bàn giao và ghi nhận sự kiện.';draw();return;}
+   if(run.index===steps.length){run=null;packet=null;button.textContent='Chạy mô phỏng';scenario.disabled=false;squad.disabled=false;status.textContent=reject?'Chờ người xử lý sau 3 lần reject.':'Đã bàn giao và ghi nhận sự kiện.';draw();return;}
   }
   frame=requestAnimationFrame(animate);
  }

@@ -49,7 +49,7 @@ async function render(){
  if(currentRequest!==request)return;
  window.officeApiKeys.registerModels(catalog.models, catalog.connections);
  const [modelField,model]=selectField('Model',Object.entries(catalog.models).map(([value,[provider,label]])=>[
-  value,names[provider]+' · '+label+(catalog.recommendations.includes(value)?' ★':'')
+  value,names[provider]+' · '+label+(catalog.recommendations.includes(value)?' (gợi ý)':'')
  ]));
  const [connectionField,connection]=selectField('API key',[['shared','Dùng kết nối chung'],['dedicated','Dùng key riêng cho agent']]);
  const [reasoningField,reasoning]=selectField('Mức suy luận',[['auto','Tự động · prompt ngắn suy luận sâu'],['medium','Cân bằng'],['high','Suy luận sâu · có thể chậm hơn']]);
@@ -78,7 +78,7 @@ async function render(){
   const useAccount = Boolean(window.officeAccounts?.selection(account.value || (connection.value==='dedicated'?'api':'')).accountId);
   modelField.hidden = connectionField.hidden = useAccount;
   hint.hidden = useAccount;
-  hint.textContent=connection.value==='shared'?'Dán key chung trong Cài đặt.':'★ Model gợi ý theo vai trò.';
+  hint.textContent=connection.value==='shared'?'Dán key chung trong Cài đặt.':'Model có chữ (gợi ý) hợp với vai trò này.';
   keyBox.hidden=useAccount || connection.value!=='dedicated';
   if(persist){
    preferences[id(agent)]={model:model.value,connection:connection.value,reasoning:reasoning.value,accountChoice:account.value};

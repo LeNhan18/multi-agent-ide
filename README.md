@@ -52,12 +52,15 @@ With no custom MCP configuration, select the first agent in **Vận hành chung*
 `run.bat` also serves <http://127.0.0.1:8000/chat>: one conversation and one memory for Claude, GPT and Gemini. It runs the official CLIs with your own sign-in and uses no API key. Install and sign in to the ones you want: `claude` (then `/login`), `codex login`, `agy`.
 
 - Pick one or more assistants per message. Each receives the same history and memory, so switching mid-conversation keeps the thread. Assistants asked together answer independently.
-- An assistant saves a lasting fact when you state one. Add or delete entries in **Bộ nhớ chung**.
-- Long conversations are folded into a summary by the first selected assistant.
+- An assistant saves, corrects or removes a memory when your message calls for it, and the reply lists the change with the old text. Add, edit, pin or delete entries in **Bộ nhớ chung**.
+- Up to 40 entries are sent whole. Beyond that, each question sends the pinned entries (30 at most), the 10 newest and those matching the question. Pin whatever must always apply, such as how to answer.
+- Long conversations are folded into a summary by the first selected assistant. A long message is shortened to its start and end before older messages are left out. A note under your message says when either happens.
+- **Skills:** with **Tự chọn kỹ năng**, the first selected assistant names the task and picks up to two installed [Agent Skills](https://agentskills.io/specification) for it. The note under your message says which. This costs one short extra run per message; pick a skill by hand or turn skills off to avoid it.
+- Install skills under **Quản lý kỹ năng**: the suggested set in one click (pinned commits, listed in `backend/app/chat/skills.py`), or any public GitHub repository with `SKILL.md` files. Skills are third-party text, so read them first. Only the instructions are kept; bundled scripts are never downloaded to disk or run.
 - Data lives in `~/.ai-office/chat.db`; set `AI_OFFICE_CHAT_DB` to move it. If a CLI is not on `PATH`, set `AI_OFFICE_CLAUDE_BIN`, `AI_OFFICE_CODEX_BIN` or `AI_OFFICE_AGY_BIN`.
 - API-key variables are removed from the CLI processes. They start in an empty folder: Claude has no tools, Codex uses its read-only sandbox, and Antigravity uses its terminal sandbox.
 
-To use the same memory inside the CLIs themselves, register the MCP server (`memory_search`, `memory_save`, `chat_history`) with the full path to this repository's Python:
+To use the same memory inside the CLIs themselves, register the MCP server (`memory_search`, `memory_save`, `memory_update`, `memory_delete`, `chat_history`) with the full path to this repository's Python:
 
 ```bash
 claude mcp add --scope user shared-memory -- C:\path\to\multi-agent-ide\.venv\Scripts\python.exe -m backend.app.chat.mcp_server
@@ -79,6 +82,10 @@ Open <http://127.0.0.1:8080/workflow-lab/>. The task board starts empty and read
 The short task form works without credentials. To enable AI planning, provide `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` in the server process environment. The key is read on the server. Keep this local server bound to loopback. The optional `WORKFLOW_LAB_PORT` defaults to 8080.
 
 Add industry profiles in `frontend/public/workflow-lab/squads.js` and corresponding role policies in `policies.js`. The simulated workflow uses browser storage and does not call the main runtime or GitHub.
+
+### Agent network
+
+**Mạng agent** replays a workflow scenario on a 3D mesh: the camera follows the working agent, its signals spread edge by edge, and a handoff walks the shortest path to the next agent. The mesh is woven as the deliverable takes shape and tears when a review rejects it. Roles, skills and events come from `squads.js`, `policies.js` and `workflow.js`. It is a simulation, writes no checkpoint and does not read the runtime event stream. Scrub the timeline to replay any step, drag to orbit, scroll to zoom, and select an agent to see its output. The first time an agent works, it chooses a skill, a plugin and an MCP server from the candidates in `toolkits.js`. Service logos are downloaded unmodified from each vendor's own site on first use and cached in `~/.ai-office/logos`. If a download fails, the server prints why; put `<id>.svg` or `<id>.png` in that folder to use your own file. With reduced motion enabled, the replay starts paused and the camera cuts instead of moving.
 
 ### Handoff board for local agents
 

@@ -28,7 +28,7 @@ editor.innerHTML = `
  <details class="project-draft-options" id="project-drafts" open><summary>Soạn tệp nhanh trong trình duyệt</summary></details>
  <div class="ide-editor-grid" id="project-grid" hidden>
   <aside class="ide-files" aria-label="Danh sách tệp">
-   <div class="actions" id="ide-draft-actions"><button id="ide-add" type="button">＋ Tệp</button><button id="ide-import" type="button">Mở tệp</button></div>
+   <div class="actions" id="ide-draft-actions"><button id="ide-add" type="button">${window.officeIcons.svg('plus')}Tệp</button><button id="ide-import" type="button">Mở tệp</button></div>
    <input type="file" id="ide-file" hidden accept=".txt,.md,.json,.yaml,.yml,.csv,.js,.ts,.html,.css,.py,.toml,.xml,.sql,.log,text/plain">
    <strong id="ide-project-name" hidden></strong>
    <div id="ide-files" class="ide-files-list"></div>
@@ -354,7 +354,7 @@ function render() {
  if (!files.length) {
   const emptyNote = document.createElement('p');
   emptyNote.className = 'ide-files-empty muted';
-  emptyNote.textContent = 'Chưa có tệp nháp. Bấm ＋ Tệp để tạo nhanh hoặc Mở thư mục dự án.';
+  emptyNote.textContent = 'Chưa có tệp nháp. Bấm Tệp để tạo nhanh hoặc Mở thư mục dự án.';
   fileList.append(emptyNote);
  }
  for (const item of files) {
