@@ -42,7 +42,7 @@ async function render(){
   if(!response.ok)throw Error();
   catalog=await response.json();
  }catch{
-  if(currentRequest===request)host.textContent='Chưa tải được model. Đóng rồi mở lại mục này để thử lại.';
+  if(currentRequest===request)host.textContent='Chưa tải được model. Chọn lại agent để thử lại.';
   return;
  }
  await window.officeAccounts?.ready;
@@ -78,7 +78,7 @@ async function render(){
   const useAccount = Boolean(window.officeAccounts?.selection(account.value || (connection.value==='dedicated'?'api':'')).accountId);
   modelField.hidden = connectionField.hidden = useAccount;
   hint.hidden = useAccount;
-  hint.textContent=connection.value==='shared'?'Dán key chung trong Cài đặt.':'Model có chữ (gợi ý) hợp với vai trò này.';
+  hint.textContent=connection.value==='shared'?'Dán key chung trong Kết nối.':'Model có chữ (gợi ý) hợp với vai trò này.';
   keyBox.hidden=useAccount || connection.value!=='dedicated';
   if(persist){
    preferences[id(agent)]={model:model.value,connection:connection.value,reasoning:reasoning.value,accountChoice:account.value};
@@ -91,7 +91,5 @@ async function render(){
  host.replaceChildren(accountField,modelField,connectionField,reasoningField,hint,keyBox,status);
  update(false);
 }
-const panel=document.getElementById('agent-model-panel');
-panel.addEventListener('toggle',()=>{if(panel.open)render();});
-document.addEventListener('office-agent-changed',()=>{if(panel.open)render();});
+document.addEventListener('office-agent-changed',render);render();
 })();

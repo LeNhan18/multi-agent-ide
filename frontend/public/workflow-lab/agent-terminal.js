@@ -5,18 +5,9 @@ let records=[],filter='all',persistError='';
 try{const saved=JSON.parse(sessionStorage.getItem(storageKey));if(Array.isArray(saved))records=saved.filter(e=>e&&typeof e.squad==='string'&&Number.isInteger(e.role)&&typeof e.text==='string'&&typeof e.at==='string'&&['prompt','result','log','simulation','mcp'].includes(e.type)).slice(-300);}catch{}
 const panel=document.createElement('section');panel.className='agent-terminal';
 panel.setAttribute('aria-label','Terminal của agent');
-panel.innerHTML=`<div class="terminal-toolbar"><label>Loại log <select id="terminal-filter"><option value="all">Tất cả</option><option value="prompt">Prompt</option><option value="result">Phản hồi AI</option><option value="log">Log API</option><option value="simulation">Mô phỏng</option><option value="mcp">Công cụ MCP</option></select></label><span id="terminal-count" role="status"></span><details class="terminal-actions"><summary>Tùy chọn</summary><div class="actions"><label><input type="checkbox" id="terminal-follow" checked> Tự cuộn</label><button type="button" id="terminal-export">Xuất log</button><button type="button" id="terminal-clear">Xóa log</button></div></details></div><div id="terminal-output" tabindex="0" aria-label="Nội dung terminal"></div><details><summary>Chỉ dẫn theo vai trò</summary><pre id="terminal-policy"></pre><p class="terminal-foot">Log lưu trong tab này, tối đa 300 mục cho toàn văn phòng.</p></details>`;
+panel.innerHTML=`<div class="terminal-toolbar"><label>Loại log <select id="terminal-filter"><option value="all">Tất cả</option><option value="prompt">Prompt</option><option value="result">Phản hồi AI</option><option value="log">Log API</option><option value="mcp">Công cụ MCP</option></select></label><span id="terminal-count" role="status"></span><details class="terminal-actions"><summary>Tùy chọn</summary><div class="actions"><label><input type="checkbox" id="terminal-follow" checked> Tự cuộn</label><button type="button" id="terminal-export">Xuất log</button><button type="button" id="terminal-clear">Xóa log</button></div></details></div><div id="terminal-output" tabindex="0" aria-label="Nội dung terminal"></div><details><summary>Chỉ dẫn theo vai trò</summary><pre id="terminal-policy"></pre><p class="terminal-foot">Log lưu trong tab này, tối đa 300 mục cho toàn văn phòng.</p></details>`;
 document.getElementById('agent-logs').append(panel);
 const by=id=>document.getElementById(id);
-function showLogs(show){
- by('agent-tools').hidden=show;
- by('agent-logs').hidden=!show;
- by('show-agent-tools').setAttribute('aria-pressed',!show);
- by('show-agent-logs').setAttribute('aria-pressed',show);
- if(show)render();
-}
-by('show-agent-tools').onclick=()=>showLogs(false);
-by('show-agent-logs').onclick=()=>showLogs(true);
 const selected=()=>window.officeActiveAgent;
 const matching=()=>{const a=selected();return a?records.filter(e=>e.squad===a.squad&&e.role===a.role):[];};
 const labels={prompt:'PROMPT · API',result:'OUTPUT · API',log:'LOG · API',simulation:'SIM · MÔ PHỎNG',mcp:'MCP · CÔNG CỤ'};

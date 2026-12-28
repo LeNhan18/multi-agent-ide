@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -14,6 +15,8 @@ from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
 from backend.app.chat.store import Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
+# The Workflow Lab shows this page in a frame; no other site may.
+FRAME_POLICY = f"frame-ancestors 'self' http://127.0.0.1:{int(os.environ.get('WORKFLOW_LAB_PORT') or 8080)}"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -86,7 +89,7 @@ def known(session_id: str, chat: ChatHub = Depends(hub)) -> Session:
 
 @page_router.get("/chat", include_in_schema=False)
 async def page() -> FileResponse:
-    return FileResponse(PAGE, headers={"Cache-Control": "no-cache", "X-Frame-Options": "DENY"})
+    return FileResponse(PAGE, headers={"Cache-Control": "no-cache", "Content-Security-Policy": FRAME_POLICY})
 
 
 @router.get("/providers")

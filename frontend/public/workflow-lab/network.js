@@ -23,7 +23,7 @@ const SAY={
 // How much of the mesh is woven when a status is reached.
 const FORMED={SCOPING:.15,READY:.38,WORKING:.4,IN_REVIEW:.8,CHANGES_REQUESTED:.46,APPROVED:.9,DELIVERING:.92,DELIVERED:1,WAITING_FOR_HUMAN:.46};
 const host=document.getElementById('network');
-host.innerHTML=`<div class="net-head"><div><h1>Mạng agent</h1><p>Phát lại quy trình mô phỏng, không phải phiên chạy thật.</p></div>
+host.innerHTML=`<div class="net-head"><p>Quy trình mô phỏng, không phải phiên chạy thật.</p>
 <div class="net-controls"><label>Đội <select id="net-squad"></select></label><label>Kịch bản <select id="net-scenario"><option value="approve">Duyệt, rồi bàn giao</option><option value="reject">Trả lại 3 lần, chờ người</option></select></label><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" class="primary" id="net-play">Phát</button></div></div>
 <div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent, công cụ và luồng bàn giao"></canvas>
 <div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>

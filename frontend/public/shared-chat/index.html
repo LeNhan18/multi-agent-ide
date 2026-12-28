@@ -6,7 +6,7 @@
 <title>Chat chung</title>
 <style>
 /* One column of talk; each assistant keeps one colour on its name, its picker and its edge. */
-:root{--bg:#f3f5f7;--panel:#fff;--fg:#18212b;--muted:#5b6875;--line:#d7dde3;--me:#e2e9f0;--action:#1d4f73;--on-action:#fff;
+:root{--bg:#f6f7f7;--panel:#fff;--fg:#17211d;--muted:#5b6862;--line:#dfe5e2;--me:#e5f0ea;--action:#14533e;--on-action:#fff;
 --claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a}
 @media(prefers-color-scheme:dark){:root{--bg:#12171c;--panel:#1a2128;--fg:#e4eaf0;--muted:#98a5b2;--line:#303a44;--me:#26323d;
 --action:#8fc3e6;--on-action:#0e1a24;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;color-scheme:dark}}
@@ -37,6 +37,9 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;height:100vh
 #log>*{max-width:760px;margin:0 auto 18px}
 .msg{white-space:pre-wrap;overflow-wrap:anywhere}
 .msg b{display:block;font-size:14px;color:var(--c)}
+.msg b{display:flex;align-items:center;gap:8px}
+.mascot svg{display:block;width:30px;height:30px}
+.crew{display:flex;gap:14px}.crew svg{width:64px;height:64px}
 .msg.user{background:var(--me);border-radius:8px;padding:10px 14px}
 .msg.error{color:var(--bad)}
 .msg small{display:block;margin-top:8px;white-space:pre-wrap}
@@ -114,8 +117,12 @@ dialog::backdrop{background:#0008}
   <div id="pickbar" class="row" hidden><span class="grow" id="picked"></span><button type="button" class="primary" id="install">Cài các mục đã chọn</button></div>
 </div></dialog>
 <script>
+// AI Office's own mascots, the same as workflow-lab/mascots.js
+const ART={claude:'<g stroke="#2a2f3a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 14l9 5h22l9-5-2 14v12a18 18 0 0 1-36 0V28z" fill="#8f7ac2"/><path d="M20 42a12 12 0 0 1 24 0c0 8-5 13-12 13s-12-5-12-13z" fill="#e9e1f7"/><circle cx="23" cy="30" r="8.5" fill="#fff"/><circle cx="41" cy="30" r="8.5" fill="#fff"/><path d="M31.5 30h1M29 37l3 5 3-5z" fill="#f2b84b"/></g><circle cx="23" cy="30" r="3" fill="#2a2f3a"/><circle cx="41" cy="30" r="3" fill="#2a2f3a"/><circle cx="24" cy="29" r="1" fill="#fff"/><circle cx="42" cy="29" r="1" fill="#fff"/><path d="M27 47l2 2 2-2M33 47l2 2 2-2" fill="none" stroke="#8f7ac2" stroke-width="1.8" stroke-linecap="round"/>',gpt:'<g stroke="#2a2f3a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M22 28C16 18 15 5 21 4s8 12 8 22M42 28c6-10 7-23 1-24s-8 12-8 22" fill="#f7ece2"/><path d="M21.5 21c-2-5-2.5-10-1-12M42.5 21c2-5 2.5-10 1-12" fill="none" stroke="#e79aa6" stroke-width="3"/><path d="M12 42c0-11 9-18 20-18s20 7 20 18-9 17-20 17-20-6-20-17z" fill="#f7ece2"/><path d="M30 44h4l-2 2.500z" fill="#e79aa6"/><path d="M32 46.500v2.500m0 0c-1 2-4 2-5 .5M32 49c1 2 4 2 5 .5" fill="none"/></g><circle cx="24" cy="39" r="3" fill="#2a2f3a"/><circle cx="40" cy="39" r="3" fill="#2a2f3a"/><circle cx="25" cy="38" r="1" fill="#fff"/><circle cx="41" cy="38" r="1" fill="#fff"/><circle cx="18.5" cy="46" r="3" fill="#f3bcc4"/><circle cx="45.5" cy="46" r="3" fill="#f3bcc4"/>',gemini:'<g stroke="#2a2f3a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="25" r="9" fill="#93a6b5"/><circle cx="52" cy="25" r="9" fill="#93a6b5"/><path d="M12 38c0-13 8-22 20-22s20 9 20 22-9 20-20 20-20-7-20-20z" fill="#aebdca"/><path d="M27.5 38c0-5 2-8 4.5-8s4.5 3 4.5 8-2 7-4.5 7-4.5-2-4.5-7z" fill="#3c4654"/><path d="M28 50c2 2 6 2 8 0" fill="none"/><path d="M12 33C10 12 22 7 32 7s22 5 20 26" fill="none" stroke="#e2703a" stroke-width="4"/><rect x="7" y="30" width="8" height="13" rx="4" fill="#e2703a"/><rect x="49" y="30" width="8" height="13" rx="4" fill="#e2703a"/></g><circle cx="22" cy="36" r="3" fill="#2a2f3a"/><circle cx="42" cy="36" r="3" fill="#2a2f3a"/><circle cx="23" cy="35" r="1" fill="#fff"/><circle cx="43" cy="35" r="1" fill="#fff"/>'};
+const mascot=id=>{const s=document.createElement('span');s.className='mascot';s.innerHTML='<svg viewBox="0 0 64 64" aria-hidden="true">'+ART[id]+'</svg>';return s};
 const $=id=>document.getElementById(id), NAMES={claude:'Claude',gpt:'GPT',gemini:'Gemini',user:'Bạn'};
 const saved=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+if(self!==top)document.querySelector('#left h1').hidden=true; // the app around the frame shows the title
 let current=null, drawn='', busy=false, timer=0, targets=saved('targets')||['claude'], models=saved('models')||{};
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
 async function api(path,method='GET',body){
@@ -131,8 +138,8 @@ function draw(view){
   busy=view.waiting.length>0;$('stop').hidden=!busy;$('go').disabled=busy;
   if(key===drawn)return;drawn=key;
   const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
-  log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{textContent:NAMES[m.author]}),...body(m.text),...(m.note?[el('small',{textContent:m.note})]:[]))));
-  if(!view.messages.length)log.append(el('p',{className:'hint',textContent:'Chọn một hoặc nhiều AI bên dưới rồi gửi tin nhắn. Đổi AI giữa chừng vẫn giữ nguyên mạch chuyện.'}));
+  log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...body(m.text),...(m.note?[el('small',{textContent:m.note})]:[]))));
+  if(!view.messages.length)log.append(el('div',{className:'crew'},...Object.keys(ART).map(mascot)),el('p',{className:'hint',textContent:'Chọn một hoặc nhiều AI bên dưới rồi gửi tin nhắn. Đổi AI giữa chừng vẫn giữ nguyên mạch chuyện.'}));
   $('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
   if(end||busy)log.scrollTop=log.scrollHeight;
 }

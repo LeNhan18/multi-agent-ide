@@ -216,7 +216,9 @@ def test_api_end_to_end(clis):
         assert (changed["id"], changed["text"], changed["pinned"]) == (memory, "Thích cà phê", True)
         assert client.patch("/api/chat/memories/999", json={"pinned": True}).status_code == 404
         assert client.delete(path).status_code == 204 and client.get(path).status_code == 404
-        assert "Chat chung" in client.get("/chat").text
+        page = client.get("/chat")
+        assert "Chat chung" in page.text
+        assert page.headers["content-security-policy"] == "frame-ancestors 'self' http://127.0.0.1:8080"
 
 
 @pytest.mark.parametrize("base,headers", [
