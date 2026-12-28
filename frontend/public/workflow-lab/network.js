@@ -47,7 +47,7 @@ const TAU=Math.PI*2,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),ease=t=>t*t*(3-
 const rgba=(hex,a)=>{const v=parseInt(hex.slice(1),16);return `rgba(${v>>16},${v>>8&255},${v&255},${a})`;};
 
 /* ---------- Timeline ---------- */
-const INTRO=1.6,PASS=1.1,OUTRO=2.2,PICK=.95;
+const INTRO=1.6,PASS=2.4,OUTRO=2.2,PICK=.95;
 const PICKS={skill:'Kỹ năng',plugin:'Plugin',mcp:'MCP'};
 let kits=[],picked=[],roles=[],ops=[],passes=[],total=0,end=0;
 function buildTimeline(){
@@ -121,9 +121,11 @@ const choice=(role,kind)=>kits[role][kind].from.find(c=>c.id===kits[role][kind].
 /* ---------- Camera ---------- */
 const HOME={x:.05,y:-.05,z:0,yaw:0,pitch:.1,zoom:1},cam={...HOME};
 let W=0,H=0,dragYaw=0,dragPitch=0,zoom=1,quality=1,sx=[],sy=[],sp=[];
-function setView(target,dt,clock){
+function setView(target,dt,clock,pass){
  let goal=HOME;
  if(target>=0){const h=HUB[target];goal={x:W<620?h[0]:h[0]*.86+1.05,y:W<620?h[1]-.9:h[1]*.55,z:h[2],yaw:0,pitch:.08,zoom:W<620?1.5:1.3};}
+ // A handoff is framed between its two agents, so the whole line is in view
+ if(target>=0&&pass){const a=HUB[pass.from],b=HUB[pass.to],y=(a[1]+b[1])/2;goal={x:(a[0]+b[0])/2,y:W<620?y-.3:y*.8,z:(a[2]+b[2])/2,yaw:0,pitch:.08,zoom:W<620?1.7:1.3};}
  const k=reduced.matches?1:1-Math.exp(-dt*2.2);
  for(const key in HOME)cam[key]+=(goal[key]-cam[key])*k;
  const yaw=cam.yaw+dragYaw+(reduced.matches?0:Math.sin(clock*.2)*.07),pitch=clamp(cam.pitch+dragPitch,-1.1,1.1);
@@ -172,25 +174,65 @@ function strandState(l,time,active,pass,bad,over){
  if(l.kind==='feed'){const {share}=stateOf(l.to,time,active);return l.to===active?[COLORS[l.to],.3,1]:share?[COLORS[l.to],.13,0]:ink;}
  if(l.kind==='out')return over&&!bad?[COLORS[2],.4,1]:active===2?[COLORS[2],.2,1]:ink;
  const now=pass&&pass.from===l.from&&pass.to===l.to,last=passes.filter(p=>p.from===l.from&&p.to===l.to&&time>=p.end).at(-1);
- if(now)return [bad?ALERT:COLORS[l.from],.5,2];
+ if(now)return [bad?ALERT:COLORS[l.from],.4,0];
  return last?[last.type==='review.rejected'?ALERT:COLORS[l.from],.24,0]:ink;
+}
+/* A handoff in one gesture: the sender's points gather into it, every strand of the pair closes into a single
+   line, the line runs to the receiver, and the points open out again around the receiver. */
+const part=(p,from,to)=>ease(clamp((p-from)/(to-from)));
+let route=null;
+function gather(time,pass,bad){
+ route=null;if(!pass||time<pass.start)return;
+ const still=reduced.matches,p=clamp((time-pass.start)/PASS),{from:f,to:t}=pass,ax=sx[f],ay=sy[f],bx=sx[t],by=sy[t],dx=bx-ax,dy=by-ay;
+ const q=[ax,ax+dx*.36-dy*.17,bx-dx*.36-dy*.17,bx,ay,ay+dy*.2+dx*.17,by-dy*.2+dx*.17,by];
+ const tight=still?1:part(p,0,.3)*(1-part(p,.76,1));
+ route={q,p,f,t,tight,color:bad?ALERT:COLORS[f],tail:still?0:part(p,.74,.96),head:still?1:part(p,.26,.68),still};
+ const pull=(n,x,y)=>{sx[n]+=(x-sx[n])*tight;sy[n]+=(y-sy[n])*tight;};
+ for(const n of around[f])pull(n,ax,ay);
+ for(const l of strands){
+  if(l.kind==='near'&&l.from===f){pull(l.c,ax,ay);pull(l.d,ax,ay);}
+  else if(l.kind==='pass'&&l.from===f&&l.to===t){pull(l.c,q[1],q[5]);pull(l.d,q[2],q[6]);}
+ }
+}
+const onRoute=(q,t)=>[cube(q[0],q[1],q[2],q[3],t),cube(q[4],q[5],q[6],q[7],t)];
+function drawRoute(){
+ if(!route)return;
+ const {q,p,f,t,color,tail,head,still}=route,small=W<620,wide=small?4.5:6;
+ if(head>tail){
+  ctx.beginPath();for(let k=0;k<=40;k++)ctx.lineTo(...onRoute(q,tail+(head-tail)*k/40));
+  ctx.lineCap=ctx.lineJoin='round';
+  for(const [w,c] of [[wide*4,rgba(color,.12)],[wide*2.2,rgba(color,.2)],[wide,color]]){ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke();}
+ }
+ if(still)return;
+ // The sender's points ride the line as beads, then settle where the receiver's own points are
+ const loose=[];
+ ctx.beginPath();
+ for(let k=0;k<NEAR;k+=2){
+  const late=k/NEAR*.1,go=part(p,.29+late,.71+late),open=part(p,.71+late,.9+late);if(go<=0||open>=1)continue;
+  const [x,y]=onRoute(q,go),n=around[t][k];
+  if(open>0)loose.push([x+(sx[n]-x)*open,y+(sy[n]-y)*open,1-open*.5]);else{ctx.moveTo(x+wide*.3,y);ctx.arc(x,y,wide*.3,0,TAU);}
+ }
+ ctx.fillStyle='#fff';ctx.fill();
+ for(const [x,y,a] of loose){ctx.beginPath();ctx.arc(x,y,2.8,0,TAU);ctx.fillStyle=rgba(color,a);ctx.fill();}
+ if(head>0&&head<1){const [x,y]=onRoute(q,head);ctx.beginPath();ctx.arc(x,y,wide*1.5,0,TAU);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.stroke();}
+ const hit=part(p,.66,.95);
+ if(hit>0&&hit<1){ctx.beginPath();ctx.ellipse(q[3],q[7],small?24+hit*30:70+hit*90,small?24+hit*30:34+hit*70,0,0,TAU);ctx.strokeStyle=rgba(color,.55*(1-hit));ctx.lineWidth=2.5;ctx.stroke();}
 }
 function web(time,clock,active,pass,bad,over){
  const lines=new Map(),dots=new Map(),into=(map,key,...v)=>{let q=map.get(key);if(!q)map.set(key,q=[]);q.push(...v);};
  for(const l of strands){
   const {a,b,c,d}=l;if(!seen(sx[a],sy[a],200)&&!seen(sx[b],sy[b],200))continue;
-  const [color,alpha,run]=strandState(l,time,active,pass,bad,over);
+  const [color,strength,run]=strandState(l,time,active,pass,bad,over),mine=l.kind==='pass'&&route?.f===l.from&&route.t===l.to;
+  // The rest of the web steps back while the line is out
+  const quiet=route&&!mine?1-route.tight*.7:1,alpha=Math.round(strength*quiet*50)/50;
   into(lines,rgba(color,alpha),l);
   if(!run||reduced.matches)continue;
-  // Particles ease in and out of the ends; during a handoff the whole bundle moves as one stream
-  for(const lead of run===2?[0,.09,.18]:[0]){
-   const t=run===2?ease((time-pass.start)/PASS)*1.3-l.s*.22-lead:(clock*(.16+l.s*.12)+l.s*7)%1;
-   if(t<=0||t>=1)continue;
-   into(dots,rgba(color,Math.ceil(Math.sin(t*Math.PI)*4)/4*(run===2?.95:.8)),cube(sx[a],sx[c],sx[d],sx[b],t),cube(sy[a],sy[c],sy[d],sy[b],t),run===2?2.1:1.5);
-  }
+  if(route&&route.tight>.4)continue;
+  const t=(clock*(.16+l.s*.12)+l.s*7)%1;
+  into(dots,rgba(color,Math.ceil(Math.sin(t*Math.PI)*4)/5),cube(sx[a],sx[c],sx[d],sx[b],t),cube(sy[a],sy[c],sy[d],sy[b],t),1.5);
  }
  ctx.lineWidth=.9;
- for(const [color,list] of lines){ctx.beginPath();for(const {a,b,c,d} of list){ctx.moveTo(sx[a],sy[a]);ctx.bezierCurveTo(sx[c],sy[c],sx[d],sy[d],sx[b],sy[b]);}ctx.strokeStyle=color;ctx.stroke();}
+ for(const [color,list] of lines){ctx.beginPath();for(const {a,b,c,d,kind,from,to} of list){const k=kind==='pass'&&route?.f===from&&route.t===to?route.tight:0;ctx.moveTo(sx[a],sy[a]);ctx.bezierCurveTo(sx[c],sy[c],sx[d],sy[d],sx[b]+(sx[to]-sx[b])*k,sy[b]+(sy[to]-sy[b])*k);}ctx.strokeStyle=color;ctx.stroke();}
  for(let i=0;i<6;i++){
   const {share}=stateOf(i,time,active),color=over&&bad?ALERT:COLORS[i];
   for(const on of [false,true]){
@@ -249,7 +291,7 @@ function stateOf(role,time,active){
  return {share:mine.length?done/mine.length:0,label:!mine.length?'Không tham gia':done===mine.length?'Đã xong':role===active?'Đang làm':done?'Chờ lượt tiếp':'Chưa bắt đầu'};
 }
 function cardAt(i,active,time){
- const big=i===active,small=W<620,h=big?56:46;
+ const small=W<620,big=i===active&&!(small&&route),h=big?56:46;
  ctx.font=`600 ${big?15.5:14}px ${FONT}`;
  const logo=time>=picked[i]?.mcp,compact=small&&!big,w=compact?h:Math.max(big?178:150,ctx.measureText(roles[i]).width+h+16+(logo?34:0));
  let x=sx[i]-w/2;if(seen(sx[i],sy[i],-10))x=clamp(x,10,Math.max(10,W-w-10));
@@ -258,8 +300,8 @@ function cardAt(i,active,time){
 function drawCard(c,time,active){
  const color=COLORS[c.i],{share,label}=stateOf(c.i,time,active),t=c.h-14;
  box(c.x,c.y,c.w,c.h,11,'#fff',c.big?color:LINE,c.big?2:1,c.big?22:9);
- box(c.x+7,c.y+7,t,t,8,share>0||c.big?color:'#eef2f0');
- ctx.save();ctx.translate(c.x+7+t/2,c.y+7+t/2);ctx.scale(t/38,t/38);ctx.translate(-12,-12);ctx.strokeStyle=share>0||c.big?'#fff':MUTED;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[c.i]);ctx.restore();
+ box(c.x+7,c.y+7,t,t,8,share>0||c.i===active?color:'#eef2f0');
+ ctx.save();ctx.translate(c.x+7+t/2,c.y+7+t/2);ctx.scale(t/38,t/38);ctx.translate(-12,-12);ctx.strokeStyle=share>0||c.i===active?'#fff':MUTED;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[c.i]);ctx.restore();
  if(!c.compact){
   const left=c.x+t+17;
   text(roles[c.i],left,c.y+c.h/2-(c.big?8:7),`600 ${c.big?15.5:14}px`,INK);
@@ -275,7 +317,9 @@ function draw(time,clock,active){
  const bad=pass?.type==='review.rejected'||pass?.type==='human.required'||(over&&scenario.value==='reject');
  ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H);
  if(active>=0)glow(active,sx[active],sy[active],300,.42);
+ gather(time,pass,bad);
  web(time,clock,active,pass,bad,over);
+ drawRoute();
  // Quiet corners behind the captions
  for(const [x,y,rx,ry] of small?[[0,0,300,130],[W,H,330,90]]:[[0,0,400,150],[W,0,380,110]]){
   ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba(252,253,252,.97)');g.addColorStop(.65,'rgba(252,253,252,.88)');g.addColorStop(1,'rgba(252,253,252,0)');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
@@ -376,7 +420,7 @@ function tick(now){
  // Lower the canvas resolution on slow machines instead of dropping frames
  slow=raw>.03?slow+1:Math.max(0,slow-1);if(slow>30&&quality>.5){quality-=.25;slow=0;resize();}
  const op=opAt(time),pass=passAt(time),active=focus??(time>=end||!op?-1:pass&&time>pass.start+PASS*.5?pass.to:op.role);
- setView(active,dt,clock);draw(time,clock,active);caption(time);
+ setView(active,dt,clock,focus===null?passAt(time):null);draw(time,clock,active);caption(time);
  if(!reduced.matches||playing)frame=requestAnimationFrame(tick);else last=0;
 }
 function wake(){if(!frame&&visible&&!document.hidden)frame=requestAnimationFrame(tick);}
