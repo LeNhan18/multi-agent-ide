@@ -366,49 +366,49 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .net-head h1{margin:0}.net-head p{margin:2px 0 0;color:var(--text-muted)}
 .net-controls{display:flex;gap:10px;flex-wrap:wrap}
 .net-controls label{display:grid;gap:3px;font-size:13px;color:var(--text-muted)}
-.net-stage{position:relative;height:clamp(400px,58vh,680px);background:#0b1226;border-radius:var(--radius-lg) var(--radius-lg) 0 0;overflow:hidden;color:#f3f5ff}
+.net-stage{position:relative;height:clamp(400px,58vh,680px);background:#fcfdfc;border:1px solid var(--border);border-bottom:0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;overflow:hidden;color:var(--text-main)}
 #net-canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:pan-y}
 #net-canvas:active{cursor:grabbing}
 .net-now,.net-product{position:absolute;top:18px;pointer-events:none;display:grid;gap:2px}
 .net-now{left:22px;max-width:min(52%,300px)}
 .net-now>span{font-weight:650}
 .net-now strong{font-size:26px;line-height:1.15;letter-spacing:-.02em}
-.net-now p{margin:3px 0 0;font-size:13.5px;color:#aeb9dc;overflow-wrap:anywhere}
-.net-product{right:22px;max-width:36%;text-align:right;font-size:13.5px;color:#aeb9dc}
-.net-product strong{font-size:15px;color:#f3f5ff;font-variant-numeric:tabular-nums}
-.net-kit{position:absolute;left:14px;bottom:14px;margin:0;padding:10px 14px 10px 10px;border-radius:12px;background:rgba(11,18,38,.82);display:grid;gap:6px;pointer-events:none;font-size:13.5px}
+.net-now p{margin:3px 0 0;font-size:13.5px;color:var(--text-muted);overflow-wrap:anywhere}
+.net-product{right:22px;max-width:36%;text-align:right;font-size:13.5px;color:var(--text-muted)}
+.net-product strong{font-size:15px;color:var(--text-main);font-variant-numeric:tabular-nums}
+.net-kit{position:absolute;left:14px;bottom:14px;margin:0;padding:10px 14px 10px 10px;border-radius:12px;background:rgba(255,255,255,.93);border:1px solid var(--border);display:grid;gap:6px;pointer-events:none;font-size:13.5px}
 .net-kit div{display:grid;grid-template-columns:62px 28px minmax(0,230px);align-items:center;gap:8px}
-.net-kit dt{color:#aeb9dc}
+.net-kit dt{color:var(--text-muted)}
 .net-kit dd{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.net-kit .net-tile{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;background:#1e2a50;color:#e8edfb}
-.net-kit .net-tile.logo{background:#fff}
+.net-kit .net-tile{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;background:var(--bg-subtle);color:var(--text-main)}
+.net-kit .net-tile.logo{background:#fff;box-shadow:inset 0 0 0 1px var(--border)}
 .net-kit img{width:21px;height:21px;object-fit:contain;display:block}
 .net-kit:empty{display:none}
-.net-kit .wait{color:#8391bd}
-.net-score{--name:176px;background:#111a35;color:#e8edfb;border-radius:0 0 var(--radius-lg) var(--radius-lg);padding:12px 22px 16px}
+.net-kit .wait{color:var(--text-muted)}
+.net-score{--name:176px;background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border);border-radius:0 0 var(--radius-lg) var(--radius-lg);padding:12px 22px 16px}
 .net-transport{display:flex;align-items:center;gap:14px;margin-bottom:10px}
 .net-transport .primary{min-width:104px}
-.net-transport label{font-size:13px;color:#aeb9dc}
-.net-transport select{background:#1e2a50;color:#f3f5ff;border-color:#3a4a7c;padding:6px 8px;margin-left:4px}
+.net-transport label{font-size:13px;color:var(--text-muted)}
+.net-transport select{color:var(--text-main);padding:6px 8px;margin-left:4px}
 .net-lanes{position:relative}
 .net-lane{display:grid;grid-template-columns:var(--name) minmax(0,1fr);height:30px;align-items:center}
 .net-lane button{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px 0 4px;margin-right:12px;border:0;background:transparent;color:inherit;font-size:13px;text-align:left}
-.net-lane button:hover:not(:disabled){background:#1e2a50}
+.net-lane button:hover:not(:disabled){background:var(--bg-subtle)}
 .net-lane button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .net-lane .icon{color:var(--c)}
 .net-lane.on button{color:var(--c);font-weight:700}
-.net-lane>div{position:relative;height:100%;cursor:pointer;background:linear-gradient(#ffffff14,#ffffff14) center/100% 1px no-repeat}
+.net-lane>div{position:relative;height:100%;cursor:pointer;background:linear-gradient(#14231d1f,#14231d1f) center/100% 1px no-repeat}
 .net-lane i{position:absolute;top:9px;height:12px;border-radius:3px;background:var(--c);opacity:.62}
 .net-lane.on i{opacity:1}
 .net-lane i.pick{background:repeating-linear-gradient(115deg,var(--c) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--c)}
 .net-lane i.event{top:5px;height:20px}
-.net-lane i.bad{background:#ff7a62;opacity:1}
+.net-lane i.bad{background:#d92d20;opacity:1}
 .net-over{position:absolute;inset:0 0 0 var(--name);pointer-events:none}
 .net-over svg{position:absolute;inset:0;width:100%;height:100%}
-.net-over path{fill:none;stroke:#bef264;stroke-width:1.5;opacity:.6;vector-effect:non-scaling-stroke}
-.net-over path.bad{stroke:#ff7a62;opacity:1}
-.net-over b{position:absolute;top:-4px;bottom:-4px;left:calc(var(--t,0)*100%);width:2px;background:#f3f5ff}
-#net-seek{display:block;width:calc(100% - var(--name) + 16px);margin:8px 0 0 calc(var(--name) - 8px);padding:0;height:22px;border:0;background:transparent;accent-color:#bef264;cursor:pointer}
+.net-over path{fill:none;stroke:#14533e;stroke-width:1.5;opacity:.5;vector-effect:non-scaling-stroke}
+.net-over path.bad{stroke:#d92d20;opacity:1}
+.net-over b{position:absolute;top:-4px;bottom:-4px;left:calc(var(--t,0)*100%);width:2px;background:var(--text-main)}
+#net-seek{display:block;width:calc(100% - var(--name) + 16px);margin:8px 0 0 calc(var(--name) - 8px);padding:0;height:22px;border:0;background:transparent;accent-color:#14533e;cursor:pointer}
 @media(max-width:620px){.net-kit{display:none}.net-score{--name:36px;padding:12px 14px}.net-lane button{margin-right:4px;padding:0 4px}.net-lane button span{display:none}.net-now{left:14px;top:14px}.net-product{right:14px;top:auto;bottom:12px;max-width:80%}.net-now strong{font-size:21px}.net-now{max-width:75%}}
 </style>
 <header class="ide-top"><div class="ide-brand"><span class="mark">AO</span><span class="ide-brand-text">AI Office<small>Multi-Agent Workspace IDE</small></span></div><div class="actions"><button type="button" id="quick-office" data-icon="cube" aria-pressed="false" title="Mở nhanh Văn phòng 3D">Văn phòng 3D</button><button class="primary" id="new" data-icon="plus">Công việc mới</button></div></header>
