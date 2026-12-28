@@ -243,6 +243,7 @@ class Workspaces:
         if draft := self.draft(session):
             return draft, ""
         manager = self._manager(session)
+        await manager.clear("chat", session.id[:12])  # none is recorded, so a leftover holds no work
         draft = await manager.create("chat", session.id[:12])
         self.store.set_draft(session.id, draft.model_dump_json())
         unsaved = await manager.uncommitted() if draft.kind is DraftKind.GIT_WORKTREE else 0
@@ -251,6 +252,7 @@ class Workspaces:
 
     async def temporary(self, session: Session, name: str) -> tuple[DraftManager, Draft]:
         manager = self._manager(session)
+        await manager.clear(name, session.id[:12])
         return manager, await manager.create(name, session.id[:12])
 
     async def changes(self, session: Session) -> ChangeSet | None:

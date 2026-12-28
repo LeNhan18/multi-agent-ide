@@ -315,6 +315,16 @@ class DraftManager:
         for rel in change.deleted:
             (self.root / rel).unlink(missing_ok=True)
 
+    async def clear(self, agent_id: str, task_id: str) -> None:
+        """Remove a draft left behind when the app was closed before anyone recorded it."""
+        name = f"{_check_id('agent_id', agent_id)}-{_check_id('task_id', task_id)}"
+        snapshot = self.root / SNAPSHOT_DIR / name
+        if snapshot.exists():
+            await self.discard(Draft(agent_id=agent_id, task_id=task_id, kind=DraftKind.SNAPSHOT, path=str(snapshot)))
+        if (self.root / WORKTREE_DIR / name).exists():
+            await self.discard(Draft(agent_id=agent_id, task_id=task_id, kind=DraftKind.GIT_WORKTREE,
+                                     path=str(self.root / WORKTREE_DIR / name), branch=f"agent/{agent_id}/{task_id}"))
+
     async def discard(self, draft: Draft) -> None:
         path = Path(draft.path)
         if draft.kind is DraftKind.GIT_WORKTREE:

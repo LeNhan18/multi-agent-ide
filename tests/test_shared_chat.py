@@ -733,3 +733,21 @@ def test_projects_opened_before_grants_stay_open(chat, tmp_path):
     with chat.store._db() as db:
         db.execute("DROP TABLE folder_grants")
     assert ChatHub(chat.store, chat.runner).workspaces.granted() == [str(tmp_path)]
+
+
+@pytest.mark.parametrize("git", [True, False])
+@pytest.mark.parametrize("name, access", [("read", "read"), ("chat", "edit")])
+async def test_draft_left_by_a_closed_window_does_not_block_the_chat(chat, clis, tmp_path, git, name, access):
+    project = tmp_path / "du-an"
+    project.mkdir()
+    (project / "a.txt").write_text("gốc\n", encoding="utf-8")
+    if git:
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+            subprocess.run(["git", *args], cwd=project, check=True)
+    session = chat.store.create_session()
+    chat.workspaces.grant(str(project))
+    chat.workspaces.set(session, Workspace(path=str(project), access=access))
+    await chat.workspaces.temporary(chat.store.get_session(session.id), name)  # created, never cleaned up
+    reply = (await ask(chat, session, "EDIT", "gemini"))[-1]
+    assert not reply.error, reply.text
+    assert (project / "a.txt").read_text(encoding="utf-8") == "gốc\n"
