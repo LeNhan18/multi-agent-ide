@@ -99,32 +99,37 @@ def executable(provider: Provider) -> str | None:
 
 def build_args(provider: Provider, exe: str, model: str | None = None,
                access: Access = "none",
-               files: Path | None = None, images: Sequence[Path] = ()) -> list[str]:
+               files: Path | None = None, images: Sequence[Path] = (), web: bool = False) -> list[str]:
     """``access`` is what the CLI may do in its working directory. Commands are never granted here.
 
-    ``files`` is the chat's attachment folder, readable besides the working directory.
+    ``files`` is the chat's attachment folder, readable besides the working directory. ``web`` allows searching the
+    web. Whole pages are opened only without a project: a page could otherwise ask to have its files sent out.
     """
     if model and not _MODEL.fullmatch(model):
         raise CLIError(f"Tên model không hợp lệ: {model}")
     if provider == "claude":
         # No --bare here: bare mode ignores the subscription login.
-        args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+        args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config",
                 "--no-session-persistence"]
-        if access == "none" and files:
-            args += ["--restricted", "--tools", "Read"]
+        online = ["WebSearch", *(["WebFetch"] if access == "none" else [])] if web else []
+        if access == "none" and (files or online):
+            args += ["--restricted", "--tools", ",".join([*(["Read"] if files else []), *online])]
         elif access == "none":
             args += ["--tools", "", "--system-prompt", "You are a helpful assistant in a shared group chat."]
         else:
             # --restricted keeps file tools inside the working directory and ignores the project's own
             # settings, so a repository cannot start hooks or widen its permissions.
-            args += ["--restricted", "--tools", "Read,Glob,Grep" + (",Edit,Write" if access == "edit" else "")]
+            args += ["--restricted", "--tools", ",".join(["Read,Glob,Grep", *(["Edit,Write"] if access == "edit" else []), *online])]
             if access == "edit":
                 args += ["--permission-mode", "acceptEdits"]
+        if online:
+            args += ["--allowedTools", ",".join(online)]
         if files:
             args += ["--add-dir", str(files)]
     elif provider == "gpt":
         # Images first: the option takes several values and must not reach the final "-".
         args = [exe, "exec", *(f"--image={image}" for image in images), "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
+                *(["-c", 'web_search="live"'] if web else []),
                 "--sandbox", "workspace-write" if access == "edit" else "read-only"]
     else:
         args = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox"]
@@ -156,8 +161,10 @@ def _json_lines(stdout: str) -> list[dict]:
 
 
 class Activity(BaseModel):
-    label: str
+    label: str = ""
     detail: str = ""
+    text: str | None = None  # a piece of the reply being written, instead of a tool use
+    fresh: bool = False      # the piece starts over
 
 
 # Tool names of the three CLIs, in the words the user sees.
@@ -177,6 +184,12 @@ def read_activity(provider: Provider, line: str) -> list[Activity]:
     event = next(iter(_json_lines(line)), {})
     try:
         if provider == "claude":
+            if event.get("type") == "stream_event" and not event.get("parent_tool_use_id"):
+                part = event["event"]
+                if part.get("type") == "message_start":
+                    return [Activity(text="", fresh=True)]
+                delta = part.get("delta") or {}
+                return [Activity(text=str(delta["text"]))] if delta.get("type") == "text_delta" else []
             content = event["message"]["content"] if event.get("type") == "assistant" else []
             return [_tool(c["name"], c.get("input")) for c in content if c.get("type") == "tool_use"]
         if provider == "gpt":
@@ -186,6 +199,8 @@ def read_activity(provider: Provider, line: str) -> list[Activity]:
                 return [Activity(label="Chạy lệnh trong sandbox", detail=str(item.get("command", ""))[:300])]
             if event.get("type") == "item.completed" and kind == "file_change":
                 return [Activity(label="Sửa tệp", detail=str(c.get("path", ""))[:300]) for c in item.get("changes", [])]
+            if event.get("type") == "item.completed" and kind == "agent_message":
+                return [Activity(text=str(item.get("text") or ""), fresh=True)]
             if event.get("type") == "item.completed" and kind == "web_search":
                 return [Activity(label="Tìm trên web", detail=str(item.get("query", ""))[:300])]
             return []
@@ -394,12 +409,12 @@ class CLIRunner:
 
     def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "",
             cwd: str | Path | None = None, access: Access = "none", files: Path | None = None,
-            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None) -> CLIReply:
+            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None, web: bool = False) -> CLIReply:
         """Blocking; call it from a worker thread. Threads also avoid the Windows event-loop limits on subprocesses."""
         exe = executable(provider)
         if not exe:
             raise CLIError(f"Chưa tìm thấy lệnh `{COMMANDS[provider]}`. Hãy cài CLI rồi mở lại ứng dụng.")
-        args = build_args(provider, exe, model, access, files, images)
+        args = build_args(provider, exe, model, access, files, images, web)
         self.workdir.mkdir(parents=True, exist_ok=True)
         # Work on files takes several steps, so it gets longer than a plain answer.
         timeout = self.timeout_s if access == "none" and not files else self.timeout_s * 4

@@ -292,8 +292,9 @@ def local_environment(backend_port):
         files = {name: {f"{name}_read": "read", "office_list": "read"} for name in ("word", "excel", "powerpoint", "pdf")}
         for name in ("word", "excel", "powerpoint"):
             files[name][f"{name}_write"] = "write"
-        files["word"]["word_edit"] = files["powerpoint"]["powerpoint_edit"] = "write"
-        names = {"word": "Word", "excel": "Excel", "powerpoint": "PowerPoint", "pdf": "PDF", "notion": "Notion"}
+        files["word"]["word_edit"] = files["powerpoint"]["powerpoint_edit"] = files["excel"]["excel_chart"] = "write"
+        files["data"] = {"office_list": "read", "table_describe": "read", "table_query": "read", "calculate": "read"}
+        names = {"word": "Word", "excel": "Excel", "powerpoint": "PowerPoint", "pdf": "PDF", "data": "Phân tích số liệu", "notion": "Notion"}
         grants = {**files, "notion": {"notion_search": "read", "notion_read": "read", "notion_rows": "read",
                                       "notion_append": "write", "notion_create": "write"}}
         env["MCP_SERVERS_JSON"] = json.dumps([{

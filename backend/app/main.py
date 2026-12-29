@@ -14,6 +14,7 @@ from backend.app.api.orchestration import router as orchestration_router
 from backend.app.chat.cli import CLIRunner
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SkillCatalog
+from backend.app.chat.schedules import Schedules
 from backend.app.chat.store import ChatStore
 from backend.app.core.bus import EventBus
 
@@ -30,8 +31,11 @@ async def lifespan(app: FastAPI):
     app.state.chat = ChatHub(store, CLIRunner(store.path.parent / "chat-workdir"),
                              publish=lambda event: loop.create_task(app.state.bus.publish(event)))
     app.state.skills = SkillCatalog()
+    app.state.schedules = Schedules(store)
+    watch = asyncio.create_task(app.state.schedules.watch(app.state.chat))
     print(f"[multi-agent-ide] session token: {SESSION_TOKEN}")
     yield
+    watch.cancel()
     await app.state.chat.close()
 
 

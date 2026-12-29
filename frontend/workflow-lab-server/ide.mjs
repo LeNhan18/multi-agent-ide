@@ -513,6 +513,43 @@ export function createIde(origin, {
     return {};
   }
 
+  // -------------------------------------------------------------------- Python help, one process per folder
+  const helpers = new Map(), HELP = new Set(['complete', 'hover', 'signature', 'definition', 'references', 'rename', 'symbols', 'problems', 'format']);
+  function helper(root) {
+    let h = helpers.get(root);
+    if (h) return h;
+    const child = spawn(python, ['-I', '-u', path.join(here, 'python_host.py'), root], {
+      cwd: here, windowsHide: true, env: childEnv({ PYTHONUTF8: '1' }), stdio: ['pipe', 'pipe', 'ignore'] });
+    h = { child, asked: new Map(), next: 1, idle: 0 };
+    let rest = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => {
+      const lines = (rest + chunk).split('\n');
+      rest = lines.pop();
+      for (const line of lines) { let m; try { m = JSON.parse(line); } catch { continue; } h.asked.get(m.id)?.(m); }
+    });
+    const gone = () => { if (helpers.get(root) === h) helpers.delete(root); for (const answer of h.asked.values()) answer({ error: 'stopped' }); };
+    child.on('error', gone).on('exit', gone);
+    child.stdin.on('error', () => {});
+    helpers.set(root, h);
+    return h;
+  }
+  async function pythonHelp(root, body) {
+    if (!HELP.has(body.do) || typeof body.text !== 'string' || body.text.length > 1_000_000) throw new Problem('Yêu cầu không hợp lệ.');
+    await locate(root, body.path);
+    if (body.name !== undefined && !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(body.name)) throw new Problem('Tên mới không hợp lệ.');
+    const h = helper(root), id = h.next++;
+    clearTimeout(h.idle);
+    h.idle = setTimeout(() => h.child.kill(), 15 * 60_000).unref();
+    const answer = await new Promise(resolve => {
+      const late = setTimeout(() => { resolve({ error: 'slow' }); h.child.kill(); }, 30_000); // it answers one request at a time, so a stuck one would hold up the rest
+      h.asked.set(id, m => { clearTimeout(late); resolve(m); });
+      h.child.stdin.write(JSON.stringify({ id, do: body.do, path: body.path, text: body.text, line: Number(body.line) || 1, column: Number(body.column) || 0, name: body.name }) + '\n');
+    });
+    h.asked.delete(id);
+    if (answer.tell) throw new Problem(answer.error, 409);
+    return answer.error ? { result: null, off: answer.error === 'missing' } : { result: answer.result };
+  }
+
   const READ = {
     tree: async (root, q) => { const entries = await tree(root, q.get('path') ?? ''); return { entries: entries.slice(0, 5000), more: Math.max(0, entries.length - 5000) }; },
     file: (root, q) => read(root, q.get('path')),
@@ -527,7 +564,7 @@ export function createIde(origin, {
     changes: changesText,
     log: async (root, q) => { const name = q.get('path'); if (name) await locate(root, name); return { commits: await log(root, name) }; },
   };
-  const WRITE = { save, replace, copy: copyEntry, create, move, remove, restore, git: gitAction };
+  const WRITE = { save, replace, copy: copyEntry, create, move, remove, restore, git: gitAction, python: pythonHelp };
 
   async function route(request, url) {
     const name = url.pathname.slice('/api/ide/'.length), q = url.searchParams;
@@ -577,6 +614,7 @@ export function createIde(origin, {
   }
   function close() {
     for (const t of terminals.values()) t.child.stdin.end();
+    for (const h of helpers.values()) h.child.kill();
     for (const r of roots.values()) r.watcher?.close();
     for (const s of streams) s.out.end();
   }

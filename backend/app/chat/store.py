@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sqlite3
+import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -138,6 +139,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def fold(text: str) -> str:
+    """Lower case without accents, one character for each character."""
+    return "".join("d" if c in "đĐ" else (unicodedata.normalize("NFD", c)[0].lower() or c)[0] for c in unicodedata.normalize("NFC", text))
+
+
 def _clean(text: str) -> str:
     return " ".join(text.split())[:MAX_MEMORY_CHARS].rstrip()
 
@@ -180,6 +186,29 @@ class ChatStore:
     def list_sessions(self) -> list[Session]:
         with self._db() as db:
             return [Session(**dict(r)) for r in db.execute("SELECT * FROM sessions ORDER BY updated_at DESC, rowid DESC")]
+
+    def search(self, wanted: str, limit: int = 30) -> list[tuple[Session, str]]:
+        """Conversations whose title or messages hold every word, accents and case aside, with a piece of the text."""
+        words = fold(wanted).split()
+        found: list[tuple[Session, str]] = []
+        if not words:
+            return found
+        sessions = self.list_sessions()
+        with self._db() as db:
+            for session in sessions:
+                if all(w in fold(session.title) for w in words):
+                    found.append((session, ""))
+                else:
+                    for row in db.execute("SELECT text FROM messages WHERE session_id=? ORDER BY id DESC", (session.id,)):
+                        plain = fold(row["text"])
+                        if all(w in plain for w in words):
+                            text = " ".join(row["text"].split())
+                            at = max(fold(text).find(words[0]) - 40, 0)
+                            found.append((session, ("…" if at else "") + text[at:at + 140]))
+                            break
+                if len(found) >= limit:
+                    break
+        return found
 
     def get_session(self, session_id: str) -> Session | None:
         with self._db() as db:

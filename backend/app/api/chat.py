@@ -18,14 +18,16 @@ from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Pr
 from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
+from backend.app.chat.schedules import LIMIT, Plan, Schedule, Schedules
 from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
-from backend.app.chat.runs import Run, RunEvent, Squad, squads
+from backend.app.chat.runs import Run, RunEvent, Squad, Usage, squads
 from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
 from backend.app.tools import notion
 from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
+TEMPLATES = Path(project.__file__).with_name("templates.json")
 # The Workflow Lab shows this page in a frame; no other site may.
 FRAME_POLICY = f"frame-ancestors 'self' http://127.0.0.1:{int(os.environ.get('WORKFLOW_LAB_PORT') or 8080)}"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -49,10 +51,20 @@ class GrantRequest(BaseModel):
     path: str = Field(default="", max_length=1000)
 
 
+class Found(BaseModel):
+    id: str
+    title: str
+    text: str
+
+
 class RewindView(BaseModel):
     text: str
     files: list[str]
     note: str
+
+
+class SwitchRequest(BaseModel):
+    enabled: bool
 
 
 class AnswerRequest(BaseModel):
@@ -77,6 +89,7 @@ class SendRequest(BaseModel):
     text: str = Field(default="", max_length=100_000)
     files: list[str] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
     squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
+    web: bool = False  # the assistants may search the web
     plan: bool = False  # read only, and reply with a plan to approve
     targets: list[Provider] = Field(min_length=1, max_length=3)
     models: dict[Provider, str] = Field(default_factory=dict)
@@ -137,6 +150,7 @@ class SessionView(BaseModel):
     session: Session
     messages: list[Message]
     waiting: list[Provider]
+    live: dict[Provider, str] = Field(default_factory=dict)  # replies being written
     workspace: Workspace | None = None
     draft: bool = False
     rewindable: list[int] = Field(default_factory=list)  # messages that can be taken back
@@ -233,7 +247,7 @@ async def read_session(session: Session = Depends(known), chat: ChatHub = Depend
     run = chat.runs.latest(session.id)
     workspace = chat.workspaces.get(session)
     events = chat.runs.events(run.id) if run and run.status == "running" else []
-    return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting,
+    return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting, live=chat.live(session.id),
                        workspace=workspace, draft=bool(session.draft),
                        rewindable=[i for i in chat.checkpoints.ids(session.id) if i > session.summary_upto],
                        rules=project.rules_file(Path(workspace.path)) if workspace else "",
@@ -341,6 +355,12 @@ async def download(name: str, session: Session = Depends(known), chat: ChatHub =
 
 
 # ---------------------------------------------------------------------- runs
+@router.get("/templates")
+async def templates() -> dict:
+    """Ready-made tasks by field of work."""
+    return json.loads(TEMPLATES.read_text(encoding="utf-8"))
+
+
 @router.get("/squads")
 async def list_squads() -> list[Squad]:
     return list(squads().values())
@@ -445,7 +465,7 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:
@@ -478,6 +498,48 @@ async def rewind(message_id: int, session: Session = Depends(idle), chat: ChatHu
 @router.post("/sessions/{session_id}/cancel", status_code=204)
 async def cancel(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> None:
     await chat.cancel(session.id)
+
+
+@router.get("/search")
+async def search(q: str, chat: ChatHub = Depends(hub)) -> list[Found]:
+    return [Found(id=s.id, title=s.title, text=text) for s, text in await asyncio.to_thread(chat.store.search, q[:200])]
+
+
+def planned(request: Request) -> Schedules:
+    return request.app.state.schedules
+
+
+@router.get("/schedules")
+async def list_schedules(schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    return schedules.list()
+
+
+@router.post("/sessions/{session_id}/schedules", status_code=201)
+async def add_schedule(body: Plan, session: Session = Depends(known), schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    if body.squad and body.squad not in squads():
+        raise HTTPException(422, "Không có đội này.")
+    if len(schedules.list()) >= LIMIT:
+        raise HTTPException(409, f"Đã có {LIMIT} lịch. Hãy xóa bớt.")
+    schedules.add(session.id, body)
+    return schedules.list()
+
+
+@router.patch("/schedules/{schedule_id}")
+async def switch_schedule(schedule_id: int, body: SwitchRequest, schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    if not schedules.enable(schedule_id, body.enabled):
+        raise HTTPException(404, "Không tìm thấy lịch.")
+    return schedules.list()
+
+
+@router.delete("/schedules/{schedule_id}")
+async def delete_schedule(schedule_id: int, schedules: Schedules = Depends(planned)) -> list[Schedule]:
+    schedules.delete(schedule_id)
+    return schedules.list()
+
+
+@router.get("/usage")
+async def usage(chat: ChatHub = Depends(hub)) -> list[Usage]:
+    return chat.runs.usage()
 
 
 @router.get("/memories")

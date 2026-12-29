@@ -238,6 +238,32 @@ try {
   for (let n = 0; n < 100 && (await post('open', { path: root })).terminals.length; n++) await sleep(50);
   assert.equal((await post('open', { path: root })).terminals.length, 0);
 
+  // Python: Jedi and Ruff answer for unsaved text, across files, and stay inside the folder
+  mkdirSync(path.join(root, 'goi'));
+  writeFileSync(path.join(root, 'goi/tien.py'), 'def tinh_thue(gia, ty_le=0.1):\n    \"\"\"Thuế của một món.\"\"\"\n    return gia * ty_le\n');
+  const py = "import os\nfrom goi.tien import tinh_thue\n\nprint(tinh_thue(10))\nkhong_co\n", help = (what, more = {}, wanted) => act('python', { do: what, path: 'chinh.py', text: py, ...more }, wanted);
+  const seen = await help('definition', { line: 4, column: 8 });
+  if (seen.off) console.log('ide: jedi is not installed, Python help not tested');
+  else {
+    assert.deepEqual(seen.result.places, [{ path: 'goi/tien.py', line: 1, column: 4, name: 'tinh_thue' }]);
+    assert.ok((await help('complete', { text: 'import os\nos.getc', line: 2, column: 7 })).result.some(c => c.name === 'getcwd'));
+    assert.match((await help('hover', { line: 4, column: 8 })).result, /Thuế của một món/);
+    assert.deepEqual((await help('signature', { line: 4, column: 16 })).result.params, ['gia', 'ty_le=0.1']);
+    writeFileSync(path.join(root, 'chinh.py'), py);
+    const files = (await help('rename', { line: 4, column: 8, name: 'thue' })).result;
+    assert.ok(files['goi/tien.py'].startsWith('def thue(') && files['chinh.py'].includes('print(thue(10))'));
+    await help('rename', { line: 1, column: 8, name: 'x' }, 409); await help('rename', { line: 4, column: 8, name: 'a b' }, 400);
+    const found = (await help('problems')).result;
+    assert.ok(found.some(p => p.code === 'F401' && !p.bad) && found.some(p => p.code === 'F821' && p.bad));
+    assert.equal((await help('format', { text: 'x=1' })).result, 'x = 1\n');
+    await help('format', { text: 'x=(' }, 409);
+    assert.ok((await help('symbols', { text: 'class A:\n    def b(self): pass\n' })).result.some(s => s.kind === 'method' && s.in === 'A'));
+    assert.equal((await help('definition', { text: 'import os\nos.getcwd', line: 2, column: 5 })).result.outside, true);
+    rmSync(path.join(root, 'chinh.py'));
+  }
+  await help('complete', { path: '../x.py' }, 403);
+  rmSync(path.join(root, 'goi'), { recursive: true });
+
   // A withdrawn grant closes the folder
   grants = [];
   await send(new Request(origin + '/api/ide/grants'));

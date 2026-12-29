@@ -4,8 +4,8 @@ import os
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 import time
+from pathlib import Path
 
 import pytest
 from docx import Document
@@ -65,6 +65,10 @@ elif "FINDINGS FROM" in ask: text = "bản " + ("2" if "SENT IT BACK" in ask els
 elif "APPROVED DELIVERABLE" in ask:
     text = "bàn giao"
     if "HỎNG" in ask and not os.path.exists(flag + "x"): open(flag + "x", "w").close(); print(json.dumps({{"type": "result", "is_error": True, "result": "hết lượt"}})); sys.exit(1)
+if "LIVE" in ask and name == "claude":
+    for part in ({{"type": "message_start"}}, *({{"type": "content_block_delta", "delta": {{"type": "text_delta", "text": t}}}} for t in ("Đang ", "viết <tool na"))):
+        print(json.dumps({{"type": "stream_event", "event": part}}), flush=True)
+    time.sleep(1.5)
 if name == "claude":
     print(json.dumps({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "Read", "input": {{"file_path": "a.txt"}}}}]}}}}), flush=True)
     print(json.dumps({{"type": "result", "usage": {{"input_tokens": 7, "output_tokens": 3}}, "is_error": False, "result": text}}))
@@ -690,7 +694,7 @@ def test_activity_of_each_cli():
                                                    "tool_info": {"parameters": {"CommandLine": "npm test"}}}}
     assert read_activity("gpt", json.dumps(codex))[0].detail == "ls"
     assert [a.detail for a in read_activity("gpt", json.dumps(changed))] == ["a.py", "b.py"]
-    assert read_activity("gemini", json.dumps(agy))[0].model_dump() == {"label": "Chạy lệnh", "detail": "npm test"}
+    assert read_activity("gemini", json.dumps(agy))[0].model_dump(include={"label", "detail"}) == {"label": "Chạy lệnh", "detail": "npm test"}
     for broken in ("x", "[]", '{"type":"assistant","message":null}', '{"step_update":3}', '{"item":[1]}'):
         assert not any(read_activity(p, broken) for p in ("claude", "gpt", "gemini"))
 
@@ -1010,3 +1014,41 @@ async def test_checks_send_a_direct_answer_back_for_repair(chat, clis, tmp_path)
     before = len(clis("claude"))
     await ask(chat, session, "Chào", "claude")  # nothing changed, so nothing to check
     assert len(clis("claude")) - before == 1
+
+
+async def test_replies_show_while_they_are_written(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "LIVE", ["claude"], {})
+    seen = set()
+    while chat.busy(session.id):
+        seen.add(chat.live(session.id).get("claude", ""))
+        await asyncio.sleep(0.05)
+    assert "Đang viết" in seen and chat.live(session.id) == {}
+    assert chat.runs.usage()[0].today == 10 and chat.runs.usage()[0].replies == 1
+
+
+def test_search_ignores_accents_and_reads_messages(tmp_path):
+    store = ChatStore(tmp_path / "s.db")
+    one, two = store.create_session(), store.create_session()
+    store.rename_session(one.id, "Báo cáo Đà Nẵng")
+    store.add_message(two.id, "user", "Hãy tính tiền hoàn cho đơn hàng số 7 giúp mình nhé")
+    assert [s.id for s, _ in store.search("da nang")] == [one.id]
+    ((found, text),) = store.search("TIEN don")
+    assert found.id == two.id and "tính tiền hoàn" in text and not store.search("  ") and not store.search("khong co")
+
+
+async def test_web_search_is_on_only_when_asked(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    for web in (False, True):
+        chat.send(session.id, "Giá vàng", ["claude", "gpt"], {}, web=web)
+        await chat.wait(session.id)
+    (off, on), (gpt_off, gpt_on) = clis("claude"), clis("codex")
+    assert "WebSearch" not in " ".join(off["args"]) and "# WEB SEARCH" not in off["prompt"]
+    assert on["args"][on["args"].index("--allowedTools") + 1] == "WebSearch,WebFetch" and "# WEB SEARCH" in on["prompt"]
+    assert 'web_search="live"' in gpt_on["args"] and 'web_search="live"' not in gpt_off["args"]
+    chat.workspaces.grant(str(tmp_path / "bin"))
+    chat.workspaces.set(chat.store.get_session(session.id), Workspace(path=str(tmp_path / "bin"), access="read"))
+    chat.send(session.id, "Giá vàng", ["claude"], {}, web=True)
+    await chat.wait(session.id)
+    tools = clis("claude")[-1]["args"]
+    assert "Read,Glob,Grep,WebSearch" in tools and "WebFetch" not in " ".join(tools)  # a page cannot ask for project files

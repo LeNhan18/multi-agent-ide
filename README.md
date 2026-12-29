@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-name-dark.svg">
+  <img src="docs/images/logo-name.svg" alt="Lê Thành Nhân, AI Office" height="64">
+</picture>
+
 # AI Office
 
 **Claude, GPT and Gemini working together on your own computer.** They share one conversation and one memory, divide work among themselves, check each other, and edit your real projects in drafts that you approve. An editor with files, search, Git and terminals is built in.
@@ -23,6 +28,7 @@ You use the accounts you already have, through each vendor's official command-li
 | Let an AI work on real files without risk | Drafts: nothing reaches your folder until you review and apply it |
 | Hand over a bigger task | Squads of six roles that plan, produce, test, review and deliver |
 | See what the AIs are really doing | A live map of each agent, the files it touched and the commands it ran |
+| Do business work, not only code | Ready-made tasks for finance, sales, marketing, economics, HR, law and teaching, exact calculations on your spreadsheets, and web research with sources |
 | Work with office documents | Tools for Word, Excel, PowerPoint, PDF and Notion that all three AIs can use |
 | Code in the same place | An editor with search, Git, terminals and AI edits shown as a diff |
 
@@ -35,7 +41,7 @@ You use the accounts you already have, through each vendor's official command-li
 | **Account** | At least one plan with CLI access: Claude (Claude Code), ChatGPT (Codex) or Google (Antigravity) |
 | **Software** | Python 3.11+, Node.js 22+ and Git. `run.bat` installs what is missing |
 
-One AI is enough to start. With two or more, one can review another's work. Every message counts against that plan's own limits.
+One AI is enough to start. With two or more, one can review another's work. Every message counts against that plan's own limits. **Mức dùng** (Usage), below the memory, shows the tokens each CLI reported today and in the last 7 days.
 
 ## Install
 
@@ -82,7 +88,19 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Attach files or images** with the paper clip, by dropping them on the page, or with Ctrl+V. A message takes up to 10 files of 25 MB each. Text, Word, Excel, PowerPoint and PDF files are read as text.
 
-**Conversations.** Double-click a conversation's name to rename it. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
+**Start from a ready-made task.** The grid button under the text box, or `/samples`, opens **Mẫu việc** (Task templates): 29 tasks in eight fields, such as a cash-flow forecast, a sales analysis, a campaign plan or a contract review. Fill in a few boxes and the full request is written for you to check and send. **Lưu làm mẫu** (Save as template) under one of your messages keeps it for next time, in this browser.
+
+**Tell the AIs about your business once.** **Hồ sơ doanh nghiệp** (Company profile) in the memory panel, or `/company`, holds your products, customers, tone of voice and number conventions. Every AI reads it in every conversation.
+
+**Have work repeat.** **Việc định kỳ** (Scheduled work) in the memory panel, or `/schedule`, sends a message on the days and time you choose, for example a news summary every weekday at 8:00. It runs only while AI Office is open. A time missed while it was closed is made up once.
+
+**Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
+
+**While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
+
+**Compare answers.** When several AIs answered, click one under **So sánh và chốt một câu trả lời** (Compare and settle) and it weighs the answers and gives one.
+
+**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. **In, lưu PDF** (Print, save as PDF) under a reply prints just that reply as a clean page, and `/pdf` prints the whole conversation. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
 
 **Notifications.** Click **Báo khi AI làm xong** (Tell me when the AIs finish) at the bottom of the menu to be told when a reply is ready while you are in another window.
 
@@ -104,12 +122,18 @@ Type `/` in the text box. Keep typing to filter, move with the arrow keys and pr
 | `/project` | Choose a project inside a granted folder |
 | `/folder` | Grant or withdraw access to a folder on this computer |
 | `/permission` | Change what the AIs may do in the open project |
+| `/samples` | Task templates by field |
+| `/schedule` | Give work that repeats on chosen days |
+| `/web` | Turn web search on or off |
+| `/company` | Edit the company profile |
 | `/plan` | Get a plan to approve before anything is changed |
 | `/rules` | Write or update `AGENTS.md`, the project's rules for AIs |
 | `/team` | Get a direct reply or give the work to a squad |
 | `/file` | Attach files or images |
 | `/skills` | Install and manage skills |
 | `/tools` | Word, Excel, PowerPoint, PDF and Notion |
+| `/pdf` | Print the conversation or save it as a PDF |
+| `/export` | Save the conversation as a Markdown file |
 | `/new` | Start a new conversation |
 | `/skill-name your request` | Use that skill for this message |
 
@@ -172,10 +196,13 @@ All three AIs can use these tools by themselves when you ask in the chat. Micros
 | | Read | Create | Edit |
 | --- | :---: | :---: | --- |
 | **Word** `.docx` | ✓ | ✓ | Replace text, keeping its formatting |
-| **Excel** `.xlsx`, `.xlsm` | ✓ | `.xlsx` | Set cells and formulas, add rows and sheets |
-| **PowerPoint** `.pptx` | ✓ | ✓ | Replace text, keeping its look |
+| **Excel** `.xlsx`, `.xlsm` | ✓ | `.xlsx` | Set cells and formulas, add rows, sheets and charts |
+| **CSV** | ✓ | ✓ | – |
+| **PowerPoint** `.pptx` | ✓ | ✓, with tables and charts | Replace text, keeping its look |
 | **PDF** | ✓ | – | – |
 | **Notion** | Pages and tables | Pages | Add to the end of a page |
+
+**Figures.** Language models often add up wrongly, so the AIs are told not to calculate in their head. They query your Excel and CSV files with a real database and compute totals, averages, growth, NPV, IRR, loan payments and break-even points with exact tools. Vietnamese and English number formats are both understood. The queries cannot change your files.
 
 **Office files.** To have files created or changed, open a project with **Sửa tệp** (Edit files) and ask, for example *"Add a total column to prices.xlsx"*. The change waits in the draft, and the review shows the words and cells that changed. To only read a file, attach it to a message.
 
@@ -188,7 +215,7 @@ All three AIs can use these tools by themselves when you ask in the chat. Micros
 
 The AIs can then search and read those pages. Before anything is written to Notion, a card shows the exact text, and nothing is sent until you click **Cho phép** (Allow).
 
-**What does not work:** scanned PDFs (there is no text to read), and editing workbooks that contain charts, images or pivot tables. Editing would destroy those, so the AI is told to write a new file instead.
+**What does not work:** scanned PDFs (there is no text to read), and editing workbooks that contain images, pivot tables or charts made in Excel. Editing would destroy those, so the AI is told to write a new file instead.
 
 ## Squads
 
@@ -262,7 +289,7 @@ Skills are written by other people, so read them before you turn them on. AI Off
 | Area | What you get |
 | --- | --- |
 | **Files** | Tree, tabs, drag to move, duplicate, preview for Markdown and SVG, and a trash you can restore from |
-| **Code** | Completion, errors, rename and go to definition across files for JavaScript and TypeScript. Other languages get colours only |
+| **Code** | Completion, errors, rename and go to definition across files for JavaScript and TypeScript, and for Python, which also gets formatting. Other languages get colours only |
 | **Search** | Find and replace in the whole project, with regular expressions |
 | **Git** | Stage, commit, amend, undo, stash, branches, merge, pull, push, file history, and help with conflicts |
 | **Terminal** | Real terminals. Claude Code, Codex and Antigravity start from its menu |
@@ -382,7 +409,7 @@ $env:WORKFLOW_LAB_PORT = "8090"
 
 - The launcher is for Windows only.
 - The interface is in Vietnamese only.
-- The editor has no debugger, extensions or split view, and no completion for Python and other languages.
+- The editor has no debugger, extensions or split view, and no completion for languages other than JavaScript, TypeScript and Python.
 - Google Docs, Google Sheets and Outlook are not available in the chat. Outlook can be set up for the **Đội agent** tools; see the [developer guide](docs/developer.md).
 - AI Office is made for one person on one computer. It has no user accounts or sharing.
 

@@ -31,7 +31,7 @@ OUTLOOK = [Tool("outlook_list", "outlook", "Đọc thông tin cơ bản của 20
                 {"subject": ("string", "Tiêu đề"), "text": ("string", "Nội dung"), "to": ("string", "Một địa chỉ email (có thể để trống)")},
                 lambda: "", ("to",), "outside")]
 SERVICES = {name: [t for t in TOOLS.values() if t.service == name or (t.service == "office" and name != "notion")]
-            for name in ("word", "excel", "powerpoint", "pdf", "notion")} | {"outlook": OUTLOOK}
+            for name in ("word", "excel", "powerpoint", "pdf", "data", "notion")} | {"outlook": OUTLOOK}
 
 
 def listed(tool: Tool) -> dict:
@@ -55,6 +55,8 @@ async def file_call(tool: Tool, args: dict) -> str:
     drafts = root / DRAFTS
     if drafts.is_symlink():
         raise ValueError("Thư mục draft không được là symlink")
+    if tool.name == "table_export":
+        raise ToolError("Công cụ này chỉ dùng trong Chat chung.")
     if tool.effect == "read" and "path" not in args:
         return await call(tool.name, args, Place(root))
     path = str(args["path"]).replace("\\", "/")

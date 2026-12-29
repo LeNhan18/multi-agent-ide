@@ -2,7 +2,7 @@
 .ide-mode .shell{grid-template-columns:60px minmax(0,1fr)}
 .ide-mode .ide-nav{padding:14px 8px}
 .ide-mode .ide-brand{padding:2px 6px 12px;font-size:0;gap:0}
-.ide-mode .ide-brand .mark{font-size:14.5px}
+.ide-mode .brand-name{display:none}
 .ide-mode .ide-nav button{font-size:0;gap:0;justify-content:center;padding:10px 0}
 .ide-mode .nav-group{padding:0;margin:8px 10px;height:1px;background:var(--border);font-size:0}
 .ide-mode .nav-foot{padding:12px 0 4px;display:grid;justify-items:center}
@@ -146,7 +146,7 @@ dialog.wb-dlg{border:1px solid var(--border);border-radius:12px;padding:20px;wid
 @media(max-width:860px){
  .ide-mode .shell{grid-template-columns:minmax(0,1fr)}
  .ide-mode .page-head{display:flex;min-height:56px;padding:6px 12px}.ide-mode #new{display:none}
- .ide-mode .ide-nav{padding:14px 12px}.ide-mode .ide-nav button{font-size:inherit;gap:11px;justify-content:flex-start;padding:8px 10px}.ide-mode .ide-brand{font-size:16px;gap:10px}
+ .ide-mode .ide-nav{padding:14px 12px}.ide-mode .ide-nav button{font-size:inherit;gap:11px;justify-content:flex-start;padding:8px 10px}.ide-mode .ide-brand{font-size:16px;gap:10px}.ide-mode .brand-name{display:grid}
  .wb{height:calc(100dvh - 56px);grid-template-columns:44px minmax(0,1fr)!important}
  .wb-side{position:absolute;z-index:12;left:44px;top:0;bottom:26px;width:min(290px,calc(100% - 44px));box-shadow:var(--shadow-float)}
  .wb.no-side .wb-side{display:none}
