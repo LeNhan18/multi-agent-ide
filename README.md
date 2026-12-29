@@ -13,7 +13,7 @@ You use the accounts you already have, through each vendor's official command-li
 
 *Screenshots use sample data on a Linux computer; on Windows your paths look like `E:\projects`. The interface is in Vietnamese, so this guide gives each label with its meaning.*
 
-**[Set up](#set-up)** · [Quick start](#quick-start) · [More to try](#more-to-try) · [What it does](#what-it-does) · [Safety](#safety-and-privacy) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Update and uninstall](#update-and-uninstall) · [For developers](#for-developers) · **[User guide](docs/guide.md)**
+**[Set up](#set-up)** · [Quick start](#quick-start) · [More to try](#more-to-try) · [Skills](#skills) · [Memory](#memory) · [What it does](#what-it-does) · [Safety](#safety-and-privacy) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Update and uninstall](#update-and-uninstall) · [For developers](#for-developers) · **[User guide](docs/guide.md)**
 
 ## Set up
 
@@ -88,7 +88,7 @@ None of these is needed to start.
 | Extra | How to set it up |
 | --- | --- |
 | **Notion** | [Paste a Notion key](docs/guide.md#word-excel-powerpoint-pdf-and-notion) |
-| **Skills** for your field | Type `/skills` in the chat and choose a pack. [More](docs/guide.md#skills) |
+| **Skills** for your field | Type `/skills` in the chat and choose a [pack](#skills) |
 | **Freefall**, to let an AI click and type in a desktop app (preview) | [Install and turn it on](docs/guide.md#web-browser-apps-and-media) |
 
 Office files, the browser tool and FFmpeg need no setup. The browser tool uses the Edge or Chrome you already have.
@@ -141,15 +141,73 @@ Office files, the browser tool and FFmpeg need no setup. The browser tool uses t
 
 <img src="docs/images/cong-cu.png" alt="The tools the AIs can use" width="560">
 
-**Add skills for your field** with `/skills`.
-
-<img src="docs/images/ky-nang.png" alt="Skill packs by field" width="560">
-
 **Find any command** by typing `/`.
 
 ![The list of commands after typing /](docs/images/lenh.png)
 
 The [user guide](docs/guide.md) explains every screen in detail.
+
+## Skills
+
+A **skill** is a set of written instructions for one kind of work, such as reviewing a contract. AI Office offers **85 skills in 12 packs**. None is installed at first: type `/skills` and click **Tải gói** (Get the pack) for the fields you need.
+
+<img src="docs/images/ky-nang.png" alt="Skill packs by field" width="560">
+
+| Pack | Skills | What is in it | Source |
+| --- | :---: | --- | --- |
+| **Tài chính, kế toán** (Finance and accounting) | 7 | `financial-statements`, `reconciliation`, `variance-analysis`, `journal-entry`, `close-management`, `audit-xls`, `sector-overview` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins), [anthropics/financial-services](https://github.com/anthropics/financial-services) |
+| **Marketing, nội dung** (Marketing and content) | 10 | `copywriting`, `copy-editing`, `content-strategy`, `emails`, `social`, `seo-audit`, `pricing`, `marketing-plan`, `customer-research`, `launch` | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) |
+| **Bán hàng, chăm sóc khách** (Sales and customer care) | 6 | `account-research`, `call-prep`, `handle-objection`, `draft-response`, `kb-article`, `sales-enablement` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins), [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) |
+| **Pháp lý, hợp đồng** (Legal and contracts) | 4 | `review-contract`, `triage-nda`, `legal-risk-assessment`, `compliance-check` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) |
+| **Phân tích số liệu** (Data analysis) | 4 | `analyze`, `explore-data`, `statistical-analysis`, `validate-data` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) |
+| **Nhân sự, vận hành** (People and operations) | 8 | `interview-prep`, `onboarding`, `performance-review`, `process-doc`, `process-optimization`, `status-report`, `vendor-review`, `risk-assessment` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) |
+| **Sản phẩm, nghiên cứu** (Product and research) | 4 | `write-spec`, `synthesize-research`, `competitive-brief`, `doc-coauthoring` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins), [anthropics/skills](https://github.com/anthropics/skills) |
+| **Lập trình, thiết kế** (Programming and design) | 10 | `code-review-and-quality`, `debugging-and-error-recovery`, `security-and-hardening`, `api-and-interface-design`, `planning-and-task-breakdown`, `spec-driven-development`, `test-driven-development`, `performance-optimization`, `documentation-and-adrs`, `frontend-design` | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), [anthropics/skills](https://github.com/anthropics/skills) |
+| **Công nghệ web, Python** (Web and Python) | 13 | `python-patterns`, `python-testing`, `fastapi-patterns`, `backend-patterns`, `frontend-patterns`, `react-patterns`, `nextjs-turbopack`, `postgres-patterns`, `redis-patterns`, `database-migrations`, `deployment-patterns`, `error-handling`, `e2e-testing` | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
+| **Xây dựng AI, agent** (Building AI and agents) | 10 | `agent-harness-construction`, `agent-architecture-audit`, `agent-security-hardening`, `mcp-server-patterns`, `cost-aware-llm-pipeline`, `prompt-caching-strategy`, `eval-harness`, `iterative-retrieval`, `latency-critical-systems`, `pytorch-patterns` | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
+| **Kho, sản xuất, giao hàng** (Stock, production, delivery) | 5 | `inventory-demand-planning`, `production-scheduling`, `quality-nonconformance`, `logistics-exception-management`, `returns-reverse-logistics` | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
+| **Khởi nghiệp, gọi vốn** (Startups and funding) | 4 | `investor-materials`, `investor-outreach`, `market-research`, `council` | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
+
+You can also install skills from any public GitHub repository that has `SKILL.md` files.
+
+**How a skill is used**
+
+1. The text of an installed skill is stored in `chat.db`, at the version that was downloaded. It does not change by itself.
+2. With **Tự chọn kỹ năng** (Choose skills automatically) each message carries only the names of your skills, with a short line each while there are 25 or fewer.
+3. When one fits, the AI opens that skill alone, up to 30,000 characters of it. Only then does its text cost tokens.
+4. To decide yourself, pick a skill under the text box or type `/skill-name your request`. **Không dùng kỹ năng** (No skills) leaves them out.
+
+Up to 150 skills can be installed, but each one you turn on makes every message a little longer, so keep to what you use. Skills are written by other people: read them first. AI Office takes only the instructions and never runs the scripts that come with them.
+
+## Memory
+
+What the AIs know is kept in **five parts**, all in files on your computer. Claude, GPT and Gemini read the same ones, so you can change AI without explaining again.
+
+|  | Part | What it holds | How much is kept | What goes with each message |
+| --- | --- | --- | --- | --- |
+| 1 | **Bộ nhớ chung** (Shared memory)<br>every conversation | Facts about you, your work and your wishes, and the company profile | Any number of entries, 1,000 characters each, up to 30 pinned | Everything while it is under 6,000 characters in all. Above that: the pinned ones, the 10 newest, and up to 20 that match your question |
+| 2 | **Conversation**<br>one conversation | Every message, word for word | All of it, until you delete the conversation | The latest part: up to 16,000, 40,000 or 60,000 characters, by [token level](docs/guide.md#conversations-and-settings). At the thriftiest level, long older messages are shortened |
+| 3 | **Summary**<br>one conversation | Goals, decisions, names and numbers from the older messages | One summary of about 600 words, written when a conversation gets long | All of it. The last 8 messages are never folded in |
+| 4 | **Sổ công việc** (Work log)<br>one conversation | Goal, steps, rules, decisions with reasons, files made, latest tool results, next action | Up to 40 steps, 30 each of rules, decisions and files, and 8 results | All of it |
+| 5 | **Document index**<br>the open project | The text of the Word, Excel, PDF and other files you let the AIs search | Built when first needed | Nothing. The AI searches it and gets only the passages that match |
+
+Parts 1 and 4 are shown beside the chat: numbers 9 and 8 in the [picture above](#quick-start).
+
+**How something gets into the shared memory**
+
+- You type it into **Bộ nhớ chung** beside the chat, or say *"remember that…"* to any AI.
+- An AI may also save, correct or remove an entry when your message calls for it. The reply always lists what changed.
+- **Ghim** (Pin) marks what must always apply. **Sửa** (Edit) and **Xóa** (Delete) are under each entry. The same text is never stored twice.
+
+**Where it is stored**
+
+| File in `C:\Users\<you>\.ai-office\` | Holds |
+| --- | --- |
+| `chat.db` | Parts 1 to 4, and the installed skills |
+| `library.db` | Part 5. It can be deleted; it is built again when needed |
+| `backups\` | A copy of `chat.db` for each day you use the app, the last 7 kept |
+
+The files are not encrypted, so do not store passwords or keys in the memory. What goes with a message is sent to the AI you ask.
 
 ## What it does
 
@@ -191,10 +249,12 @@ Everything is in `C:\Users\<you>\.ai-office\`:
 
 | Path | Contents |
 | --- | --- |
-| `chat.db` | Conversations, memory, skills and runs |
+| `chat.db` | Conversations, [memory](#memory), skills and runs |
+| `library.db` | Index of the documents the AIs searched |
+| `backups\` | Daily copies of `chat.db`, the last 7 |
 | `attachments\` | Files you attached |
 | `checkpoints\` | Earlier states of drafts, for going back. Removed with the conversation |
-| `keys\` | The Notion key, encrypted for your Windows account |
+| `keys\` | Keys you connected, such as Notion's, encrypted for your Windows account |
 | `trash\` | Files that were deleted or overwritten. Nothing empties it, so clear it when it grows |
 
 **Back up:** stop AI Office and copy the whole folder. The Notion key works only on the same Windows account, so paste it again on another computer.
