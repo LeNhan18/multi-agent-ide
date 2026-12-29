@@ -22,6 +22,7 @@ function showPane(name) {
  document.title = pages[name][0] + ' · AI Office';
  document.body.classList.remove('nav-open');
  document.body.classList.toggle('ide-mode', name === 'editor');
+ document.body.classList.toggle('chat-mode', name === 'chat'); // it has a button of its own for something new
  scrollTo(0, 0);
  if (started) history.replaceState(null, '', '#' + name); started = true;
  document.dispatchEvent(new CustomEvent('office-pane', {detail: name}));

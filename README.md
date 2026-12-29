@@ -120,6 +120,8 @@ Office files, the browser tool and FFmpeg need no setup. The browser tool uses t
 | 8 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
 | 9 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
 
+8 and 9 are in the **Bảng điều khiển** (Control panel). It is closed at first; open it with its button on the left. AI Office remembers whether you keep it open.
+
 **2. Open a project.** Type `/folder`, then follow the numbers: **1** grant the folder that holds your projects, **2** choose a project, **3** choose **Sửa tệp** (Edit files), **4** open it. A small project in Git is best for a first try.
 
 <img src="docs/images/thu-muc.png" alt="Granting a folder, choosing a project and a permission" width="560">
