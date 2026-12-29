@@ -4,8 +4,8 @@ import tarfile
 
 import pytest
 
-from backend.app.chat.skills import (STARTER, SkillCatalog, SkillError, choice_prompt, parse_skill, read_archive,
-                                     read_choice, repo_name)
+from backend.app.chat.skills import (PACKS, SkillCatalog, SkillError, parse_skill, read_archive, skill_list,
+                                     repo_name)
 from backend.app.chat.store import MAX_SKILLS, ChatStore, Skill, SkillLimitError
 from tests.test_shared_chat import ask, chat, clis  # noqa: F401  (fixtures)
 
@@ -48,6 +48,15 @@ def test_archive_reads_only_usable_skills():
         read_archive(io.BytesIO(gzip.compress(b"")), "o/r")
     with pytest.raises(SkillError):
         read_archive(archive({"a/SKILL.md": text("a")}, comment="?"), "o/r")
+
+
+def test_copies_for_other_programs_and_translations_are_left_out():
+    found = read_archive(archive({
+        "skills/copy/SKILL.md": text("copy"),
+        ".kiro/skills/copy/SKILL.md": text("copy", "Another wording"),
+        "docs/ja-JP/skills/copy/SKILL.md": text("copy", "Translated"),
+        ".agents/skills/only/SKILL.md": text("only")}), "o/r")
+    assert [s.path for s in found] == [".agents/skills/only", "skills/copy"]
 
 
 def test_frontmatter_forms():
@@ -94,22 +103,16 @@ def test_store_keeps_state_and_limits(tmp_path):
     assert store.list_skills() == []
 
 
-def test_choice_is_validated():
-    skills = [skill("a"), skill("b"), skill("c")]
-    assert '"n": 3, "name": "c"' in choice_prompt(skills, "q", [])
-    assert [s.name for s in read_choice('{"task": "x", "skills": [3, 3, true, 9, "1", 1, 2]}', skills).skills] == ["c", "a"]
-    for reply in ("", "none", "[1]", '{"skills": 1}', "{broken}"):
-        assert read_choice(reply, skills).skills == []
 
-
-async def test_task_is_recognised_and_every_assistant_gets_the_skill(chat, clis):  # noqa: F811
+async def test_an_assistant_opens_the_skill_that_fits(chat, clis, tmp_path):  # noqa: F811
     chat.store.save_skills([skill("a"), skill("b"), skill("c")])
     session = chat.store.create_session()
-    messages = await ask(chat, session, "Viết quảng cáo trà", "claude", "gpt")
-    assert messages[0].note == "Nhiệm vụ: viết quảng cáo. Kỹ năng đã dùng: b."
-    choosing, answer = clis("claude")
-    assert "BODY" not in choosing["prompt"] and "BODY-b" in answer["prompt"] and "BODY-a" not in answer["prompt"]
-    assert "BODY-b" in clis("codex")[0]["prompt"] and len(clis("codex")) == 1
+    await ask(chat, session, "Viết quảng cáo trà", "claude")
+    listed = clis("claude")[0]["prompt"]
+    assert "# GUIDES" in listed and "- b:" in listed and "BODY" not in listed and len(clis("claude")) == 1
+    (tmp_path / "tool.txt").write_text('<tool name="skill_read">{"name": "B"}</tool>', encoding="utf-8")
+    messages = await ask(chat, session, "TOOL viết quảng cáo trà", "claude")
+    assert "BODY-b" in clis("claude")[-1]["prompt"] and "Kỹ năng đã dùng: b." in messages[-1].note
 
 
 async def test_manual_choice_off_and_short_messages_skip_the_extra_run(chat, clis):  # noqa: F811
@@ -125,6 +128,14 @@ async def test_manual_choice_off_and_short_messages_skip_the_extra_run(chat, cli
     assert len(clis("claude")) == 4
 
 
-def test_starter_set_is_pinned():
-    for (repo, commit), paths in STARTER.items():
+def test_packs_are_pinned():
+    ids = [p.id for p in PACKS]
+    assert len(ids) == len(set(ids)) and {"finance", "sales", "legal", "marketing", "people", "code", "stack", "ai", "supply", "founder"} <= set(ids)
+    for (repo, commit), paths in (source for p in PACKS for source in p.skills):
         assert repo_name(repo) == repo and len(commit) == 40 and len(paths) == len(set(paths))
+    assert sum(len(paths) for p in PACKS for _, paths in p.skills) <= MAX_SKILLS
+
+
+def test_many_skills_are_listed_by_name_only():
+    few, many = [skill(f"k{n}") for n in range(5)], [skill(f"k{n}") for n in range(60)]
+    assert "- k1: " in skill_list(few) and "k59" in skill_list(many) and "- k1: " not in skill_list(many) and skill_list([]) == ""

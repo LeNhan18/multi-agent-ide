@@ -184,12 +184,6 @@ class Runs:
         with self.store._db() as db:
             return json.loads(db.execute("SELECT config FROM runs WHERE id=?", (run_id,)).fetchone()["config"])
 
-    def last_skills(self, session_id: str, run_id: str) -> list[str] | None:
-        """Skills the message before this run used, or None when there was none."""
-        with self.store._db() as db:
-            row = db.execute("SELECT config FROM runs WHERE session_id=? AND id<>? ORDER BY created_at DESC LIMIT 1", (session_id, run_id)).fetchone()
-        return json.loads(row["config"]).get("skills") if row else None
-
     def set_config(self, run_id: str, config: dict) -> None:
         with self.store._db() as db:
             db.execute("UPDATE runs SET config=? WHERE id=?", (json.dumps(config), run_id))

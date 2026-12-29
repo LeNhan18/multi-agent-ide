@@ -13,7 +13,7 @@ import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 Author = Literal["user", "claude", "gpt", "gemini"]
 MAX_MEMORY_CHARS = 1000
-MAX_SKILLS = 80             # every enabled skill is listed when one is chosen
+MAX_SKILLS = 150            # the names of the enabled ones go along with every message
 MAX_PINNED = 30             # pinned entries go into every prompt, so their number is bounded
 
 _SCHEMA = """
@@ -275,6 +275,13 @@ class ChatStore:
     def set_note(self, message_id: int, note: str) -> None:
         with self._db() as db:
             db.execute("UPDATE messages SET note=? WHERE id=?", (note, message_id))
+
+    def limited(self, minutes: int = 60) -> set[str]:
+        """Assistants that refused for their usage limit a short while ago and have not answered since."""
+        since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        with self._db() as db:
+            rows = db.execute("SELECT author, error, kind FROM messages WHERE author<>'user' AND created_at>? ORDER BY id", (since,)).fetchall()
+        return {author for author, (error, kind) in {r["author"]: (r["error"], r["kind"]) for r in rows}.items() if error and kind == "limit"}
 
     def messages(self, session_id: str, after: int = 0) -> list[Message]:
         with self._db() as db:

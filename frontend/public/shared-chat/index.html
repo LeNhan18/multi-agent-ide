@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chat chung</title>
-<meta name="theme-color" content="#f6f7f7" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#12171c" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#f6f7fa" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#12171c" media="(prefers-color-scheme:dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='ltn' gradientUnits='userSpaceOnUse' x1='20' y1='14' x2='55' y2='50'%3E%3Cstop stop-color='%2319e3b1'/%3E%3Cstop offset='1' stop-color='%231c8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='%230b1220'/%3E%3Cpath fill='%23ffffff' d='M9 14h7.500v29H26.500v7H9z'/%3E%3Cpath fill='url%28%23ltn%29' d='M20 14h19l8.500 17V14H55v36h-7.500L37.500 30.500V50H30V21H20z'/%3E%3C/svg%3E">
 <style>
 /* One column of talk; each assistant keeps one colour on its name, its picker and its edge. */
-:root{--bg:#f6f7f7;--panel:#fff;--fg:#17211d;--muted:#5b6862;--line:#dfe5e2;--me:#e5f0ea;--action:#14533e;--on-action:#fff;
+:root{--bg:#f6f7fa;--panel:#fff;--fg:#151c28;--muted:#596476;--line:#dde3ec;--me:#e7effd;--action:#1b63e0;--on-action:#fff;
 --claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a;--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600}
-@media(prefers-color-scheme:dark){:root{--bg:#12171c;--panel:#1a2128;--fg:#e4eaf0;--muted:#98a5b2;--line:#303a44;--me:#26323d;
---action:#8fc3e6;--on-action:#0e1a24;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;color-scheme:dark}}
+@media(prefers-color-scheme:dark){:root{--bg:#12171c;--panel:#1a2128;--fg:#e4eaf0;--muted:#98a5b2;--line:#303a44;--me:#23324a;
+--action:#7cb1ff;--on-action:#0e1a24;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;color-scheme:dark}}
 /* Beside the code the editor's own theme decides */
-:root.light{--bg:#f6f7f7;--panel:#fff;--fg:#17211d;--muted:#5b6862;--line:#dfe5e2;--me:#e5f0ea;--action:#14533e;--on-action:#fff;--claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a;--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600;color-scheme:light}
-:root.dark{--bg:#1e2227;--panel:#181b20;--fg:#dfe5ea;--muted:#9aa6b1;--line:#30363f;--me:#2a3a35;--action:#7cc9a5;--on-action:#0e1a14;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;color-scheme:dark}
+:root.light{--bg:#f6f7fa;--panel:#fff;--fg:#151c28;--muted:#596476;--line:#dde3ec;--me:#e7effd;--action:#1b63e0;--on-action:#fff;--claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a;--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600;color-scheme:light}
+:root.dark{--bg:#1e2227;--panel:#181b20;--fg:#dfe5ea;--muted:#9aa6b1;--line:#30363f;--me:#23324a;--action:#7cb1ff;--on-action:#0b1220;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr) 290px}
@@ -25,7 +25,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 12px}
 button:hover{border-color:var(--muted)}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--action);outline-offset:2px}
-.primary{background:var(--action);color:var(--on-action);border-color:var(--action);font-weight:600}
+.primary{background:var(--action);color:var(--on-action);border-color:var(--action);font-weight:600}button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--action) 88%,#000);border-color:transparent}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 li{display:flex;gap:4px;align-items:start;min-width:0}
 li>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -102,7 +102,7 @@ dialog::backdrop{background:#0008}
 .ico{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-color:transparent;border-radius:8px;color:var(--muted);flex:none}.ico:hover:not(:disabled){background:var(--me);color:var(--fg);border-color:transparent}
 .ico svg,#go svg,#stop svg,#folder svg,.pick svg.more,#past svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 form#send{border:0;background:none;padding:0 20px 12px;position:relative}
-#card{border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 1px 3px rgba(20,35,29,.05)}#card:focus-within{border-color:var(--action);box-shadow:0 0 0 3px color-mix(in srgb,var(--action) 14%,transparent)}
+#card{border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 1px 3px rgba(16,28,60,.05)}#card:focus-within{border-color:var(--action);box-shadow:0 0 0 3px color-mix(in srgb,var(--action) 14%,transparent)}
 #card textarea{border:0;background:none;resize:none;min-height:60px;max-height:45vh;padding:8px 14px;outline:0}#card textarea::placeholder{color:var(--muted)}
 #picks{display:flex;flex-wrap:wrap;gap:6px;padding:10px 10px 0}
 .pick{position:relative;padding:0;gap:0;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--muted);font-weight:500}
@@ -116,7 +116,7 @@ form#send{border:0;background:none;padding:0 20px 12px;position:relative}
 .under{display:flex;align-items:center;gap:10px;padding-top:6px;min-height:34px}
 #folder{display:inline-flex;align-items:center;gap:6px;border:0;padding:4px 8px;border-radius:7px;font-size:13px;color:var(--muted);max-width:60%}#folder:hover{background:var(--me);color:var(--fg)}#folder svg{width:16px;height:16px}#folder span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #status{padding:0;min-height:0;font-size:13px;flex:1;min-width:0;text-align:right;overflow-wrap:anywhere}
-form#send>#slash{position:absolute;left:20px;right:20px;bottom:calc(100% - 4px);margin:0 auto;z-index:3;border-radius:10px;box-shadow:0 10px 30px rgba(10,20,16,.18);font-size:14px}
+form#send>#slash{position:absolute;left:20px;right:20px;bottom:calc(100% - 4px);margin:0 auto;z-index:3;border-radius:10px;box-shadow:0 10px 30px rgba(10,18,40,.18);font-size:14px}
 form#send>#onward{display:flex;gap:10px;align-items:center;font-size:14px}#onward-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #work{display:grid;gap:12px;font-size:14px}#work h3{font-size:13px;margin:0 0 4px;color:var(--muted);font-weight:600}#work ul{gap:2px}#work li{align-items:start;gap:6px}#work li label{display:flex;gap:8px;align-items:start;min-width:0;overflow-wrap:anywhere}#work input[type=checkbox]{margin-top:4px;flex:none}#work .done{color:var(--muted);text-decoration:line-through}#work .doing{font-weight:600}#work li .del{flex:none;padding:0 6px}#work li>span{overflow-wrap:anywhere}#work input[type=text]{font-size:14px;padding:6px 9px}#work p{margin:0;overflow-wrap:anywhere}#work .bar{height:5px;border-radius:9px;background:var(--line);overflow:hidden}#work .bar i{display:block;height:100%;background:var(--action)}#work summary{cursor:pointer;color:var(--muted);font-size:13px}
 form#send>:is(#doing,#review,#onward){border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 8px 8px 12px;margin-bottom:8px}
@@ -133,12 +133,14 @@ form#send>:is(#doing,#review,#onward){border:1px solid var(--line);border-radius
 #tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}#tasks button{text-align:left;padding:11px 13px;display:grid;gap:3px;align-content:start}#tasks button:hover{border-color:var(--action)}#tasks strong{font-size:15px}
 #fill,#company-fields,#plans-form{display:grid;gap:12px}#fill label,#company-fields label,#plans-form label{display:grid;gap:4px;font-weight:600;font-size:14px}#plan-time{width:auto!important;justify-self:start}:is(#fill,#company-fields,#plans-form) :is(input,textarea){font-weight:400;border:1px solid var(--line);border-radius:7px;padding:8px 11px;background:var(--bg);min-height:0;width:100%}
 .given{display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:10px;background:var(--panel);text-align:left;max-width:100%}.given:hover{border-color:var(--action)}.given span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}.given .kind{font-size:11px;font-weight:700;background:var(--me);border-radius:6px;padding:7px 6px;min-width:42px;text-align:center}
+#packs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}.pack{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.pack small{display:block}.pack button{flex:none}
+.pick.auto{--c:var(--action)}.pick.auto label{padding-right:10px}.pick.auto svg{width:18px;height:18px;margin-left:3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#picks.auto .pick:not(.auto){opacity:.5}
 label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check small{display:block}label.check input{margin-top:4px}
 /* Charts */
 .chart{margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px;white-space:normal}.chart figcaption{display:grid;gap:4px;margin-bottom:8px}.stage{position:relative}.stage svg{display:block;max-width:100%;height:auto}
 .tick{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.grid{stroke:var(--line)}.base,.cross{stroke:var(--muted)}.line{fill:none;stroke-width:2;stroke-linejoin:round}.dot{stroke:var(--panel);stroke-width:2}
 .s0{--k:var(--s0)}.s1{--k:var(--s1)}.s2{--k:var(--s2)}.s3{--k:var(--s3)}.bar,.dot{fill:var(--k)}.line{stroke:var(--k)}.key{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--k);margin-right:6px}.keys{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
-.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(10,20,16,.16);padding:6px 10px;font-size:13px;white-space:nowrap;z-index:2}.chart details{margin-top:8px;font-size:14px}.chart summary{cursor:pointer;color:var(--muted);font-size:13px}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(10,18,40,.16);padding:6px 10px;font-size:13px;white-space:nowrap;z-index:2}.chart details{margin-top:8px;font-size:14px}.chart summary{cursor:pointer;color:var(--muted);font-size:13px}
 /* Messages */
 .msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:14px 14px 4px 14px;padding:9px 14px;max-width:88%;white-space:pre-wrap}
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}.md div:is(:hover,:focus-within)>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
@@ -148,10 +150,10 @@ label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check sm
 #bar{display:none}
 .slim body{display:block;font-size:14px}.slim main{height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}.slim #bar{display:flex;align-items:center;gap:2px;padding:6px 8px 6px 6px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
 #past{display:flex;align-items:center;gap:6px;min-width:0;border:0;font-weight:600;padding:6px 8px;border-radius:8px}#past:hover{background:var(--me)}#past span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#past svg{width:14px;height:14px;color:var(--muted)}
-.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,20,16,.22)}.slim #left :is(h1,#new,#skills-open,#tools-open){display:none}
+.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,18,40,.22)}.slim #left :is(h1,#new,#skills-open,#tools-open){display:none}
 .slim #right{position:fixed;inset:0;width:auto;border:0;z-index:6;display:none}.slim #right.show{display:flex}.slim .toggle{display:inline-block}.slim .ico.toggle{display:none}.slim #log{padding:16px 14px}.slim form#send{padding:0 10px 8px}.slim form#send>#slash{left:10px;right:10px}.slim .md h3{font-size:15px}.slim .md h4{font-size:14px}.slim .msg pre,.slim .md code{font-size:13px}
 #hide{display:none}.panel #hide{display:inline-grid}
-@media print{:root{--bg:#fff;--panel:#fff;--fg:#111;--muted:#555;--line:#ccc;--me:#eef4f1;color-scheme:light}@page{margin:18mm}
+@media print{:root{--bg:#fff;--panel:#fff;--fg:#111;--muted:#555;--line:#ccc;--me:#eef3fc;color-scheme:light}@page{margin:18mm}
 html,html body,html main{display:block!important;height:auto!important;background:#fff;overflow:visible!important}#left,#right,#bar,#send,dialog,.acts,.go-plan,.start{display:none!important}
 html #log{overflow:visible!important;padding:0!important;height:auto!important}.msg pre{white-space:pre-wrap}:is(tr,pre,blockquote){break-inside:avoid}:is(h1,h2,h3,h4){break-after:avoid}}
 </style>
@@ -280,8 +282,8 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
 </div></dialog>
 <dialog id="skills" aria-labelledby="skills-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="skills-title" class="grow">Kỹ năng</h2><button type="button" id="skills-close">Đóng</button></div>
-  <p class="hint">Khi bạn chọn “Tự chọn kỹ năng”, AI đầu tiên nhận diện nhiệm vụ rồi lấy tối đa 2 kỹ năng phù hợp. Bước này dùng thêm một lượt gọi ngắn.</p>
-  <div class="row" style="padding:0"><button type="button" class="primary" id="starter">Tải bộ gợi ý</button><span class="hint" id="starter-hint"></span></div>
+  <p class="hint">Khi bạn chọn “Tự chọn kỹ năng”, AI thấy danh sách tên kỹ năng và tự mở cái phù hợp. Câu hỏi thường không tốn thêm lượt gọi nào.</p>
+  <div><h2>Gói theo ngành</h2><p class="hint" style="margin:2px 0 8px">Chỉ tải gói bạn cần: càng nhiều kỹ năng đang bật, mỗi tin càng tốn thêm token.</p><div id="packs"></div></div>
   <div><h2>Đã cài</h2><div id="installed"></div></div>
   <h2>Tìm thêm trên GitHub</h2>
   <p class="hint">Kỹ năng do người khác viết. Hãy xem nội dung trước khi cài. Ứng dụng chỉ lấy phần hướng dẫn, không tải hay chạy script.</p>
@@ -298,6 +300,7 @@ const $=id=>document.getElementById(id), NAMES={claude:'Claude',gpt:'GPT',gemini
 const saved=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 if(self!==top)document.querySelector('#left h1').hidden=true; // the app around the frame shows the title
 const ACCESS={read:'chỉ đọc',edit:'sửa tệp',run:'sửa và chạy lệnh'};
+let auto=!!saved('auto'),able=[];
 let workspace=null,pending=[],uploading=0;
 let current=null, drawn='', busy=false, timer=0, targets=saved('targets')||['claude'], models=saved('models')||{};
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
@@ -426,7 +429,7 @@ const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textCont
   ...(m.author==='user'&&m.text?[el('button',{type:'button',textContent:'Lưu làm mẫu',onclick:()=>saveSample(m)})]:[]),
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
 // The send button is live only when a message can go out, and says what is missing
-function ready(){const none=!document.querySelector('#picks input:checked');$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
+function ready(){const none=!document.querySelector('#picks input:checked');$('picks').classList.toggle('auto',auto);$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
   const box=$('text');box.style.height='auto';box.style.height=Math.max(60,box.scrollHeight)+'px'}
 // Replies while they are being written, one block each, below the finished messages
 function drawLive(view){
@@ -500,6 +503,7 @@ function draw(view){
   const broken=view.messages.at(-1);
   if(broken?.error&&!busy){const others=Object.keys(ART).filter(p=>p!==broken.author&&$('pick-'+p)&&!$('pick-'+p).disabled);
     if(others.length)log.append(el('div',{className:'go-plan'},el('small',{textContent:broken.kind==='limit'?NAMES[broken.author]+' đã hết lượt. Để AI khác làm tiếp:':'Để AI khác thử:'}),...others.map(p=>el('button',{type:'button',textContent:NAMES[p],onclick:guard(async()=>{busy=true;try{await api('/sessions/'+view.session.id+'/retry','POST',{provider:p})}catch(e){busy=false;throw e}await refresh()})}))))}
+  if(newRights===view.session.id&&!busy&&workspace)log.append(el('div',{className:'go-plan'},el('button',{type:'button',className:'primary',textContent:'Làm lại với quyền mới',onclick:()=>{$('text').value='Quyền hiện giờ là '+ACCESS[workspace.access]+'. Làm yêu cầu trước đó của tôi đi.';ready();$('send').requestSubmit()}}),el('small',{textContent:'Quyền mới có hiệu lực từ tin tiếp theo. Câu trả lời ở trên được viết theo quyền cũ.'})));
   if(!view.messages.length)log.append(startPage(view.rules));
   drawLive(view);
   if(busy||!$('status').textContent.startsWith('Đã'))$('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
@@ -516,7 +520,7 @@ const refresh=guard(async()=>{
   if(since)view.messages=[...known.messages.filter(m=>m.id<since),...view.messages];known={id,messages:view.messages};
   draw(view);clearTimeout(timer);if(was&&!busy)tellDone(view);
   if(!busy)sendNext(view);
-  if(busy)timer=setTimeout(refresh,Object.keys(view.live||{}).length?700:1500);else if(was){await listSessions();await listMemories()}
+  if(busy)timer=setTimeout(refresh,Object.keys(view.live||{}).length?350:900);else if(was){await listSessions();await listMemories()}
 });
 // The page around this one shows the notice: a framed page may not ask for that permission itself.
 const DONE={needs_human:'Đội agent cần bạn quyết định.',failed:'Có lỗi, chưa làm xong.',stopped:'Đã dừng.'};
@@ -582,7 +586,7 @@ function skillRow(s,box,...actions){
     el('p',{className:'hint'},el('a',{href:'https://github.com/'+s.repo+'/tree/'+s.commit+'/'+s.path.split('/').map(encodeURIComponent).join('/'),target:'_blank',rel:'noopener noreferrer',style:'color:inherit',textContent:s.repo})),more);
 }
 function showLibrary(all){
-  library=all;const keepValue=$('skill').value||saved('skill')||'auto';
+  library=all;drawPacks();const keepValue=$('skill').value||saved('skill')||'auto';
   $('skill').replaceChildren(new Option('Tự chọn kỹ năng','auto'),new Option('Không dùng kỹ năng','off'),...all.filter(s=>s.enabled).map(s=>new Option(s.name,s.id)));
   $('skill').value=keepValue;if(!$('skill').value)$('skill').value='auto';
   $('installed').replaceChildren(...all.map(s=>{
@@ -596,8 +600,11 @@ function countPicked(){const n=picked().length;$('pickbar').hidden=!n;$('picked'
 async function working(button,text,run){button.disabled=true;$('skills-status').textContent=text;try{await run()}finally{button.disabled=false}}
 $('skill').onchange=()=>keep('skill',$('skill').value);
 $('skills-open').onclick=()=>$('skills').showModal();$('skills-close').onclick=()=>$('skills').close();
-$('starter').onclick=skillGuard(()=>working($('starter'),'Đang tải từ GitHub…',async()=>{
-  const r=await api('/skills/starter','POST');showLibrary(r.skills);$('skills-status').textContent=r.problems.length?r.problems.join(' '):'Đã cài bộ gợi ý.'}));
+let packs=[];
+function drawPacks(){const have=new Set(library.map(s=>s.id));$('packs').replaceChildren(...packs.map(p=>{const got=p.ids.filter(i=>have.has(i)).length,all=got===p.ids.length;
+  const button=el('button',{type:'button',disabled:all,textContent:all?'Đã cài':got?'Tải nốt':'Tải gói',ariaLabel:'Tải gói '+p.name,onclick:skillGuard(()=>working(button,'Đang tải '+p.name+' từ GitHub…',async()=>{
+    const r=await api('/skills/starter','POST',{packs:[p.id]});showLibrary(r.skills);$('skills-status').textContent=r.problems.length?r.problems.join(' '):'Đã cài gói '+p.name+'.'}))});
+  return el('div',{className:'pack'},el('div',{className:'grow'},el('strong',{textContent:p.name}),el('small',{textContent:p.ids.length+' kỹ năng. '+p.about})),button)}))}
 $('browse').onsubmit=e=>{e.preventDefault();skillGuard(()=>working($('browse').querySelector('button'),'Đang tải danh sách…',async()=>{
   $('found').replaceChildren();countPicked();found=await api('/skills/browse','POST',{repo:$('repo').value.trim()});
   $('found').replaceChildren(...found.map((s,n)=>{const box=el('input',{type:'checkbox',onchange:countPicked});box.dataset.n=n;const row=skillRow(s,box,library.some(x=>x.id===s.id)?el('small',{textContent:'Đã cài'}):'');box.id='f-'+s.id;row.querySelector('label').htmlFor=box.id;return row}));
@@ -646,10 +653,14 @@ $('grant-path').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('grant-ad
 $('project-find').oninput=drawPlace;$('project-find').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
 // Each project remembers its last permission and commands
 const remembered=path=>(saved('places')||{})[path.toLowerCase()]||{access:'read',commands:[],checks:[]};
+let newRights='';
 async function openProject(path,access,commands,checks=remembered(path).checks||[]){
+  const before=workspace;
   const w=await api('/sessions/'+current+'/workspace','PUT',{path,access,commands,checks:access==='run'?checks:[]});
   keep('places',{...saved('places'),[w.path.toLowerCase()]:{access:w.access,commands:w.commands.length?w.commands:remembered(w.path).commands,checks:access==='run'?w.checks:remembered(w.path).checks||[]}});
-  await refresh();$('status').textContent='Đã mở dự án.';
+  // What was answered under other rights does not change by itself, so offer to ask again
+  newRights=before&&before.path===w.path&&before.access!==w.access&&$('log').querySelector('.msg')?current:'';drawn='';
+  await refresh();$('status').textContent=newRights?'Đã đổi quyền thành '+ACCESS[w.access]+'.':'Đã mở dự án.';
 }
 const chosen=()=>document.querySelector('[name=access]:checked').value, showCommands=()=>{$('commands-box').hidden=$('checks-box').hidden=chosen()!=='run'},lines=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean);
 document.querySelectorAll('[name=access]').forEach(b=>{b.onchange=showCommands});
@@ -756,12 +767,12 @@ function drawPlans(all){
     el('button',{type:'button',textContent:s.enabled?'Tạm dừng':'Chạy lại',onclick:sayPlans(async()=>drawPlans(await api('/schedules/'+s.id,'PATCH',{enabled:!s.enabled})))}),
     el('button',{type:'button',className:'del',textContent:'Xóa',onclick:sayPlans(async()=>drawPlans(await api('/schedules/'+s.id,'DELETE')))}))));
 }
-const planBody=()=>({targets,models,squad:['','plan'].includes($('squad').value)?'':$('squad').value,web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value});
+const planBody=()=>({targets:targets.length?targets:able,auto,models,squad:['','plan'].includes($('squad').value)?'':$('squad').value,web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value});
 const showPlans=guard(async()=>{drawPlans(await api('/schedules'));const how=planBody();$('plan-text').value=$('text').value.trim();$('plans-status').textContent='';
-  $('plan-how').textContent='Theo lựa chọn hiện tại ở ô chat: '+(how.targets.map(t=>NAMES[t]).join(', ')||'chưa chọn AI')+(how.squad?', cả đội':'')+(how.web?', có tìm trên web':', không tìm trên web')+'.';$('plans').showModal()});
+  $('plan-how').textContent='Theo lựa chọn hiện tại ở ô chat: '+(auto?'tự chọn AI':how.targets.map(t=>NAMES[t]).join(', ')||'chưa chọn AI')+(how.squad?', cả đội':'')+(how.web?', có tìm trên web':', không tìm trên web')+'.';$('plans').showModal()});
 $('plans-open').onclick=()=>showPlans();$('plans-close').onclick=()=>$('plans').close();
 $('plans-form').onsubmit=e=>{e.preventDefault();sayPlans(async()=>{const text=$('plan-text').value.trim(),how=planBody();
-  if(!text)throw Error('Hãy ghi việc cần làm.');if(!onDays.length)throw Error('Hãy chọn ít nhất một ngày.');if(!how.targets.length)throw Error('Hãy chọn ít nhất một AI ở ô chat.');
+  if(!text)throw Error('Hãy ghi việc cần làm.');if(!onDays.length)throw Error('Hãy chọn ít nhất một ngày.');if(!how.targets.length&&!auto)throw Error('Hãy chọn ít nhất một AI ở ô chat.');
   drawPlans(await api('/sessions/'+current+'/schedules','POST',{text,...how,days:onDays,time:$('plan-time').value}));if($('text').value.trim()===text){$('text').value='';ready()}$('plan-text').value='';$('plans-status').textContent='Đã đặt lịch.'})()};
 // A scheduled message starts by itself, so look now and then
 let ran=null;
@@ -801,7 +812,7 @@ $('find').oninput=guard(async()=>{
 $('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('sessions').querySelector('button')?.click()}};
 $('new').onclick=create;
 $('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
-const LEVELS={save:'AI suy nghĩ ngắn, gửi ít tin cũ hơn, đội agent bớt một lượt gọi. Hợp với phần lớn việc hằng ngày.',balanced:'Để mỗi AI tự chọn mức suy nghĩ, gửi thêm tin cũ.',deep:'AI suy nghĩ lâu và đọc nhiều tin cũ. Dùng cho việc khó, như lỗi phức tạp hay phân tích lớn.'};
+const LEVELS={save:'Nhanh nhất. AI suy nghĩ ngắn, tin cũ được rút gọn, đội agent bớt một lượt gọi. Claude dùng Sonnet nếu bạn chưa chọn model.',balanced:'Để mỗi AI tự chọn mức suy nghĩ, gửi thêm tin cũ.',deep:'AI suy nghĩ lâu và đọc nhiều tin cũ. Dùng cho việc khó, như lỗi phức tạp hay phân tích lớn.'};
 $('saving').value=LEVELS[saved('saving')]?saved('saving'):'save';$('saving').onchange=()=>{keep('saving',$('saving').value);$('saving-hint').textContent=LEVELS[$('saving').value]};$('saving').onchange();
 $('backup').checked=!!saved('backup');$('backup').onchange=()=>keep('backup',$('backup').checked);
 $('stop').onclick=guard(async()=>{await api('/sessions/'+current+'/cancel','POST');await refresh()});
@@ -896,10 +907,10 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   let text=$('text').value.trim(),skill=$('skill').value||'auto';
   const named=/^\/(\S+)\s*([\s\S]*)$/.exec(text),wantedSkill=named&&library.find(s=>s.enabled&&slug(s)===named[1].toLowerCase());
   if(wantedSkill){skill=wantedSkill.id;text=named[2];if(!text&&!pending.length)throw Error('Viết yêu cầu sau /'+named[1]+' rồi gửi.')}if(uploading)throw Error('Chờ tải tệp xong rồi gửi.');if(!text&&!pending.length)return;
-  if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
-  const body={text,files:pending,targets,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))};
+  if(!targets.length&&!auto)throw Error('Chọn ít nhất một AI để trả lời.');
+  const body={text,files:pending,targets:targets.length?targets:able,auto,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))};
   if(busy){queue.push({session:current,body});$('text').value='';pending=[];drawPending();ready();drawQueue();return}
-  busy=true;ready();
+  busy=true;newRights='';ready();
   try{await api('/sessions/'+current+'/messages','POST',body)}
   catch(err){busy=false;ready();throw err}
   $('text').value='';pending=[];drawPending();await refresh();
@@ -909,9 +920,13 @@ guard(async()=>{
   const providers=await api('/providers');
   targets=targets.filter(t=>providers.some(p=>p.id===t&&p.installed));
   if(!targets.length)targets=providers.filter(p=>p.installed).slice(0,1).map(p=>p.id);
+  able=providers.filter(p=>p.installed).map(p=>p.id);auto=auto&&able.length>0;
+  {const box=el('input',{type:'checkbox',id:'pick-auto',checked:auto,disabled:!able.length}),face=el('span',{});face.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.500-3M13.500 10L16 7h4M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/></svg>';
+   box.onchange=()=>{auto=box.checked;keep('auto',auto);ready();$('status').textContent=auto?'Ứng dụng chọn AI và model theo độ khó, rồi ghi lý do dưới tin của bạn.':''};
+   $('picks').append(el('span',{className:'pick auto',title:'Câu dễ dùng model nhanh, việc khó dùng model mạnh. Không tốn thêm lượt gọi'},el('label',{},box,face,'Tự chọn')))}
   for(const p of providers){
     const box=el('input',{type:'checkbox',id:'pick-'+p.id,checked:targets.includes(p.id),disabled:!p.installed});
-    box.onchange=()=>{targets=providers.map(x=>x.id).filter(id=>$('pick-'+id).checked);keep('targets',targets);ready();$('status').textContent=targets.length?'':'Chọn ít nhất một AI để trả lời.'};
+    box.onchange=()=>{if(auto){auto=false;keep('auto',false);$('pick-auto').checked=false;for(const x of providers)$('pick-'+x.id).checked=x.id===p.id}targets=providers.map(x=>x.id).filter(id=>$('pick-'+id).checked);keep('targets',targets);ready();$('status').textContent=targets.length?'':'Chọn ít nhất một AI để trả lời.'};
     const more=el('button',{type:'button',title:'Chọn model cho '+NAMES[p.id],ariaLabel:'Chọn model cho '+NAMES[p.id],onclick:()=>{enter('model');$('text').value='/model '+NAMES[p.id].toLowerCase()+' ';drawSlash()}});more.innerHTML='<svg class="more" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.500l6 6 6-6"/></svg>';
     $('picks').append(el('span',{className:'pick '+p.id,title:p.installed?'':'Chưa tìm thấy lệnh '+p.command},el('label',{},box,mascot(p.id),NAMES[p.id]+(p.installed?'':' (chưa cài)'),el('small',{id:'using-'+p.id})),...(p.installed?[more]:[])));
     const input=el('input',{type:'text',id:'model-'+p.id,value:models[p.id]||'',onchange:()=>{models[p.id]=input.value.trim();keep('models',models);showModels()}});input.setAttribute('list','list-'+p.id);
@@ -920,9 +935,8 @@ guard(async()=>{
   showModels();loadModels();
   squads=await api('/squads');$('squad').append(...squads.map(s=>el('option',{value:s.id,textContent:'Cả đội: '+s.name})));$('squad').value=saved('squad')||'';if($('squad').selectedIndex<0)$('squad').value='';
   showLibrary(await api('/skills'));
-  const {sources,starter}=await api('/skills/sources');
+  const {sources,packs:offered}=await api('/skills/sources');packs=offered;drawPacks();
   $('sources').append(...sources.map(s=>el('option',{value:s.repo,textContent:s.about})));
-  $('starter-hint').textContent=starter+' kỹ năng về lập trình, viết lách, thiết kế và marketing.';
   current=saved('current');await listSessions();await listMemories();
   if(current)await refresh();else await create();
   if(inOffice)window.parent.postMessage('ai-office:ready','*');

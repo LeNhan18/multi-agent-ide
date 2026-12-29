@@ -9,10 +9,10 @@
 .ide-mode .nav-foot b,.ide-mode .nav-foot p{display:none}
 .ide-mode .page-head{display:none}
 .ide-mode .ide-main{padding:0}
-.wb{--ed:#fff;--bar:#f6f7f7;--line:var(--border);--fg:var(--text-main);--dim:var(--text-muted);--on:var(--brand-tint);--acc:var(--brand-primary);--hov:var(--bg-hover);
+.wb{--ed:#fff;--bar:#f6f7fa;--line:var(--border);--fg:var(--text-main);--dim:var(--text-muted);--on:var(--brand-tint);--acc:var(--brand-primary);--hov:var(--bg-hover);
  --side:260px;--ai:400px;--panel:240px;
  height:100dvh;display:grid;grid-template:minmax(0,1fr) 26px/46px var(--side) minmax(0,1fr) auto;background:var(--ed);color:var(--fg);font-size:13.5px;position:relative;overflow:hidden}
-.wb.dark{--ed:#1e2227;--bar:#181b20;--line:#30363f;--fg:#dfe5ea;--dim:#9aa6b1;--on:#2a3a35;--acc:#7cc9a5;--hov:#262b32;color-scheme:dark}
+.wb.dark{--ed:#1e2227;--bar:#181b20;--line:#30363f;--fg:#dfe5ea;--dim:#9aa6b1;--on:#23324a;--acc:#7cb1ff;--hov:#262b32;color-scheme:dark}
 .wb.no-side{grid-template-columns:46px 0 minmax(0,1fr) auto}
 .wb [hidden]{display:none!important}
 .wb button{color:inherit;background:none;border:0;border-radius:6px;padding:4px 8px;font-weight:500;transform:none}
@@ -140,7 +140,7 @@ dialog.wb-dlg{border:1px solid var(--border);border-radius:12px;padding:20px;wid
 .wb-dlg form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .wb-dlg p{max-height:40vh;overflow:auto}
 .wb-dark dialog.wb-dlg{background:#262b32;color:#dfe5ea;border-color:#3a434d}.wb-dark .wb-dlg p{color:#a9b4be}.wb-dark .wb-dlg :is(input,button:not(.primary)){background:#1e2227;color:#dfe5ea;border-color:#3a434d}
-.ide-mode.wb-dark .ide-nav{background:#14171b;border-color:#30363f;color:#dfe5ea}.ide-mode.wb-dark .ide-nav .icon{color:#9aa6b1}.ide-mode.wb-dark .ide-nav button:hover:not([aria-pressed=true]){background:#262b32}.ide-mode.wb-dark .ide-nav button[aria-pressed=true]{background:#2a3a35}.ide-mode.wb-dark .ide-nav [aria-pressed=true] .icon{color:#7cc9a5}.ide-mode.wb-dark .nav-group{background:#30363f}
+.ide-mode.wb-dark .ide-nav{background:#14171b;border-color:#30363f;color:#dfe5ea}.ide-mode.wb-dark .ide-nav .icon{color:#9aa6b1}.ide-mode.wb-dark .ide-nav button:hover:not([aria-pressed=true]){background:#262b32}.ide-mode.wb-dark .ide-nav button[aria-pressed=true]{background:#23324a}.ide-mode.wb-dark .ide-nav [aria-pressed=true] .icon{color:#7cb1ff}.ide-mode.wb-dark .nav-group{background:#30363f}
 .wb-dlg h2{margin:0;font-size:17px}.wb-dlg p{margin:0;color:var(--text-muted);overflow-wrap:anywhere;white-space:pre-line}
 .wb-dlg .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 @media(max-width:860px){

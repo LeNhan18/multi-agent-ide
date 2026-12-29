@@ -97,8 +97,8 @@ function start() {
    lang.setDiagnosticsOptions({noSemanticValidation: true, noSuggestionDiagnostics: true});
    lang.setCompilerOptions({allowNonTsExtensions: true, allowJs: true, target: 99, module: 99, moduleResolution: 2, jsx: 1});
   }
-  monaco.editor.defineTheme('office', {base: 'vs', inherit: true, rules: [], colors: {'editor.background': '#ffffff', 'editorLineNumber.foreground': '#9aa7a0', 'editorLineNumber.activeForeground': '#14533e', 'editor.selectionBackground': '#cfe5da', 'editorCursor.foreground': '#14533e', 'focusBorder': '#4d9e77', 'editor.lineHighlightBackground': '#f4f7f5', 'editor.lineHighlightBorder': '#00000000'}});
-  monaco.editor.defineTheme('office-dark', {base: 'vs-dark', inherit: true, rules: [], colors: {'editor.background': '#1e2227', 'editor.lineHighlightBackground': '#262b32', 'editor.lineHighlightBorder': '#00000000', 'editorCursor.foreground': '#7cc9a5'}});
+  monaco.editor.defineTheme('office', {base: 'vs', inherit: true, rules: [], colors: {'editor.background': '#ffffff', 'editorLineNumber.foreground': '#9aa7a0', 'editorLineNumber.activeForeground': '#1b63e0', 'editor.selectionBackground': '#cfe5da', 'editorCursor.foreground': '#1b63e0', 'focusBorder': '#4d9e77', 'editor.lineHighlightBackground': '#f4f7f5', 'editor.lineHighlightBorder': '#00000000'}});
+  monaco.editor.defineTheme('office-dark', {base: 'vs-dark', inherit: true, rules: [], colors: {'editor.background': '#1e2227', 'editor.lineHighlightBackground': '#262b32', 'editor.lineHighlightBorder': '#00000000', 'editorCursor.foreground': '#7cb1ff'}});
   const options = {automaticLayout: true, fontFamily: 'Consolas, "Cascadia Code", ui-monospace, Menlo, monospace', scrollBeyondLastLine: false, smoothScrolling: true, padding: {top: 8}, fixedOverflowWidgets: true, bracketPairColorization: {enabled: true}, inlineSuggest: {enabled: true}, stickyScroll: {enabled: true}};
   code = monaco.editor.create(by('wb-code'), {...options, model: null});
   differ = monaco.editor.createDiffEditor(by('wb-diff'), {...options, originalEditable: false, renderSideBySide: innerWidth > 900});
@@ -608,7 +608,7 @@ const loadLog = guard(async node => { const {commits} = await get('log'); node.l
 
 /* ---------- Terminals ---------- */
 const terms = new Map(), early = new Map(); let shownTerm = null, panelView = 'term';
-const termTheme = () => prefs.dark ? {background: '#1e2227', foreground: '#dfe5ea', cursor: '#7cc9a5', selectionBackground: '#3d4b57'} : {background: '#ffffff', foreground: '#1d2723', cursor: '#14533e', selectionBackground: '#cfe5da', black: '#1d2723', red: '#b42318', green: '#187a45', yellow: '#8a5a00', blue: '#1f5fb8', magenta: '#8a3fa0', cyan: '#0f7285', white: '#6b7772', brightBlack: '#6b7772', brightRed: '#d92d20', brightGreen: '#1f9d62', brightYellow: '#a86f00', brightBlue: '#2f74d0', brightMagenta: '#a653bd', brightCyan: '#168aa0', brightWhite: '#3a4642'};
+const termTheme = () => prefs.dark ? {background: '#1e2227', foreground: '#dfe5ea', cursor: '#7cb1ff', selectionBackground: '#3d4b57'} : {background: '#ffffff', foreground: '#151c28', cursor: '#1b63e0', selectionBackground: '#cfe5da', black: '#151c28', red: '#b42318', green: '#187a45', yellow: '#8a5a00', blue: '#1f5fb8', magenta: '#8a3fa0', cyan: '#0f7285', white: '#6b7772', brightBlack: '#6b7772', brightRed: '#d92d20', brightGreen: '#1f9d62', brightYellow: '#a86f00', brightBlue: '#2f74d0', brightMagenta: '#a653bd', brightCyan: '#168aa0', brightWhite: '#3a4642'};
 const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 function attach({id, title}) {
  const host = el('div'), view = new window.Terminal({fontFamily: 'Consolas, "Cascadia Mono", ui-monospace, monospace', fontSize: prefs.size - 1, theme: termTheme(), scrollback: 5000, allowProposedApi: true}), fit = new window.FitAddon();

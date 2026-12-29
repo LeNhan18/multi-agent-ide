@@ -27,6 +27,7 @@ class Plan(BaseModel):
     web: bool = False
     backup: bool = False
     saving: Saving = "save"
+    auto: bool = False
     days: list[int] = Field(min_length=1, max_length=7)  # 0 is Monday
     time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -99,7 +100,7 @@ class Schedules:
                            (next_time(one.plan, now).isoformat(), now.isoformat(timespec="seconds"), one.id))
             try:
                 p = one.plan
-                hub.send(one.session_id, p.text, p.targets, p.models, squad=p.squad, web=p.web, backup=p.backup, saving=p.saving)
+                hub.send(one.session_id, p.text, p.targets, p.models, squad=p.squad, web=p.web, backup=p.backup, saving=p.saving, auto=p.auto)
                 sent += 1
             except Exception as exc:  # one broken schedule must not stop the others
                 log.exception("schedule %s failed", one.id)
