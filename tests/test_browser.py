@@ -1,4 +1,6 @@
 """The browser an assistant uses, against real pages in a real Chrome or Edge."""
+import asyncio
+import base64
 import shutil
 import sys
 import threading
@@ -110,6 +112,34 @@ def test_secrets_and_message_boxes(window, site):
     with pytest.raises(NeedsYes):  # Enter in a field of a form that is not a search
         window.do("c", [{"type": number(page, "Họ tên"), "text": "x"}, {"key": "Enter"}])
     assert window.shot("c").startswith(b"\x89PNG")
+
+
+async def test_the_page_is_shown_and_used_inside_the_app(window, site):
+    assert await window.look("none") is None and window.site("none") == ""
+    page = await asyncio.to_thread(window.open, "p", site + "/contact")
+    assert window.site("p") == site + "/contact"
+    await window.act("p", {"kind": "size", "width": 900, "height": 700})
+    seen = await window.look("p")
+    assert base64.b64decode(seen["image"]).startswith(b"\xff\xd8") and seen["title"] == "Liên hệ" and (seen["width"], seen["height"]) == (900, 700)
+    still = await window.look("p", seen["n"] + 10**6)  # nothing newer: no picture is sent again
+    assert still["image"] == ""
+
+    async def spot(css):
+        async def where():
+            box = await (await (await window._tab("p")).query_selector(css)).bounding_box()
+            return {"x": (box["x"] + box["width"] / 2) / 900, "y": (box["y"] + box["height"] / 2) / 700}
+        return await asyncio.to_thread(window._run, where())
+    await window.act("p", {"kind": "click", **await spot("input:not([type=password])")})
+    await window.act("p", {"kind": "text", "text": "Trà ô long"})
+    await window.act("p", {"kind": "key", "text": "Backspace"})
+    assert "Trà ô lon" in await asyncio.to_thread(window.read, "p")
+    assert "cửa sổ riêng" in await window.act("p", {"kind": "click", **await spot("select")})
+    await asyncio.to_thread(window.do, "p", [{"type": number(page, "Họ tên"), "text": "Nhân"}])
+    assert 0 < (await window.look("p"))["mark"]["x"] < 1  # where the assistant typed
+    with pytest.raises(BrowserError, match="chính AI Office"):
+        await window.act("p", {"kind": "go", "text": "http://127.0.0.1:8000/chat"})
+    await window.act("p", {"kind": "close"})
+    assert await window.look("p") is None and window.site("p") == ""
 
 
 def test_addresses():

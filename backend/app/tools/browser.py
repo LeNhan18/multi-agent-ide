@@ -1,4 +1,4 @@
-"""A real browser window that an assistant can use while the user watches.
+"""A real browser window that an assistant can use while the user watches, inside AI Office or in the window itself.
 
 It drives the installed Edge or Chrome with a profile of its own, so the user's everyday browser stays out of reach.
 Pages are given to the assistant as text with numbered elements, which costs far less than pictures. What sends, buys,
@@ -7,10 +7,13 @@ deletes or agrees waits for the user's yes, and passwords and card numbers are t
 from __future__ import annotations
 
 import asyncio
+import base64
+import contextlib
 import os
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -23,11 +26,27 @@ T = TypeVar("T")
 PAGE_CHARS = 6_000   # of a page in one result
 MAX_STEPS = 12
 MAX_TABS = 8
+AWAY = -32_000  # where the window waits while its picture is shown inside AI Office
+SIZE = (1280, 900)
 KEYS = {"Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown"}
 
 
 class BrowserError(ValueError):
     """The message is shown to the user and to the assistant."""
+
+
+class Picture:
+    """What one tab looks like now. The browser sends a new picture only when something on the page changed."""
+
+    def __init__(self, page: Page) -> None:
+        self.page, self.session, self.n, self.data = page, None, 0, b""
+        self.width, self.height = SIZE
+        self.new, self.asked = asyncio.Event(), time.monotonic()
+
+    def put(self, data: bytes) -> None:
+        if data != self.data:
+            self.data, self.n = data, time.time_ns() // 1_000_000  # never repeats, also not in the next picture of this chat
+            self.new.set()
 
 
 class NeedsYes(Exception):
@@ -154,6 +173,9 @@ class Browser:
         self._said: list[str] = []  # what the page's own message boxes said
         self._yes = False  # the user allowed the step that is running
         self._turn: asyncio.Lock | None = None
+        self._pictures: dict[str, Picture] = {}
+        self._marks: dict[str, dict] = {}  # where the assistant pressed last
+        self._shown = False  # the window is on the screen, not only its picture
 
     # ------------------------------------------------------------- for other threads
     def open(self, chat: str, url: str) -> str:
@@ -170,6 +192,24 @@ class Browser:
 
     def shot(self, chat: str) -> bytes:
         return self._run(self._shot(chat))
+
+    # ------------------------------------------------------------- for the picture inside AI Office
+    def site(self, chat: str) -> str:
+        """Address of the chat's tab, or "" without one."""
+        page = self._tabs.get(chat)
+        return "" if page is None or page.is_closed() or page.url == "about:blank" else page.url
+
+    async def look(self, chat: str, after: int = 0) -> dict | None:
+        """The tab as a picture newer than ``after``, or without one when nothing changed for a few seconds. None: no tab.
+
+        It does not wait for a step that is running, so the user sees that step happen."""
+        return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(self._look(chat, after), self._loop)) if self._loop and self.site(chat) else None
+
+    async def act(self, chat: str, what: dict) -> str:
+        """Something the user did themselves in the picture. Returns what they should know, if anything."""
+        if not self._loop:
+            raise BrowserError("Trang này đã đóng.")
+        return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(self._one(self._act(chat, what)), self._loop))
 
     def close(self) -> None:
         if self._loop:
@@ -217,7 +257,8 @@ class Browser:
             try:
                 context = await self._driver.chromium.launch_persistent_context(
                     str(self.profile), headless=hidden, accept_downloads=False, timeout=45_000,
-                    **({"viewport": {"width": 1280, "height": 900}} if hidden else {"no_viewport": True}), **way)
+                    **({"viewport": {"width": SIZE[0], "height": SIZE[1]}} if hidden else
+                       {"no_viewport": True, "args": [f"--window-position={AWAY},{AWAY}", f"--window-size={SIZE[0]},{SIZE[1]}"]}), **way)
                 break
             except Error as exc:
                 why = why or str(exc)
@@ -225,7 +266,7 @@ class Browser:
             if re.search(r"ProcessSingleton|already in use|existing browser session", why):
                 raise BrowserError("Cửa sổ trình duyệt của AI Office còn mở từ lần trước. Hãy đóng nó rồi thử lại.")
             raise BrowserError("Không mở được trình duyệt. Máy cần có Microsoft Edge hoặc Google Chrome.")
-        self._context = context
+        self._context, self._shown = context, False
         context.set_default_timeout(8_000)
         context.on("close", lambda *_: self._gone())
         await context.route(lambda url: is_own(url), lambda route: route.abort())
@@ -234,6 +275,8 @@ class Browser:
     def _gone(self) -> None:
         self._context = None
         self._tabs.clear()
+        self._pictures.clear()
+        self._marks.clear()
 
     async def _close(self) -> None:
         if self._context:
@@ -352,6 +395,7 @@ class Browser:
                 raise BrowserError("Chọn tệp để tải lên là việc của người dùng.")
             if risky(about):
                 raise await self._ask(page, handle, about, {"click": step["click"]})
+            await self._mark(chat, page, handle)
             await handle.click()
             return f"Đã bấm “{about['name'][:80]}”."
         if "type" in step or "choose" in step:
@@ -364,6 +408,7 @@ class Browser:
                 return f"Đã chọn “{text[:80]}”."
             if not about["field"]:
                 raise BrowserError("Chỗ này không phải ô để điền.")
+            await self._mark(chat, page, handle)
             await handle.fill(text)
             return f"Đã điền “{about['name'][:80]}”."
         if "key" in step:
@@ -415,6 +460,122 @@ class Browser:
             self._yes = False
         now, said, self._said = self._tabs.get(chat, page), self._said, []
         return "\n".join([f"Đã bấm {request['press']} “{request['label'] or 'không tên'}” trên {request['site']}. Trang hiện giờ: {(await now.title())[:150] or now.url[:200]}.", *said])
+
+    # ------------------------------------------------------------- the picture
+    async def _look(self, chat: str, after: int) -> dict | None:
+        page = self._tabs.get(chat)
+        if page is None or page.is_closed():
+            return None
+        picture = self._pictures.get(chat)
+        if picture is None or picture.page is not page:
+            if picture:
+                await self._stop(picture)
+            picture = self._pictures[chat] = Picture(page)
+            await self._film(picture)
+        picture.asked = time.monotonic()
+        if picture.n <= after:
+            picture.new.clear()
+            try:
+                await asyncio.wait_for(picture.new.wait(), 3 if picture.n else 1)
+            except TimeoutError:  # nothing moved, or this tab is behind another one and is not drawn: look once
+                with contextlib.suppress(Exception):
+                    picture.put(await page.screenshot(type="jpeg", quality=60, scale="css", timeout=4_000))
+        with contextlib.suppress(Exception):
+            picture.width, picture.height = await asyncio.wait_for(page.evaluate("[innerWidth, innerHeight]"), 1)
+        title = ""
+        with contextlib.suppress(Exception):
+            title = await asyncio.wait_for(page.title(), 1)
+        return {"n": picture.n, "url": page.url[:2000], "title": title[:150], "width": picture.width, "height": picture.height, "shown": self._shown,
+                "mark": self._marks.get(chat), "image": base64.b64encode(picture.data).decode() if picture.n > after else ""}
+
+    async def _film(self, picture: Picture) -> None:
+        async def frame(event: dict) -> None:
+            picture.put(base64.b64decode(event["data"]))
+            if time.monotonic() - picture.asked > 15:  # nobody is watching
+                await self._stop(picture)
+                return
+            await asyncio.sleep(0.12)  # at most eight a second
+            with contextlib.suppress(Exception):
+                await picture.session.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+
+        with contextlib.suppress(Exception):  # without it, single pictures are taken
+            picture.session = await picture.page.context.new_cdp_session(picture.page)
+            picture.session.on("Page.screencastFrame", lambda event: asyncio.ensure_future(frame(event)))
+            await picture.session.send("Page.startScreencast", {"format": "jpeg", "quality": 60, "maxWidth": 1600, "maxHeight": 1600})
+
+    async def _stop(self, picture: Picture) -> None:
+        for chat in [c for c, p in self._pictures.items() if p is picture]:
+            del self._pictures[chat]
+        if picture.session:
+            with contextlib.suppress(Exception):
+                await picture.session.detach()
+
+    async def _mark(self, chat: str, page: Page, handle: ElementHandle) -> None:
+        """Remember where the assistant presses or types, to point at it in the picture."""
+        with contextlib.suppress(Exception):
+            await handle.scroll_into_view_if_needed(timeout=2_000)
+            box, size = await handle.bounding_box(), await page.evaluate("[innerWidth, innerHeight]")
+            if box:
+                self._marks[chat] = {"id": time.time_ns() // 1_000_000, "x": (box["x"] + min(box["width"] / 2, 200)) / size[0], "y": (box["y"] + box["height"] / 2) / size[1]}
+
+    async def _act(self, chat: str, what: dict) -> str:
+        page = await self._tab(chat)
+        kind = what["kind"]
+        if kind == "close":
+            await page.close()
+            self._tabs.pop(chat, None)
+        elif kind == "window":
+            await self._place(page, not self._shown)
+        elif kind == "size":
+            await self._fit(page, what["width"], what["height"])
+        elif kind == "go":
+            await page.goto(check_url(what["text"]), wait_until="domcontentloaded", timeout=30_000)
+        elif kind == "back":
+            await page.go_back(wait_until="domcontentloaded")
+        elif kind == "reload":
+            await page.reload(wait_until="domcontentloaded")
+        elif kind == "text":
+            await page.keyboard.insert_text(what["text"])
+        elif kind == "key":
+            await page.keyboard.press(what["text"])
+        else:
+            width, height = await page.evaluate("[innerWidth, innerHeight]")
+            x, y = what["x"] * width, what["y"] * height
+            if kind == "scroll":
+                await page.mouse.move(x, y)
+                await page.mouse.wheel(0, what["y2"])
+            elif await page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return !!e && (e.tagName === 'SELECT' || e.matches('input[type=file]')) }", [x, y]):
+                return "Danh sách chọn và nút chọn tệp chỉ mở được trong cửa sổ riêng. Bấm Mở cửa sổ riêng."
+            else:
+                await page.mouse.click(x, y)
+        said, self._said = self._said, []
+        return "\n".join(said)
+
+    async def _fit(self, page: Page, width: int, height: int) -> None:
+        """Give the page the shape of the panel that shows it. The window on the screen is the user's to size."""
+        if self._shown:
+            return
+        if page.viewport_size:
+            await page.set_viewport_size({"width": width, "height": height})
+            return
+        frame = await page.evaluate("[outerWidth - innerWidth, outerHeight - innerHeight]")  # borders, tabs and address bar
+        await self._bounds(page, {"width": width + max(frame[0], 0), "height": height + max(frame[1], 0)})
+
+    async def _bounds(self, page: Page, bounds: dict) -> None:
+        session = await page.context.new_cdp_session(page)
+        try:
+            window = (await session.send("Browser.getWindowForTarget"))["windowId"]
+            await session.send("Browser.setWindowBounds", {"windowId": window, "bounds": {"windowState": "normal"}})
+            await session.send("Browser.setWindowBounds", {"windowId": window, "bounds": bounds})
+        finally:
+            await session.detach()
+
+    async def _place(self, page: Page, shown: bool) -> None:
+        """Bring the real window to the screen, or put it away again."""
+        await self._bounds(page, {"left": 80 if shown else AWAY, "top": 40 if shown else AWAY, "width": SIZE[0], "height": SIZE[1]})
+        if shown:
+            await page.bring_to_front()
+        self._shown = shown
 
     async def _shot(self, chat: str) -> bytes:
         page = await self._tab(chat)

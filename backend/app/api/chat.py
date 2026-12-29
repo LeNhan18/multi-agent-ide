@@ -11,7 +11,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 from backend.app.chat import decide, project
 from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Provider, executable
@@ -24,6 +24,7 @@ from backend.app.chat.runs import Run, RunEvent, Saving, Squad, Usage, squads
 from backend.app.chat.workspace import ConflictError, DraftView, FileSides, Grant, Workspace, WorkspaceError, pick_folder
 from backend.app.chat.worklog import Work
 from backend.app.tools import connectors, desktop, notion
+from backend.app.tools.browser import BrowserError
 from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
 from backend.app.tools.office import OfficeError
@@ -32,6 +33,7 @@ PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-cha
 TEMPLATES = Path(project.__file__).with_name("templates.json")
 # The Workflow Lab shows this page in a frame; no other site may.
 FRAME_POLICY = f"frame-ancestors 'self' http://127.0.0.1:{int(os.environ.get('WORKFLOW_LAB_PORT') or 8080)}"
+SITE_KEYS = {"Enter", "Backspace", "Delete", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Control+a"}
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -182,6 +184,23 @@ class RunView(BaseModel):
     events: list[RunEvent]
 
 
+class SiteRequest(BaseModel):
+    kind: Literal["click", "scroll", "text", "key", "go", "back", "reload", "window", "size", "close"]
+    text: str = Field(default="", max_length=5000)
+    x: float = Field(default=0, ge=0, le=1)
+    y: float = Field(default=0, ge=0, le=1)
+    y2: float = Field(default=0, ge=-5000, le=5000)  # how far to scroll
+    width: int = Field(default=1280, ge=500, le=2000)
+    height: int = Field(default=900, ge=400, le=2000)
+
+    @field_validator("text")
+    @classmethod
+    def _key(cls, value: str, info: ValidationInfo) -> str:
+        if info.data.get("kind") == "key" and value not in SITE_KEYS:
+            raise ValueError("unknown key")
+        return value
+
+
 class SessionView(BaseModel):
     session: Session
     messages: list[Message]
@@ -195,6 +214,7 @@ class SessionView(BaseModel):
     doings: dict[Provider, dict] = Field(default_factory=dict)  # what each assistant has done so far in this answer
     actions: list[Action] = Field(default_factory=list)  # writes waiting for the user's yes
     work: Work = Field(default_factory=Work)  # goal, plan, decisions and what was done
+    site: str = ""  # address of the page the assistants have open for this chat
     run: Run | None = None
     doing: RunEvent | None = None  # newest event of a run that is still going
 
@@ -218,6 +238,11 @@ async def page() -> FileResponse:
 @page_router.get("/chat/review.js", include_in_schema=False)
 async def review_script() -> FileResponse:
     return FileResponse(PAGE.with_name("review.js"), headers={"Cache-Control": "no-cache"}, media_type="text/javascript")
+
+
+@page_router.get("/chat/site.js", include_in_schema=False)
+async def site_script() -> FileResponse:
+    return FileResponse(PAGE.with_name("site.js"), headers={"Cache-Control": "no-cache"}, media_type="text/javascript")
 
 
 @page_router.get("/chat/vendor/{name:path}", include_in_schema=False)
@@ -317,7 +342,22 @@ async def read_session(since: int = 0, session: Session = Depends(known), chat: 
                        doings={p: chat.runs.trail(run.id, p, chat.began(run, events, p)) for p in waiting}
                        if events and not run.squad and not (run.team and events[-1].role != len(run.team) - 1) else {},
                        team=chat.team(run, events) if events and (run.team or run.squad) else [],
-                       actions=chat.store.actions(session.id), work=chat.work.get(session.id), run=run, doing=events[-1] if events else None)
+                       actions=chat.store.actions(session.id), site=connectors.window().site(session.id), work=chat.work.get(session.id), run=run, doing=events[-1] if events else None)
+
+
+@router.get("/sessions/{session_id}/site")
+async def see_site(after: int = 0, session: Session = Depends(known)) -> dict | None:
+    """The page the assistants use, as a picture. Waits a moment for a newer one than ``after``."""
+    return await connectors.window().look(session.id, after)
+
+
+@router.post("/sessions/{session_id}/site")
+async def use_site(body: SiteRequest, session: Session = Depends(known)) -> dict[str, str]:
+    """What the user presses or types in that picture themselves."""
+    try:
+        return {"note": await connectors.window().act(session.id, body.model_dump())}
+    except BrowserError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/sessions/{session_id}/actions/{action_id}", status_code=204)
