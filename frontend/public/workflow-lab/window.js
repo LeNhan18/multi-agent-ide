@@ -17,19 +17,27 @@
   overlay.addEventListener('change', show); show();
   const tell = (text, label, act) => {
     const box = document.createElement('dialog'), p = document.createElement('p'), row = document.createElement('div');
-    p.style.cssText = 'max-width:46ch;margin:0 0 16px;line-height:1.55;white-space:pre-line'; p.textContent = text; row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+    p.style.cssText = 'max-width:48ch;margin:0 0 16px;line-height:1.55;white-space:pre-line'; p.textContent = text; row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
     const make = (name, main, run) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = name; if (main) b.className = 'primary'; b.onclick = () => { box.close(); run?.(); }; row.append(b); };
     make(label ? 'Để sau' : 'Đã hiểu', !label); if (label) make(label, true, act);
-    box.style.cssText = 'padding:20px 22px;border:1px solid var(--border);border-radius:12px'; box.append(p, row); box.onclose = () => box.remove(); document.body.append(box); box.showModal();
+    box.style.cssText = 'padding:20px 22px;border:1px solid var(--border);border-radius:12px'; box.append(p, row); box.onclose = () => box.remove(); document.body.append(box); box.showModal(); return box;
   };
-  const HIDE = 'Trong cửa sổ AI Office vừa cài, bấm mũi tên ⌃ (Ẩn thanh tiêu đề) cạnh nút thu nhỏ. Chỉ cần làm một lần.';
-  button.onclick = async () => {
-    if (ask) { const now = ask; ask = null; await now.prompt(); if ((await now.userChoice).outcome === 'accepted') tell(HIDE); return; }
-    const app = matchMedia('(display-mode: standalone)').matches;
-    if (!wanted && app) { // this kind of window cannot install by itself, a normal tab can
-      tell('Muốn bỏ hẳn thanh trên cùng thì cài AI Office thành ứng dụng.\n1. Một thẻ trình duyệt sẽ mở ra, bấm Cài đặt.\n2. ' + HIDE + '\nNếu bạn đã cài rồi thì chỉ cần làm bước 2.', 'Mở trình duyệt', () => window.open('/workflow-lab/?install=1', '_blank', 'noopener')); return;
-    }
-    tell('Mở menu ⋯ hoặc ⋮ của trình duyệt, tìm mục cài trang này thành ứng dụng. ' + HIDE);
+  const LATER = 'Từ lần sau, run.bat tự mở AI Office trong cửa sổ này. Muốn bỏ hẳn thanh trên cùng thì bấm mũi tên ⌃ cạnh nút thu nhỏ.';
+  const install = async () => {
+    const now = ask; ask = null; await now.prompt();
+    if ((await now.userChoice).outcome === 'accepted') tell(LATER);
   };
-  if (wanted) addEventListener('beforeinstallprompt', () => tell('Cài AI Office thành ứng dụng để bỏ thanh tiêu đề trên cùng.', 'Cài đặt', () => button.onclick()), {once: true});
+  // The browser allows installing only after the page has been open for a little while, so the button waits for it
+  const offer = () => {
+    const box = tell('Cài AI Office thành ứng dụng trên máy\nThanh tiêu đề sẽ trùng màu với app và có biểu tượng riêng. Dữ liệu vẫn giữ nguyên, muốn gỡ lúc nào cũng được.', 'Cài đặt', install);
+    const go = box.querySelector('.primary'), note = document.createElement('small'), ready = () => { go.disabled = !ask; note.hidden = Boolean(ask); };
+    note.style.cssText = 'display:block;margin:-6px 0 14px;color:var(--muted,#596476)'; note.textContent = 'Trình duyệt đang chuẩn bị, chờ khoảng nửa phút. Hoặc bấm biểu tượng cài ở cuối thanh địa chỉ.';
+    box.firstChild.after(note); ready(); addEventListener('beforeinstallprompt', ready); addEventListener('appinstalled', () => box.open && box.close());
+  };
+  button.onclick = () => {
+    if (ask) return install();
+    if (!wanted && matchMedia('(display-mode: standalone)').matches) { window.open('/workflow-lab/?install=1', '_blank', 'noopener'); return; } // this kind of window cannot install by itself, a normal tab can
+    offer();
+  };
+  if (wanted) offer();
 }

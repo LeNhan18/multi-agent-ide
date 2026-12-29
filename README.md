@@ -102,7 +102,7 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Keep going at a limit.** When one AI has used up its allowance, buttons under the error let another one take over, without asking again. Tick **Tự chuyển AI khi hết lượt** (Switch AI at a limit) in the memory panel to have that happen by itself, also for scheduled work. The other AI then receives the conversation.
 
-**Drop the title bar.** The window icon at the bottom left installs AI Office as an app from Edge or Chrome. In the new window, click the small arrow beside the minimise button once to hide the title bar. `run.bat` then opens that app.
+**Install it as an app.** Edge and Chrome paint the title bar of an ordinary window in a colour of their own. Installed as an app, AI Office gets a title bar in its own colour. The first time `run.bat` opens AI Office it offers this: wait until **Cài đặt** (Install) becomes active, click it and confirm. Later, use **Cài thành ứng dụng** (Install as an app) at the bottom of the menu. From then on `run.bat` opens the app. To hide the bar altogether, click the small arrow beside the minimise button once.
 
 **Pick up where the work stopped.** For work of several steps the AIs keep a **Sổ công việc** (Work log) beside the chat: the goal, the plan and its progress, your rules, decisions with their reasons, files made, recent tool results and the next action. Every AI reads it in every message, so you can switch AI or come back days later. You can tick steps, add rules and remove entries. **Làm tiếp** (Go on) above the text box starts the next action.
 
