@@ -77,14 +77,17 @@ exit /b 0
 
 # PYTHON_LAUNCHER
 # The batch section exits before this code. Its Python command runs the launcher.
+import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from urllib.request import ProxyHandler, Request, build_opener
 import webbrowser
@@ -187,6 +190,49 @@ def setup():
         print(f"Đang cài {name}...", flush=True)
         install(installer)
         print(f"{name}: " + ("đã cài." if shutil.which(command) else "chưa cài được, lần chạy sau sẽ thử lại."), flush=True)
+
+
+def make_program():
+    """Build AI Office.exe with the compiler that is part of Windows. Without it run.bat still does everything."""
+    root = Path(os.environ.get("WINDIR", "C:/Windows")) / "Microsoft.NET"
+    compiler = next((c for f in ("Framework64", "Framework") if (c := root / f / "v4.0.30319" / "csc.exe").exists()), None)
+    source, icon, program, stamp = Path("launcher/AIOffice.cs"), Path("launcher/icon.ico"), Path("AI Office.exe"), LOCAL / "program-stamp"
+    if os.name != "nt" or compiler is None:
+        return
+    try:
+        old = Path("AI Office.old.exe")
+        old.unlink(missing_ok=True)
+        version = hashlib.sha256(source.read_bytes() + icon.read_bytes()).hexdigest()
+        if program.exists() and stamp.exists() and stamp.read_text() == version:
+            return
+        made = LOCAL / "AI Office.exe"
+        done = subprocess.run([compiler, "/nologo", "/target:winexe", "/optimize", "/codepage:65001", f"/out:{made}", f"/win32icon:{icon}",
+                               "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Core.dll", str(source)],
+                              capture_output=True, text=True, errors="replace")
+        if done.returncode:
+            print("Chưa tạo được AI Office.exe:", (done.stdout + done.stderr).strip()[-600:], flush=True)
+            return
+        if program.exists():
+            program.replace(old)  # works while it runs; the new one is used from the next start
+        made.replace(program)
+        stamp.write_text(version)
+        subprocess.run([str(program.resolve()), "--register"], timeout=30)
+        print("Đã tạo AI Office.exe. Từ lần sau chỉ cần bấm đúp tệp đó, không cần mở run.bat.", flush=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Chưa tạo được AI Office.exe: {error}. run.bat vẫn dùng được như cũ.", flush=True)
+
+
+def stop_with_parent():
+    """AI Office.exe holds the other end of our input. When it closes that, or dies, stop as with Ctrl+C."""
+    try:
+        while os.read(0, 1024):
+            pass
+    except OSError:
+        pass
+    if os.name == "nt":
+        os.kill(0, signal.CTRL_C_EVENT)  # everyone in this hidden console
+    else:
+        signal.raise_signal(signal.SIGINT)
 
 
 def show_sign_ins(backend_url):
@@ -353,33 +399,48 @@ def main():
         frontend_url = f"http://{HOST}:{frontend_port}/workflow-lab/"
         if already_running(backend_url, frontend_url):
             print("AI Office đang chạy sẵn. Mở lại cửa sổ của nó.", flush=True)
-            open_window(frontend_url)
+            if os.getenv("AI_OFFICE_NO_BROWSER") != "1":
+                open_window(frontend_url + os.getenv("AI_OFFICE_PAGE", ""))
             return 0
+        if os.getenv("AI_OFFICE_OPEN_ONLY") == "1":
+            return 1
         available_port(backend_port)
         available_port(frontend_port)
         LOCAL.mkdir(exist_ok=True)
-        if os.getenv("AI_OFFICE_NO_SETUP") != "1":
+        hidden = os.getenv("AI_OFFICE_HIDDEN") == "1"  # started by AI Office.exe, without a window to ask anything in
+        if hidden:
+            refresh_path()
+            if not node_ready():
+                return 3  # AI Office.exe then opens the setup in a window
+        elif os.getenv("AI_OFFICE_NO_SETUP") != "1":
             setup()
+        make_program()
+        if os.getenv("AI_OFFICE_SETUP_ONLY") == "1":
+            return 0
+        quiet = {"stdin": subprocess.DEVNULL} if hidden else {}
         env = local_environment(backend_port)
         with (LOCAL / "backend.log").open("w", encoding="utf-8") as log:
             backend = subprocess.Popen(
                 [sys.executable, "-m", "uvicorn", "backend.app.main:app",
                  "--host", HOST, "--port", str(backend_port)],
-                env=env, stdout=log, stderr=subprocess.STDOUT,
+                env=env, stdout=log, stderr=subprocess.STDOUT, **quiet,
             )
         processes.append(backend)
         wait_for_server(backend, backend_url + "/health", "Backend")
         frontend = subprocess.Popen(
-            [shutil.which("node") or "node", "frontend/workflow-lab-server/local.mjs"], env=env,
+            [shutil.which("node") or "node", "frontend/workflow-lab-server/local.mjs"], env=env, **quiet,
         )
         processes.append(frontend)
+        if hidden:
+            threading.Thread(target=stop_with_parent, daemon=True).start()
         wait_for_server(frontend, frontend_url, "Frontend")
         print("Tài khoản AI:", flush=True)
         if not show_sign_ins(backend_url):
             frontend_url += "#accounts"
             print("Trang Kết nối sẽ mở. Bấm Đăng nhập ở AI bạn muốn dùng.", flush=True)
         print(f"AI Office đã sẵn sàng: {frontend_url}", flush=True)
-        print("Giữ cửa sổ này trong lúc dùng. Nhấn Ctrl+C để tắt.", flush=True)
+        if not hidden:
+            print("Giữ cửa sổ này trong lúc dùng. Nhấn Ctrl+C để tắt.", flush=True)
         if os.getenv("AI_OFFICE_NO_BROWSER") != "1":
             open_window(frontend_url)
         while True:

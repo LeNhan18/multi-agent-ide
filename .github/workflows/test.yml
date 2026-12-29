@@ -67,4 +67,17 @@ jobs:
           Get-Content out.log, err.log
           if ($code -ne 0 -and (Test-Path .ai-office/backend.log)) { Get-Content .ai-office/backend.log -Tail 60 }
           taskkill /PID $app.Id /T /F | Out-Null
+          if ($code -ne 0) { exit $code }
+          # The program run.bat made: starts the same thing without a window, and stops all of it again
+          $exe = Join-Path $folder "AI Office.exe"
+          if (-not (Test-Path $exe)) { Write-Error "AI Office.exe was not made"; exit 1 }
+          Start-Process "ai-office:start"
+          node frontend/workflow-lab-server/tests/smoke.js
+          $code = $LASTEXITCODE
+          Get-Content .ai-office/start.log
+          & $exe --quit
+          for ($i = 0; $i -lt 40 -and (Get-Process "AI Office" -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          "Stopped after $i s"
+          $left = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "uvicorn|local\.mjs" }
+          if ($i -ge 40 -or $left) { $left | Format-List Name, CommandLine; Write-Error "AI Office did not stop"; exit 1 }
           exit $code

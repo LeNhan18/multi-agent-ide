@@ -11,3 +11,5 @@ dist/
 *.sqlite
 .ai-office/
 *.egg-info/
+AI Office.exe
+AI Office.old.exe
