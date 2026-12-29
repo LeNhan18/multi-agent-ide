@@ -22,7 +22,7 @@ const ENDINGS={done:['Đã xong','Câu trả lời đã ở trong chat.'],needs_
 // How complete the deliverable is when a status is reached.
 const FORMED={SCOPING:.15,READY:.38,WORKING:.4,IN_REVIEW:.8,CHANGES_REQUESTED:.46,APPROVED:.9,DELIVERING:.92,DELIVERED:1,WAITING_FOR_HUMAN:.46};
 const host=document.getElementById('network');
-host.innerHTML=`<div class="net-head"><p id="net-about" role="status"></p>
+host.innerHTML=`<div class="net-head"><button type="button" id="net-back" hidden>Quay lại chat</button><p id="net-about" role="status"></p>
 <div class="net-controls"><label>Lượt làm việc <select id="net-run"></select></label><label>Tốc độ <select id="net-speed"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" class="primary" id="net-play">Phát</button></div></div>
 <div class="net-stage"><canvas id="net-canvas" role="img" aria-label="Mạng lưới 3D nối sáu agent và luồng bàn giao"></canvas>
 <div class="net-now"><span id="net-role"></span><strong id="net-action"></strong><p id="net-detail"></p></div>
@@ -574,8 +574,9 @@ canvas.onpointerup=e=>{if(!drag)return;
 canvas.onpointercancel=()=>{drag=null;};
 canvas.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.7,1.9);wake();},{passive:false});
 setup();label();about(false);
-// The same screen sits under the shared chat, so the user can scroll down while the agents work.
-document.addEventListener('office-pane',({detail})=>{if(detail==='chat'||detail==='network')document.querySelector(`[data-pane=${detail}]`).append(host);if(visible)poll();});
-addEventListener('message',e=>{const chat=document.getElementById('chat-frame');if(e.source!==chat.contentWindow||e.origin!==new URL(chat.src).origin||e.data!=='ai-office:network')return;
- follow=true;poll();host.scrollIntoView({behavior:reduced.matches?'auto':'smooth'});});
+// The chat only has a button that leads here; the way back shows for those who came from there.
+const back=by('net-back');let from='chat';back.onclick=()=>window.officeShell.show(from);
+document.addEventListener('office-pane',({detail})=>{if(detail!=='network')back.hidden=true;if(visible)poll();});
+addEventListener('message',e=>{const chat=[...document.querySelectorAll('#chat-frame,#wb-ai iframe')].find(f=>f.src&&e.source===f.contentWindow);if(!chat||e.origin!==new URL(chat.src).origin||e.data!=='ai-office:network')return;
+ follow=true;from=chat.id==='chat-frame'?'chat':'editor';window.officeShell.show('network');back.hidden=false;poll();});
 })();

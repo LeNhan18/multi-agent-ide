@@ -58,7 +58,9 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
 .pick input{accent-color:var(--c);width:17px;height:17px}
 .grow{flex:1}
 #status{min-height:1.5em;font-size:14px;color:var(--muted);padding-top:6px}
-.toggle,.ico.toggle{display:none}
+.toggle{display:inline-block}.ico.toggle{display:inline-grid}
+/* The panel opens when it is wanted, so the talk has the room */
+body.calm{grid-template-columns:240px minmax(0,1fr)}body.calm #right{display:none}
 .md{white-space:normal}.md>*{margin:0 0 .7em}.md>:last-child{margin-bottom:0}.md h3{font-size:17px}.md h4{font-size:16px}
 .md ul,.md ol{display:block;padding-left:1.5em}.md ul{list-style:disc}.md li{display:list-item}.md a{color:var(--action)}
 .md code{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px;font:14px Consolas,ui-monospace,monospace}
@@ -209,6 +211,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
   <button class="primary" id="new" type="button">Cuộc trò chuyện mới</button>
   <button type="button" id="skills-open">Quản lý kỹ năng</button>
   <button type="button" id="tools-open">Word, Excel, Notion…</button>
+  <button type="button" id="side-open" aria-controls="right">Bảng điều khiển</button>
   <input type="text" id="find" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm trong các cuộc trò chuyện">
   <ul id="sessions"></ul>
 </aside>
@@ -221,7 +224,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
     <button type="button" class="ico" id="hide" title="Đóng khung chat" aria-label="Đóng khung chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div id="log" aria-live="polite"></div>
   <form id="send">
-    <div id="doing" role="status" hidden><span class="grow" id="doing-text"></span><button type="button" id="resume" hidden>Chạy tiếp</button><button type="button" id="to-network" hidden>Xem mạng agent</button></div>
+    <div id="doing" role="status" hidden><span class="grow" id="doing-text"></span><button type="button" id="resume" hidden>Chạy tiếp</button><button type="button" id="to-network" hidden>Xem agent</button></div>
     <div id="tray" aria-label="Việc đang chờ bạn">
       <div id="asks"></div>
       <div id="review" class="wait" hidden title="AI đã sửa trong bản nháp, chưa đụng vào thư mục của bạn."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3.500H6.500a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-9l-6-6h-2M12 9v6M9 12h6M9 17.500h6"/></svg><b id="review-sum">Có thay đổi chờ duyệt</b><span id="review-files"></span><button type="button" class="primary" id="review-open">Duyệt</button></div>
@@ -245,7 +248,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
         <select id="squad" aria-label="Cách làm" title="Cách làm"><option value="">Trả lời trực tiếp</option><option value="plan">Lập kế hoạch trước</option><option value="team">Chia việc cho nhiều agent</option></select>
         <select id="skill" aria-label="Kỹ năng" title="Kỹ năng"></select>
         <span class="grow"></span>
-        <button type="button" class="ico toggle" id="toggle" title="Bộ nhớ chung" aria-label="Bộ nhớ chung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1.500 1.500 0 0 1 1.500 1.500V20L12 16l-6.500 4V5.500A1.500 1.500 0 0 1 7 4z"/></svg></button>
+        <button type="button" class="ico toggle" id="toggle" title="Bảng điều khiển: bộ nhớ, sổ công việc, cách AI làm việc" aria-label="Bảng điều khiển"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1.500 1.500 0 0 1 1.500 1.500V20L12 16l-6.500 4V5.500A1.500 1.500 0 0 1 7 4z"/></svg></button>
         <button type="button" id="stop" title="Dừng" aria-label="Dừng" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.500" fill="currentColor"/></svg></button>
         <button class="primary" id="go" title="Gửi (Enter)" aria-label="Gửi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg></button>
       </div>
@@ -781,16 +784,18 @@ $('place-close').onclick=()=>$('place').close();
 $('place-form').onsubmit=e=>{e.preventDefault();placeGuard(async()=>{
   await openProject(project,chosen(),chosen()==='run'?lines('commands'):[],lines('checks'));$('place').close()})()};
 $('place-clear').onclick=placeGuard(async()=>{await api('/sessions/'+current+'/workspace','DELETE');$('place').close();await refresh()});
-const inOffice=window.parent!==window,panel=location.hash==='#panel';document.documentElement.classList.toggle('panel',panel);
+const inOffice=window.parent!==window,panel=location.hash==='#panel';document.documentElement.classList.toggle('panel',panel);if(inOffice&&!panel)document.documentElement.classList.add('light'); // the app around it is light
+
 const slim=()=>document.documentElement.classList.toggle('slim',panel||innerWidth<=680);slim();addEventListener('resize',()=>{slim();ready()});
 const showPast=open=>{$('left').classList.toggle('open',open);$('past').setAttribute('aria-expanded',open);if(open)$('find').focus()};
 $('past').onclick=()=>showPast(!$('left').classList.contains('open'));$('sessions').addEventListener('click',e=>{if(e.target.classList.contains('open'))showPast(false)});
 addEventListener('pointerdown',e=>{if($('left').classList.contains('open')&&!e.target.closest('#left,#past'))showPast(false)});
 $('left').onkeydown=e=>{if(e.key==='Escape'&&$('left').classList.contains('open')){e.stopPropagation();showPast(false);$('past').focus()}};
-$('right').onkeydown=e=>{if(e.key==='Escape'&&$('right').classList.contains('show')){$('right').classList.remove('show');$('text').focus()}};
-$('bar-new').onclick=()=>$('new').click();$('bar-memory').onclick=()=>{$('right').classList.add('show');$('close').focus()};$('bar-skills').onclick=()=>$('skills').showModal();$('bar-tools').onclick=$('tools-open').onclick=()=>showTools();
+// Wide windows give the panel a column of its own, narrower ones lay it over the talk
+const side=on=>{$('right').classList.toggle('show',on);document.body.classList.toggle('calm',!on);$('toggle').setAttribute('aria-expanded',on);keep('side',on)};
+$('right').onkeydown=e=>{if(e.key==='Escape'&&$('right').classList.contains('show')){side(false);$('text').focus()}};
+$('bar-new').onclick=()=>$('new').click();$('bar-memory').onclick=()=>{side(true);$('close').focus()};$('bar-skills').onclick=()=>$('skills').showModal();$('bar-tools').onclick=$('tools-open').onclick=()=>showTools();
 $('hide').onclick=()=>window.parent.postMessage('ai-office:close','*');
-$('to-network').hidden=!inOffice;
 $('to-network').onclick=()=>window.parent.postMessage('ai-office:network','*');
 $('resume').onclick=guard(async()=>{await api('/sessions/'+current+'/resume','POST');await refresh()});
 $('squad').onchange=()=>keep('squad',$('squad').value);
@@ -799,7 +804,8 @@ const writeRules=()=>{$('text').value='Đọc dự án này rồi viết hoặc 
 function drawDoing(view){
   const run=view.run,e=view.doing,squad=squads.find(s=>s.id===run?.squad),going=run?.status==='running';
   const again=Boolean(run?.squad)&&['failed','stopped'].includes(run.status);
-  $('doing').hidden=!again&&!(going&&run.squad);$('resume').hidden=!again;if($('doing').hidden)return;
+  $('to-network').hidden=!inOffice||!going;$('doing').hidden=!again&&!(going&&(run.squad||inOffice));$('resume').hidden=!again;if($('doing').hidden)return;
+  if(going&&!run.squad){const who=[...new Set(view.waiting)].map(id=>NAMES[id]||id).join(', ');$('doing-text').textContent=run.team?.length?run.team.length+' agent đang làm việc':(who||'AI')+' đang làm việc';return}
   const role=squad&&e?squad.roles[e.kind==='pass'?e.to_role:e.role]:'',ai=NAMES[e?.provider]||'';
   $('doing-text').textContent=again?'Đội '+(squad?.name||'')+' đang dừng giữa chừng. Các bước đã xong được giữ lại.':
     [role&&role+(ai?' ('+ai+')':'')||ai,!e||e.kind==='pass'?'đang nhận việc':e.kind==='start'?e.detail:e.kind==='tool'?e.label+(e.detail?' '+e.detail:''):'vừa xong phần việc'].filter(Boolean).join(': ');
@@ -901,7 +907,8 @@ $('find').oninput=guard(async()=>{
 });
 $('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('sessions').querySelector('button')?.click()}};
 $('new').onclick=create;
-$('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
+$('side-open').onclick=$('toggle').onclick=()=>side(document.body.classList.contains('calm'));$('close').onclick=()=>{side(false);$('text').focus()};
+side(innerWidth>1050&&saved('side')===true);
 const LEVELS={save:'Nhanh nhất. AI suy nghĩ ngắn, tin cũ được rút gọn, đội agent bớt một lượt gọi. Claude dùng Sonnet nếu bạn chưa chọn model.',balanced:'Để mỗi AI tự chọn mức suy nghĩ, gửi thêm tin cũ.',deep:'AI suy nghĩ lâu và đọc nhiều tin cũ. Dùng cho việc khó, như lỗi phức tạp hay phân tích lớn.'};
 $('saving').value=LEVELS[saved('saving')]?saved('saving'):'save';$('saving').onchange=()=>{keep('saving',$('saving').value);$('saving-hint').textContent=LEVELS[$('saving').value]};$('saving').onchange();
 for(const d of document.querySelectorAll('.sec')){const k='sec-'+d.dataset.sec,v=saved(k);if(v!==null)d.open=v;d.addEventListener('toggle',()=>keep(k,d.open))}
@@ -1039,7 +1046,7 @@ let officeKeys={};
 addEventListener('keydown',e=>{
   if(!Object.keys(officeKeys).length||document.querySelector('dialog[open]')||e.isComposing)return;
   const letter=/^Key[A-Z]$/.test(e.code)?e.code[3].toLowerCase():e.code==='Backquote'?'`':e.key.toLowerCase();
-  const id=e.key==='Escape'?($('slash').hidden&&!$('left').classList.contains('open')&&!$('right').classList.contains('show')?'escape':''):officeKeys[[(e.ctrlKey||e.metaKey)&&'c',e.altKey&&'a',e.shiftKey&&'s',letter].filter(Boolean).join('+')];
+  const id=e.key==='Escape'?($('slash').hidden&&!$('left').classList.contains('open')&&!(slim()&&$('right').classList.contains('show'))?'escape':''):officeKeys[[(e.ctrlKey||e.metaKey)&&'c',e.altKey&&'a',e.shiftKey&&'s',letter].filter(Boolean).join('+')];
   if(!id)return;e.preventDefault();e.stopPropagation();window.parent.postMessage({type:'ai-office:key',id:id==='ai-chat'?'escape':id},'*')
 },true);
 // The editor page shows this chat beside the code: it opens the same project here and sends code to ask about.

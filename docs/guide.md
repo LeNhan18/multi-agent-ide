@@ -40,6 +40,8 @@ The menu on the left opens every screen. **Tổng quan** (Overview) shows whethe
 | 8 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
 | 9 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
 
+8 and 9 are in the **Bảng điều khiển** (Control panel). It is closed at first; open it with its button on the left. AI Office remembers whether you keep it open.
+
 ### Send messages and files
 
 **Choose who answers.** The buttons above the text box turn Claude, GPT and Gemini on or off for the next message. If you pick several, each answers on its own. The arrow on a button chooses that AI's model.
@@ -269,7 +271,7 @@ Ten squads are included, each with roles named for its field: general operations
 
 ## Agent network
 
-**Mạng agent** (Agent network) shows a real run, live or afterwards. In the chat, click **Xem mạng agent** or scroll down while the agents work.
+**Mạng agent** (Agent network) shows a real run, live or afterwards. While an AI works, the chat shows **Xem agent** (See the agents) above the text box. It opens this page, and **Quay lại chat** leads back.
 
 ![The agent network while the software engineering squad works](images/mang-agent.png)
 
