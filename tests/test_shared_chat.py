@@ -182,18 +182,34 @@ async def test_timeout(chat, clis):
     assert reply.error and "Quá 1 giây" in reply.text
 
 
-async def test_long_history_is_summarized_once(chat, clis, monkeypatch):
+async def test_long_history_is_summarized_after_the_answer(chat, clis, monkeypatch):
     monkeypatch.setattr(hub_module, "HISTORY_CHARS", 2000)
     session = chat.store.create_session()
     for n in range(20):
         chat.store.add_message(session.id, "user", f"tin {n} " + "x" * 200)
-    await ask(chat, session, "Hỏi tiếp", "claude")
-    summary, answer = clis("claude")
-    assert "tin 0 " in summary["prompt"]
-    assert "# SUMMARY OF EARLIER MESSAGES\nSUMMARY" in answer["prompt"]
-    assert "tin 0 " not in answer["prompt"] and "tin 19 " in answer["prompt"]
+    messages = await ask(chat, session, "Hỏi tiếp", "claude")
+    assert "tin cũ nhất không được gửi" in messages[-2].note
+    await chat.settle(session.id)
+    answer, summary = clis("claude")  # the user waits for the answer only
+    assert "tin 19 " in answer["prompt"] and "tin 0 " in summary["prompt"]
     await ask(chat, session, "Nữa", "claude")
-    assert len(clis("claude")) == 3
+    await chat.settle(session.id)
+    prompt = clis("claude")[-1]["prompt"]
+    assert "# SUMMARY OF EARLIER MESSAGES\nSUMMARY" in prompt and "tin 0 " not in prompt and len(clis("claude")) == 3
+
+
+async def test_a_summary_of_taken_back_messages_is_dropped(chat, clis):
+    session = chat.store.create_session()
+    for n in range(20):
+        chat.store.add_message(session.id, "user", f"tin {n} " + "x" * 2000)
+    real = chat.runner.run
+
+    def run(*args, **kwargs):
+        chat.store.delete_from(session.id, 1)  # the user goes back while it is written
+        return real(*args, **kwargs)
+    chat.runner.run = run
+    assert not await chat._summarize(session.id, "claude", None, 5000, "save")
+    assert chat.store.get_session(session.id).summary == ""
 
 
 def test_prompt_is_bounded_without_a_summary(chat, monkeypatch):
@@ -323,19 +339,10 @@ async def test_long_document_is_shortened_and_the_user_is_told(chat, clis):
     messages = await ask(chat, session, "Điều khoản phạt?", "gpt", "gemini")
     prompt = clis("codex")[-1]["prompt"]
     assert "ĐẦU" in prompt and "CUỐI" in prompt and "characters left out here" in prompt
-    assert "Tên dự án là Sao Mai" in prompt and 20_000 < len(prompt) < 32_000
+    assert "Tên dự án là Sao Mai" in prompt and 12_000 < len(prompt) < 24_000
     question = next(m for m in messages if m.text == "Điều khoản phạt?")
     assert "1 tin dài" in question.note and question.note not in prompt
     assert all(not m.note for m in messages if m.id != question.id)
-
-
-async def test_summary_is_announced(chat, clis, monkeypatch):
-    monkeypatch.setattr(hub_module, "HISTORY_CHARS", 2000)
-    session = chat.store.create_session()
-    for n in range(20):
-        chat.store.add_message(session.id, "user", f"tin {n} " + "x" * 200)
-    messages = await ask(chat, session, "Hỏi tiếp", "claude")
-    assert "tóm tắt" in messages[-2].note
 
 
 async def test_assistant_corrects_and_forgets(chat, clis):
@@ -534,7 +541,8 @@ async def test_attachments_reach_every_cli(chat, clis, tmp_path):
     for name in ("claude", "codex", "agy"):
         call = clis(name)[0]
         assert "mật khẩu wifi" in call["prompt"] and f"Open this image: {folder}" in call["prompt"]
-    assert clis("claude")[0]["args"][-2:] == ["--add-dir", folder]
+    args = clis("claude")[0]["args"]
+    assert args[args.index("--add-dir") + 1] == folder
     assert f"--image={folder}/{photo}" in clis("codex")[0]["args"] and clis("codex")[0]["args"][-1] == "-"
     assert chat.store.messages(session.id)[0].files == [note, photo]
     assert chat.store.get_session(session.id).title == "ghi chú.txt"
@@ -1228,3 +1236,42 @@ async def test_only_tools_for_files_that_are_there_are_described(chat, clis, tmp
     await ask(chat, session, "chào", "claude")
     prompt = clis("claude")[-1]["prompt"]
     assert "pdf_read" in prompt and "docs_search" in prompt and "excel_chart" not in prompt
+
+
+async def test_old_long_messages_are_cut_and_can_be_opened(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    first = chat.store.add_message(session.id, "claude", "MỞ " + "y" * 3000 + " GIỮA " + "y" * 3000 + " HẾT")
+    for n in range(8):
+        chat.store.add_message(session.id, "user", f"tin {n}")
+    (tmp_path / "tool.txt").write_text(f'<tool name="history_read">{{"id": {first.id}}}</tool>', encoding="utf-8")
+    await ask(chat, session, "TOOL đoạn giữa ghi gì?", "claude")
+    before, after = (c["prompt"] for c in clis("claude"))
+    assert "MỞ" in before and "HẾT" in before and "GIỮA" not in before and "GIỮA" in after
+
+
+async def test_writing_tools_end_the_turn_without_another_run(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    call = '<tool name="file_make">{"name": "a.docx", "text": "x"}</tool>'
+    for text, runs in ((f"Báo giá đây. {call}", 1), (f"Báo giá đây. {call}<continue/>", 2),
+                       ('Đây. <tool name="file_make">{"name": "a.docx"}</tool>', 2), (f'{call}<tool name="calculate">{{"steps": "1+1"}}</tool>', 2)):
+        (tmp_path / "tool.txt").write_text(text, encoding="utf-8")
+        before = len(clis("claude"))
+        reply = (await ask(chat, session, "TOOL", "claude"))[-1]
+        assert len(clis("claude")) - before == runs, text
+        assert "<" not in reply.text and (runs > 1 or reply.text == "Báo giá đây." and len(reply.files) == 1)
+
+
+def test_rights_are_said_in_words_each_ai_can_follow(monkeypatch):
+    from backend.app.chat import cli
+    from backend.app.chat.workspace import scope_rules
+    for access in ("read", "edit"):
+        place = Workspace(path="/x", access=access)
+        gpt, claude = scope_rules(place, provider="gpt"), scope_rules(place, provider="claude")
+        assert "Your shell is only for looking" in gpt and "rights you have now" in gpt and "rights you have now" in claude
+        assert "Your shell" not in claude
+    monkeypatch.setattr(cli.os, "name", "nt")
+    for access in ("read", "edit"):
+        args = build_args("gpt", "codex", None, access)
+        assert 'windows.sandbox="unelevated"' in args and args[args.index("--sandbox") + 1] == "workspace-write"
+    assert cli.reads_in_copy("gpt") and not cli.reads_in_copy("claude")
+    assert build_args("gpt", "codex", None, "none")[-2] == "read-only"

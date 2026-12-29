@@ -99,9 +99,17 @@ def executable(provider: Provider) -> str | None:
     return shutil.which(os.environ.get(f"AI_OFFICE_{command.upper()}_BIN") or command)
 
 
+# Claude Code starts faster and reads less: no update checks, titles or notes of its own, and project rules only once, from the app
+_QUICK = {name: "1" for name in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "CLAUDE_CODE_DISABLE_AUTO_MEMORY",
+                                 "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS")}
 _CHAT_PROMPT = "You are a helpful assistant in a shared group chat."
 _READ_PROMPT = ("You are a careful assistant who answers questions about the files in the working directory. Search before you read, read only the "
                 "parts you need, and name the files you rely on. You cannot change anything.")
+
+
+def reads_in_copy(provider: Provider) -> bool:
+    """True when this CLI has no read-only mode in which it can still look at files."""
+    return provider == "gemini" or provider == "gpt" and os.name == "nt"
 
 
 def build_args(provider: Provider, exe: str, model: str | None = None,
@@ -144,7 +152,11 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
                 *(["-c", 'web_search="live"'] if web else []),
                 *(["-c", f'model_reasoning_effort="{effort}"'] if effort else []),
                 *(["-c", 'model_verbosity="low"'] if effort == "low" else []),
-                "--sandbox", "workspace-write" if access == "edit" else "read-only"]
+                "-c", "project_doc_max_bytes=0",  # the app sends the project's rules itself, once
+                # On Windows Codex turns writing off, and refuses every command, unless a sandbox is named. A reader there
+                # works in a copy that is thrown away (see ChatHub._read), because its read-only mode cannot open files.
+                *(["-c", 'windows.sandbox="unelevated"'] if os.name == "nt" else []),
+                "--sandbox", "workspace-write" if access == "edit" or access == "read" and reads_in_copy(provider) else "read-only"]
     else:
         args = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox"]
         if access == "edit":
@@ -479,7 +491,7 @@ class CLIRunner:
 
     def _communicate(self, args: list[str] | str, group: str, timeout: float, cwd: str | Path, data: bytes,
                      shell: bool = False, on_line: Callable[[str], object] | None = None) -> tuple[int, bytes, bytes]:
-        env = {k: v for k, v in os.environ.items() if k.upper() not in _API_ENV | _OWN_ENV}
+        env = _QUICK | {k: v for k, v in os.environ.items() if k.upper() not in _API_ENV | _OWN_ENV}
         options: dict = ({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt"
                          else {"start_new_session": True})
         with self._lock:

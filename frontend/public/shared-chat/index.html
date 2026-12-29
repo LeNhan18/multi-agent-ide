@@ -280,7 +280,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
 </div></dialog>
 <dialog id="skills" aria-labelledby="skills-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="skills-title" class="grow">Kỹ năng</h2><button type="button" id="skills-close">Đóng</button></div>
-  <p class="hint">Khi bạn chọn “Tự chọn kỹ năng”, AI đầu tiên nhận diện nhiệm vụ rồi lấy tối đa 2 kỹ năng phù hợp. Bước này dùng thêm một lượt gọi ngắn.</p>
+  <p class="hint">Khi bạn chọn “Tự chọn kỹ năng”, AI thấy danh sách tên kỹ năng và tự mở cái phù hợp. Câu hỏi thường không tốn thêm lượt gọi nào.</p>
   <div class="row" style="padding:0"><button type="button" class="primary" id="starter">Tải bộ gợi ý</button><span class="hint" id="starter-hint"></span></div>
   <div><h2>Đã cài</h2><div id="installed"></div></div>
   <h2>Tìm thêm trên GitHub</h2>
@@ -500,6 +500,7 @@ function draw(view){
   const broken=view.messages.at(-1);
   if(broken?.error&&!busy){const others=Object.keys(ART).filter(p=>p!==broken.author&&$('pick-'+p)&&!$('pick-'+p).disabled);
     if(others.length)log.append(el('div',{className:'go-plan'},el('small',{textContent:broken.kind==='limit'?NAMES[broken.author]+' đã hết lượt. Để AI khác làm tiếp:':'Để AI khác thử:'}),...others.map(p=>el('button',{type:'button',textContent:NAMES[p],onclick:guard(async()=>{busy=true;try{await api('/sessions/'+view.session.id+'/retry','POST',{provider:p})}catch(e){busy=false;throw e}await refresh()})}))))}
+  if(newRights===view.session.id&&!busy&&workspace)log.append(el('div',{className:'go-plan'},el('button',{type:'button',className:'primary',textContent:'Làm lại với quyền mới',onclick:()=>{$('text').value='Quyền hiện giờ là '+ACCESS[workspace.access]+'. Làm yêu cầu trước đó của tôi đi.';ready();$('send').requestSubmit()}}),el('small',{textContent:'Quyền mới có hiệu lực từ tin tiếp theo. Câu trả lời ở trên được viết theo quyền cũ.'})));
   if(!view.messages.length)log.append(startPage(view.rules));
   drawLive(view);
   if(busy||!$('status').textContent.startsWith('Đã'))$('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
@@ -516,7 +517,7 @@ const refresh=guard(async()=>{
   if(since)view.messages=[...known.messages.filter(m=>m.id<since),...view.messages];known={id,messages:view.messages};
   draw(view);clearTimeout(timer);if(was&&!busy)tellDone(view);
   if(!busy)sendNext(view);
-  if(busy)timer=setTimeout(refresh,Object.keys(view.live||{}).length?700:1500);else if(was){await listSessions();await listMemories()}
+  if(busy)timer=setTimeout(refresh,Object.keys(view.live||{}).length?350:900);else if(was){await listSessions();await listMemories()}
 });
 // The page around this one shows the notice: a framed page may not ask for that permission itself.
 const DONE={needs_human:'Đội agent cần bạn quyết định.',failed:'Có lỗi, chưa làm xong.',stopped:'Đã dừng.'};
@@ -646,10 +647,14 @@ $('grant-path').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('grant-ad
 $('project-find').oninput=drawPlace;$('project-find').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
 // Each project remembers its last permission and commands
 const remembered=path=>(saved('places')||{})[path.toLowerCase()]||{access:'read',commands:[],checks:[]};
+let newRights='';
 async function openProject(path,access,commands,checks=remembered(path).checks||[]){
+  const before=workspace;
   const w=await api('/sessions/'+current+'/workspace','PUT',{path,access,commands,checks:access==='run'?checks:[]});
   keep('places',{...saved('places'),[w.path.toLowerCase()]:{access:w.access,commands:w.commands.length?w.commands:remembered(w.path).commands,checks:access==='run'?w.checks:remembered(w.path).checks||[]}});
-  await refresh();$('status').textContent='Đã mở dự án.';
+  // What was answered under other rights does not change by itself, so offer to ask again
+  newRights=before&&before.path===w.path&&before.access!==w.access&&$('log').querySelector('.msg')?current:'';drawn='';
+  await refresh();$('status').textContent=newRights?'Đã đổi quyền thành '+ACCESS[w.access]+'.':'Đã mở dự án.';
 }
 const chosen=()=>document.querySelector('[name=access]:checked').value, showCommands=()=>{$('commands-box').hidden=$('checks-box').hidden=chosen()!=='run'},lines=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean);
 document.querySelectorAll('[name=access]').forEach(b=>{b.onchange=showCommands});
@@ -801,7 +806,7 @@ $('find').oninput=guard(async()=>{
 $('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('sessions').querySelector('button')?.click()}};
 $('new').onclick=create;
 $('toggle').onclick=()=>$('right').classList.add('show');$('close').onclick=()=>$('right').classList.remove('show');
-const LEVELS={save:'AI suy nghĩ ngắn, gửi ít tin cũ hơn, đội agent bớt một lượt gọi. Hợp với phần lớn việc hằng ngày.',balanced:'Để mỗi AI tự chọn mức suy nghĩ, gửi thêm tin cũ.',deep:'AI suy nghĩ lâu và đọc nhiều tin cũ. Dùng cho việc khó, như lỗi phức tạp hay phân tích lớn.'};
+const LEVELS={save:'Nhanh nhất. AI suy nghĩ ngắn, tin cũ được rút gọn, đội agent bớt một lượt gọi. Claude dùng Sonnet nếu bạn chưa chọn model.',balanced:'Để mỗi AI tự chọn mức suy nghĩ, gửi thêm tin cũ.',deep:'AI suy nghĩ lâu và đọc nhiều tin cũ. Dùng cho việc khó, như lỗi phức tạp hay phân tích lớn.'};
 $('saving').value=LEVELS[saved('saving')]?saved('saving'):'save';$('saving').onchange=()=>{keep('saving',$('saving').value);$('saving-hint').textContent=LEVELS[$('saving').value]};$('saving').onchange();
 $('backup').checked=!!saved('backup');$('backup').onchange=()=>keep('backup',$('backup').checked);
 $('stop').onclick=guard(async()=>{await api('/sessions/'+current+'/cancel','POST');await refresh()});
@@ -899,7 +904,7 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
   const body={text,files:pending,targets,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))};
   if(busy){queue.push({session:current,body});$('text').value='';pending=[];drawPending();ready();drawQueue();return}
-  busy=true;ready();
+  busy=true;newRights='';ready();
   try{await api('/sessions/'+current+'/messages','POST',body)}
   catch(err){busy=false;ready();throw err}
   $('text').value='';pending=[];drawPending();await refresh();
