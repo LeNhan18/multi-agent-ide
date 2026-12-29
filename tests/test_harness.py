@@ -51,7 +51,7 @@ def test_other_failures_are_not_limits():
 def test_long_results_are_kept_aside():
     kept, text = [], "".join(chr(97 + i % 26) for i in range(RESULT_CHARS * 2 + 5))
     first = _keep(text, kept)
-    assert kept == [text] and '"start": 12000' in first and len(first) < RESULT_CHARS + 200
+    assert kept == [text] and f'"start": {RESULT_CHARS}' in first and len(first) < RESULT_CHARS + 200
     assert _part(text, 1, RESULT_CHARS * 2) == text[-5:] and _keep("ngắn", kept) == "ngắn" and len(kept) == 1
 
 

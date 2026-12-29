@@ -18,7 +18,7 @@ from typing import Literal
 
 from backend.app.chat.store import default_db_path
 from backend.app.tools import notion, office, paper, tables
-from backend.app.tools.library import Library
+from backend.app.tools.library import KINDS, Library
 
 Effect = Literal["read", "draft", "outside"]
 MAX_RESULT = 60_000
@@ -37,6 +37,7 @@ class Place:
     write: bool = False
     save: Callable[[str, bytes], str] | None = field(default=None, repr=False)  # keeps a file for the user to download
     made: list[str] = field(default_factory=list)
+    log: list[dict] = field(default_factory=list, repr=False)  # results worth remembering in the work log
 
     def path(self, value: str, write: bool = False) -> Path:
         if write and not (self.root and self.write):
@@ -107,6 +108,14 @@ def _search(place: Place, query: str) -> str:
     if not bases:
         raise ToolError("Chưa mở dự án và chưa có tệp đính kèm.")
     return library().search(bases, query)
+
+
+def needs(name: str) -> set[str]:
+    """Kinds of files without which a tool is of no use. Empty when it always is."""
+    return {"office_list": KINDS, "docs_search": KINDS, "word_read": office.WORD, "word_edit": office.WORD, "excel_read": office.EXCEL,
+            "excel_chart": office.EXCEL, "table_describe": office.EXCEL | tables.CSV, "table_query": office.EXCEL | tables.CSV,
+            "table_export": office.EXCEL | tables.CSV, "powerpoint_read": office.SLIDES, "powerpoint_edit": office.SLIDES,
+            "pdf_read": office.PDF}.get(name, set())
 
 
 def library() -> Library:

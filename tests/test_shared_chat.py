@@ -300,10 +300,10 @@ def test_large_memory_keeps_pinned_newest_and_matching(chat):
     store.add_memory("Luôn trả lời ngắn gọn", "user", pinned=True)
     store.add_memory("Khách hàng chính là Sao Mai", "user")
     for n in range(60):
-        store.add_memory(f"Ghi chú số {n}", "user")
+        store.add_memory(f"Ghi chú số {n} {'x' * 120}", "user")
     prompt = _prompt(store, "Viết email cho khách")
     assert "pinned] Luôn trả lời ngắn gọn" in prompt and "Sao Mai" in prompt and "Ghi chú số 59" in prompt
-    assert "Ghi chú số 5\n" not in prompt and "(50 more entries" in prompt
+    assert "Ghi chú số 5 x" not in prompt and "(50 more entries" in prompt
 
 
 def test_pins_are_bounded(chat):
@@ -323,7 +323,7 @@ async def test_long_document_is_shortened_and_the_user_is_told(chat, clis):
     messages = await ask(chat, session, "Điều khoản phạt?", "gpt", "gemini")
     prompt = clis("codex")[-1]["prompt"]
     assert "ĐẦU" in prompt and "CUỐI" in prompt and "characters left out here" in prompt
-    assert "Tên dự án là Sao Mai" in prompt and 50_000 < len(prompt) < 70_000
+    assert "Tên dự án là Sao Mai" in prompt and 20_000 < len(prompt) < 32_000
     question = next(m for m in messages if m.text == "Điều khoản phạt?")
     assert "1 tin dài" in question.note and question.note not in prompt
     assert all(not m.note for m in messages if m.id != question.id)
@@ -599,7 +599,7 @@ def trail(chat, session):
 
 
 async def squad(chat, session, text, *targets, name="engineering"):
-    chat.send(session.id, text, list(targets), {}, squad=name)
+    chat.send(session.id, text, list(targets), {}, squad=name, saving="balanced")
     await chat.wait(session.id)
     return chat.store.messages(session.id)
 
@@ -1129,6 +1129,9 @@ def test_newer_api_paths(clis, monkeypatch):
         assert {u["provider"]: u["cache"] for u in client.get("/api/chat/usage").json()}["gemini"] is None
         assert len(client.get("/api/chat/templates").json()["fields"]) >= 8
 
+        assert client.put(path + "/work", json={"goal": "Mở quán", "constraints": ["Không vay"]}).status_code == 204
+        assert client.get(path).json()["work"]["constraints"] == ["Không vay"]
+        assert client.put(path + "/work", json={"steps": [{"text": "x", "status": "sai"}]}).status_code == 422
         plan = {"text": "Tin tuần", "targets": ["claude"], "days": [0], "time": "08:00", "web": True, "backup": True}
         made = client.post(path + "/schedules", json=plan).json()[0]
         assert made["plan"]["backup"] and client.post(path + "/schedules", json={**plan, "days": []}).status_code == 422
@@ -1170,3 +1173,58 @@ async def test_a_file_needs_the_right_content(chat, clis):
     await call("file_make", {"name": "a.xlsx", "rows": [["Tên", "Giá"], ["Trà", 20000]]}, place)
     await call("file_make", {"name": "a.pptx", "slides": [{"title": "Một", "bullets": ["hai"]}]}, place)
     assert place.made == ["a.xlsx", "a.pptx"]
+
+
+async def test_the_next_ai_reads_the_work_log(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    log = json.dumps({"goal": "Mở quán", "steps": [{"text": "Tìm chỗ", "status": "done"}], "next": "Gọi chủ nhà"}, ensure_ascii=False)
+    chat.send(session.id, f"ECHO Xong bước một. <work>{log}</work>", ["claude"], {})
+    await chat.wait(session.id)
+    messages = chat.store.messages(session.id)
+    assert messages[-1].text == "Xong bước một." and chat.work.get(session.id).next == "Gọi chủ nhà"
+    chat.send(session.id, "Làm tiếp", ["gpt"], {})
+    await chat.wait(session.id)
+    prompt = clis("codex")[-1]["prompt"]
+    assert "Next action: Gọi chủ nhà" in prompt and "[done] Tìm chỗ" in prompt
+    (tmp_path / "tool.txt").write_text('<tool name="calculate">{"steps": "2*21"}</tool>', encoding="utf-8")
+    chat.send(session.id, "TOOL tính", ["claude"], {})
+    await chat.wait(session.id)
+    assert chat.work.get(session.id).results[-1].tool == "calculate" and "42" in chat.work.get(session.id).results[-1].result
+    await chat.rewind(session.id, messages[0].id)
+    assert chat.work.get(session.id).empty
+
+
+async def test_levels_of_saving(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path, git=True))
+    for level, effort in (("save", "medium"), ("balanced", None), ("deep", "high")):
+        for name in ("claude", "gpt"):
+            chat.send(session.id, "chào", [name], {}, saving=level)
+            await chat.wait(session.id)
+        claude, gpt = clis("claude")[-1]["args"], clis("codex")[-1]["args"]
+        assert (claude[claude.index("--effort") + 1] if "--effort" in claude else None) == effort
+        assert (f'model_reasoning_effort="{effort}"' in gpt) == (effort is not None)
+    plain = chat.store.create_session()
+    chat.send(plain.id, "chào", ["claude"], {"claude": "haiku"})
+    await chat.wait(plain.id)
+    assert "--effort" not in clis("claude")[-1]["args"]
+
+
+async def test_saving_sends_approved_work_without_another_run(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "Viết bài", ["claude"], {}, squad="general")
+    await chat.wait(session.id)
+    assert len(clis("claude")) == 4 and chat.store.messages(session.id)[-1].text.startswith("bản 1")
+    assert chat.runs.latest(session.id).status == "done"
+    history = [c["prompt"] for c in clis("claude")]
+    assert "# WORK LOG" in history[2] and "# WORK LOG" not in history[1]
+
+
+async def test_only_tools_for_files_that_are_there_are_described(chat, clis, tmp_path):
+    folder = project(tmp_path, git=True)
+    session = opened(chat, folder)
+    await ask(chat, session, "chào", "claude")
+    assert "word_write" in clis("claude")[-1]["prompt"] and "pdf_read" not in clis("claude")[-1]["prompt"]
+    (folder / "a.pdf").write_bytes(b"%PDF")
+    await ask(chat, session, "chào", "claude")
+    prompt = clis("claude")[-1]["prompt"]
+    assert "pdf_read" in prompt and "docs_search" in prompt and "excel_chart" not in prompt

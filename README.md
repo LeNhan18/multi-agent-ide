@@ -104,6 +104,10 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Drop the title bar.** The window icon at the bottom left installs AI Office as an app from Edge or Chrome. In the new window, click the small arrow beside the minimise button once to hide the title bar. `run.bat` then opens that app.
 
+**Pick up where the work stopped.** For work of several steps the AIs keep a **Sổ công việc** (Work log) beside the chat: the goal, the plan and its progress, your rules, decisions with their reasons, files made, recent tool results and the next action. Every AI reads it in every message, so you can switch AI or come back days later. You can tick steps, add rules and remove entries. **Làm tiếp** (Go on) above the text box starts the next action.
+
+**Spend fewer tokens.** **Mức chi token** (Token level) in the side panel is set to **Tiết kiệm nhất** (Thriftiest): short thinking, less old history, and squads that skip one run. Choose **Cân bằng** (Balanced) or **Kỹ nhất** (Deepest) for hard work. Sending a message to one AI instead of three costs a third.
+
 **Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.

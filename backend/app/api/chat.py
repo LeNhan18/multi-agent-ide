@@ -20,8 +20,9 @@ from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
 from backend.app.chat.schedules import LIMIT, Plan, Schedule, Schedules
 from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
-from backend.app.chat.runs import Run, RunEvent, Squad, Usage, squads
+from backend.app.chat.runs import Run, RunEvent, Saving, Squad, Usage, squads
 from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
+from backend.app.chat.worklog import Work
 from backend.app.tools import connectors, notion
 from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
@@ -95,6 +96,7 @@ class SendRequest(BaseModel):
     text: str = Field(default="", max_length=100_000)
     files: list[str] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
     squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
+    saving: Saving = "save"  # how much the message may cost
     backup: bool = False  # another AI may step in when one has reached its limit
     web: bool = False  # the assistants may search the web
     plan: bool = False  # read only, and reply with a plan to approve
@@ -163,6 +165,7 @@ class SessionView(BaseModel):
     rewindable: list[int] = Field(default_factory=list)  # messages that can be taken back
     rules: str = ""  # the project's rules file, when it has one
     actions: list[Action] = Field(default_factory=list)  # writes waiting for the user's yes
+    work: Work = Field(default_factory=Work)  # goal, plan, decisions and what was done
     run: Run | None = None
     doing: RunEvent | None = None  # newest event of a run that is still going
 
@@ -258,7 +261,7 @@ async def read_session(since: int = 0, session: Session = Depends(known), chat: 
                        workspace=workspace, draft=bool(session.draft),
                        rewindable=[i for i in chat.checkpoints.ids(session.id) if i > session.summary_upto],
                        rules=project.rules_file(Path(workspace.path)) if workspace else "",
-                       actions=chat.store.actions(session.id), run=run, doing=events[-1] if events else None)
+                       actions=chat.store.actions(session.id), work=chat.work.get(session.id), run=run, doing=events[-1] if events else None)
 
 
 @router.post("/sessions/{session_id}/actions/{action_id}", status_code=204)
@@ -415,6 +418,15 @@ async def read_run(run_id: str, after: int = 0, chat: ChatHub = Depends(hub)) ->
     return RunView(run=run, events=chat.runs.events(run_id, after))
 
 
+@router.put("/sessions/{session_id}/work", status_code=204)
+async def edit_work(body: Work, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> None:
+    """The user's own changes to the work log."""
+    if chat.busy(session.id):
+        raise HTTPException(409, "AI đang làm việc. Hãy chờ xong rồi sửa sổ công việc.")
+    last = chat.store.messages(session.id)[-1:]
+    chat.work.set(session.id, last[0].id if last else 0, body)
+
+
 @router.post("/sessions/{session_id}/retry", status_code=202)
 async def retry(body: RetryRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Run:
     try:
@@ -512,7 +524,7 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup, body.saving)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:

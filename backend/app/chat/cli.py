@@ -99,9 +99,15 @@ def executable(provider: Provider) -> str | None:
     return shutil.which(os.environ.get(f"AI_OFFICE_{command.upper()}_BIN") or command)
 
 
+_CHAT_PROMPT = "You are a helpful assistant in a shared group chat."
+_READ_PROMPT = ("You are a careful assistant who answers questions about the files in the working directory. Search before you read, read only the "
+                "parts you need, and name the files you rely on. You cannot change anything.")
+
+
 def build_args(provider: Provider, exe: str, model: str | None = None,
                access: Access = "none",
-               files: Path | None = None, images: Sequence[Path] = (), web: bool = False) -> list[str]:
+               files: Path | None = None, images: Sequence[Path] = (), web: bool = False,
+               effort: str = "") -> list[str]:
     """``access`` is what the CLI may do in its working directory. Commands are never granted here.
 
     ``files`` is the chat's attachment folder, readable besides the working directory. ``web`` allows searching the
@@ -115,15 +121,19 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
                 "--no-session-persistence"]
         online = ["WebSearch", *(["WebFetch"] if access == "none" else [])] if web else []
         if access == "none" and (files or online):
-            args += ["--restricted", "--tools", ",".join([*(["Read"] if files else []), *online])]
+            args += ["--restricted", "--tools", ",".join([*(["Read"] if files else []), *online]), "--system-prompt", _CHAT_PROMPT]
         elif access == "none":
-            args += ["--tools", "", "--system-prompt", "You are a helpful assistant in a shared group chat."]
+            args += ["--tools", "", "--system-prompt", _CHAT_PROMPT]
         else:
             # --restricted keeps file tools inside the working directory and ignores the project's own
             # settings, so a repository cannot start hooks or widen its permissions.
             args += ["--restricted", "--tools", ",".join(["Read,Glob,Grep", *(["Edit,Write"] if access == "edit" else []), *online])]
             if access == "edit":
                 args += ["--permission-mode", "acceptEdits"]
+            else:  # the vendor's own prompt is long and mostly about changing code
+                args += ["--system-prompt", _READ_PROMPT]
+        if effort and "haiku" not in (model or ""):
+            args += ["--effort", effort]
         if online:
             args += ["--allowedTools", ",".join(online)]
         if files:
@@ -132,6 +142,8 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
         # Images first: the option takes several values and must not reach the final "-".
         args = [exe, "exec", *(f"--image={image}" for image in images), "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
                 *(["-c", 'web_search="live"'] if web else []),
+                *(["-c", f'model_reasoning_effort="{effort}"'] if effort else []),
+                *(["-c", 'model_verbosity="low"'] if effort == "low" else []),
                 "--sandbox", "workspace-write" if access == "edit" else "read-only"]
     else:
         args = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox"]
@@ -429,12 +441,12 @@ class CLIRunner:
 
     def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "",
             cwd: str | Path | None = None, access: Access = "none", files: Path | None = None,
-            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None, web: bool = False) -> CLIReply:
+            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None, web: bool = False, effort: str = "") -> CLIReply:
         """Blocking; call it from a worker thread. Threads also avoid the Windows event-loop limits on subprocesses."""
         exe = executable(provider)
         if not exe:
             raise CLIError(f"Chưa tìm thấy lệnh `{COMMANDS[provider]}`. Hãy cài CLI rồi mở lại ứng dụng.")
-        args = build_args(provider, exe, model, access, files, images, web)
+        args = build_args(provider, exe, model, access, files, images, web, effort)
         self.workdir.mkdir(parents=True, exist_ok=True)
         # Work on files takes several steps, so it gets longer than a plain answer.
         timeout = self.timeout_s if access == "none" and not files else self.timeout_s * 4
@@ -446,6 +458,9 @@ class CLIRunner:
             return CLIReply(text=parse_output(provider, stdout), tokens=tokens, read=read, cached=cached)
         except CLIError as exc:
             detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {code}."
+            if effort and re.search(r"unknown option|unexpected argument|effort|verbosity", detail, re.I):
+                # An older CLI, or a model without this setting: the answer matters more than the saving
+                return self.run(provider, prompt, model, group, cwd, access, files, images, watch, web)
             if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
                 failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
                 failure.needs_login = True

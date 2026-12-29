@@ -187,7 +187,7 @@ class SkillCatalog:
 
 # ---------------------------------------------------------------------- choosing
 def choice_prompt(skills: list[Skill], question: str, recent: list[str]) -> str:
-    listing = "\n".join(json.dumps({"n": n, "name": s.name, "use": s.description[:400]}, ensure_ascii=False)
+    listing = "\n".join(json.dumps({"n": n, "name": s.name, "use": s.description[:160]}, ensure_ascii=False)
                         for n, s in enumerate(skills, 1))
     return (
         "Decide what the user's newest message asks for, and which skills would clearly improve the answer.\n"

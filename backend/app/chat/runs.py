@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS cache_use(
 """
 
 
+Saving = Literal["save", "balanced", "deep"]  # how much a message may cost
+
+
 class Usage(BaseModel):
     """Tokens the CLIs reported, cache included. They are a measure of work, not a price."""
     provider: str
@@ -180,6 +183,12 @@ class Runs:
     def config(self, run_id: str) -> dict:
         with self.store._db() as db:
             return json.loads(db.execute("SELECT config FROM runs WHERE id=?", (run_id,)).fetchone()["config"])
+
+    def last_skills(self, session_id: str, run_id: str) -> list[str] | None:
+        """Skills the message before this run used, or None when there was none."""
+        with self.store._db() as db:
+            row = db.execute("SELECT config FROM runs WHERE session_id=? AND id<>? ORDER BY created_at DESC LIMIT 1", (session_id, run_id)).fetchone()
+        return json.loads(row["config"]).get("skills") if row else None
 
     def set_config(self, run_id: str, config: dict) -> None:
         with self.store._db() as db:

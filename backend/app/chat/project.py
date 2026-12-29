@@ -11,7 +11,7 @@ from backend.app.tools.files import IGNORED_DIRS
 from backend.app.tools.office import OFFICE, text_of
 
 RULES_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md", ".cursorrules")
-MAX_RULES = 24_000
+MAX_RULES = 16_000
 MAX_POINTED = 80_000
 MAX_LISTED = 20_000
 _HIDDEN = {".git", ".agent-drafts", ".agent-worktrees"}
@@ -50,7 +50,8 @@ def rules(root: Path, files: list[str]) -> str:
     nested = [f for f in files if f.endswith("/AGENTS.md")][:30]
     if not name and not nested:
         return ""
-    text = _read(root / name, MAX_RULES + 1) if name else ""
+    text = _read(root / name, MAX_RULES * 2) if name else ""
+    text = re.sub(r"\[([^\]\n]+)\]\(https?://[^)\s]+\)", r"\1", text)  # addresses cost many tokens and are no rules
     if len(text) > MAX_RULES:
         text = text[:MAX_RULES] + "\n(cut here; read the file for the rest)"
     more = "\nThese folders have rules of their own; read the nearest one before changing files there: " + ", ".join(nested) if nested else ""
