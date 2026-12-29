@@ -37,7 +37,7 @@ li>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
 #memories .del{padding:3px 8px 3px 0;margin-right:6px;font-size:13px}
 #memories textarea{min-height:64px;margin-bottom:6px}
 small,.hint{color:var(--muted);font-size:13px;margin:0}
-main{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;height:100vh;height:100dvh}
+main{display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr);min-width:0;height:100vh;height:100dvh}
 #log{overflow:auto;padding:24px 20px}
 #log>*{max-width:760px;margin:0 auto 18px}
 .msg{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -127,7 +127,7 @@ form#send{border:0;background:none;padding:0 20px 12px;position:relative}
 .pick input{position:absolute;opacity:0;width:1px;height:1px}.pick:has(input:checked){border-color:var(--c);color:var(--fg);background:color-mix(in srgb,var(--c) 9%,transparent)}.pick:has(input:checked) .mascot svg{filter:none;opacity:1}
 .pick:has(input:focus-visible){outline:2px solid var(--action);outline-offset:2px}.pick:has(input:disabled){opacity:.55}.pick:has(input:disabled) label{cursor:default;padding-right:10px}
 .pick small{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.pick button{border:0;padding:0 8px 0 3px;min-height:28px;color:var(--muted);border-radius:0 99px 99px 0}.pick button:hover{color:var(--fg)}.pick svg.more{width:14px;height:14px}
-.tools{display:flex;align-items:center;gap:2px;padding:4px 8px 8px}
+.tools{display:flex;align-items:center;gap:2px;min-width:0;padding:4px 8px 8px}
 #skill,#squad{field-sizing:content;border:0;background-color:transparent;padding:6px 4px 6px 8px;border-radius:8px;font-size:13px;color:var(--muted);max-width:165px;min-width:0;text-overflow:ellipsis;cursor:pointer}:is(#skill,#squad):hover{background-color:var(--me);color:var(--fg)}:is(#skill,#squad) option{background:var(--panel);color:var(--fg)}
 #go,#stop{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border-radius:10px;flex:none}#go:disabled{background:var(--line);border-color:var(--line);color:var(--muted);opacity:1}#stop{border-color:var(--fg)}#stop[hidden],#go[hidden]{display:none}
 .under{display:flex;align-items:center;gap:10px;padding-top:6px;min-height:34px}
@@ -152,6 +152,8 @@ form#send>#tray{border:1px solid var(--line);border-radius:12px;background:var(-
 .team{white-space:normal;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden;margin:8px 0}.team>header{display:flex;gap:10px;align-items:center;padding:9px 13px;font-size:13.500px;border-bottom:1px solid var(--line)}.team>header b{display:inline;color:var(--fg);font-size:13.500px}.team>header span{color:var(--muted);margin-left:auto}
 .mate{display:grid;grid-template-columns:20px minmax(110px,170px) minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 13px;font-size:13.500px}.mate+.mate{border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}.mate>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mate strong{font-weight:600}.mate .what{color:var(--muted)}.mate .what code{font:12px Consolas,ui-monospace,monospace}.mate .who{color:var(--c);font-size:12.500px}
 .dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);margin:0 auto;box-sizing:border-box}.dot.doing{border-color:var(--action);border-right-color:transparent;animation:turn 1s linear infinite}.dot.done{border:0;background:var(--gpt);-webkit-mask:radial-gradient(#000,#000);clip-path:path('M2 7.500 L5.700 11 L12.500 3.200 L11.200 2 L5.500 8.600 L3.200 6.300 Z')}.dot.failed{border:0;background:var(--bad);clip-path:path('M3 2 L7 6 L11 2 L12.500 3.500 L8.500 7.500 L12.500 11.500 L11 13 L7 9 L3 13 L1.500 11.500 L5.500 7.500 L1.500 3.500 Z')}@keyframes turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.dot.doing{animation:none}}
+/* Branches of the producer hang under it */
+.mate.sub{grid-template-columns:20px minmax(86px,146px) minmax(0,1fr) auto;padding-left:37px;position:relative;background:color-mix(in srgb,var(--bg) 60%,transparent)}.mate.sub::before{content:'';position:absolute;left:22px;top:-1px;bottom:50%;width:11px;border:solid var(--line);border-width:0 0 1.500px 1.500px;border-bottom-left-radius:7px;overflow:visible}
 html.slim .mate{grid-template-columns:18px minmax(0,1fr) auto}html.slim .mate .what{grid-column:2/-1;grid-row:2}
 #tool-list{gap:0}.tool-card,#tool-list li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.tool-card form{flex:1 0 100%;display:grid;gap:8px}.tool-card ol{display:grid;gap:3px;margin:0;padding-left:1.4em}.tool-card ol li{display:list-item;list-style:decimal}.tool-card a{color:var(--action)}
 .state{font-size:12px;border-radius:99px;padding:2px 9px;background:var(--me)}.state.off{background:none;border:1px solid var(--line);color:var(--muted)}#notion-key,#jev-key{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--bg)}
@@ -248,7 +250,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
     <ul id="memories"></ul>
     <button type="button" id="company-open">Hồ sơ doanh nghiệp</button></details>
   <details class="sec" data-sec="how" open><summary>Cách AI làm việc</summary>
-    <label class="check"><input type="checkbox" id="divide" checked><span>Tự chia việc lớn cho nhiều agent<small>Trưởng nhóm chia thành các phần như Frontend, Backend, Gọi API; tối đa 3 agent làm cùng lúc. Nhanh hơn nhưng tốn token gấp vài lần.</small></span></label>
+    <label class="check"><input type="checkbox" id="divide" checked><span>Tự chia việc lớn cho nhiều agent<small>Trong đội, vai thực hiện (như Lập trình viên) tách thành nhánh Frontend, Backend… Khi trả lời trực tiếp thì trưởng nhóm tự lập đội. Tối đa 3 agent cùng lúc, tốn token gấp vài lần.</small></span></label>
     <label class="check"><input type="checkbox" id="through"><span>Tự làm tới khi xong<small>Còn bước tiếp theo thì app tự nhắn AI làm tiếp, tối đa 4 lần. Chỉ khi AI được sửa tệp. Tốn thêm token.</small></span></label>
     <label class="check"><input type="checkbox" id="backup"><span>Tự chuyển AI khi hết lượt<small>AI khác đã cài trên máy sẽ làm tiếp, và nhận nội dung cuộc trò chuyện.</small></span></label>
     <label style="display:grid;gap:4px">Mức chi token<select id="saving"><option value="save">Tiết kiệm nhất</option><option value="balanced">Cân bằng</option><option value="deep">Kỹ nhất, tốn nhiều</option></select></label>
@@ -483,14 +485,15 @@ function trailBox(t){
   return[...made,el('details',{className:'trail'},el('summary',{textContent:[count?'Đã làm '+count+' bước':'',span(t.seconds),t.tokens?amount(t.tokens):''].filter(Boolean).join(' · ')}),...(count?[el('ol',{},...(t.more?[el('li',{textContent:'… '+t.more+' bước đầu'})]:[]),...t.steps.map(stepRow))]:[]))];
 }
 // A team made for this request: who does what, and how far each one is
-const mateRow=m=>{const row=el('div',{className:'mate '+m.provider,title:m.goal},el('i',{className:'dot '+m.state}),el('strong',{textContent:m.name}),el('span',{className:'what'},...(m.state==='doing'&&m.now?[el('code',{textContent:m.now})]:[m.goal])),el('span',{className:'who',textContent:NAMES[m.provider]+(m.seconds?' · '+span(m.seconds):'')}));return row};
-function teamBox(team,going){
+const mateRow=m=>{const row=el('div',{className:'mate '+m.provider+(m.sub?' sub':''),title:m.goal},el('i',{className:'dot '+m.state}),el('strong',{textContent:m.name}),el('span',{className:'what'},...(m.state==='doing'&&m.now?[el('code',{textContent:m.now})]:[m.goal])),el('span',{className:'who',textContent:NAMES[m.provider]+(m.seconds?' · '+span(m.seconds):'')}));return row};
+function teamBox(team,going,squad){
+  if(squad)return el('div',{className:'team'},el('header',{},el('b',{textContent:'Đội '+squad}),el('span',{textContent:team.filter(m=>m.state==='done').length+'/'+team.length+' vai xong'})),...team.map(mateRow));
   const work=team.slice(1,-1),done=work.filter(m=>m.state==='done').length,joining=team.at(-1).state;
   return el('div',{className:'team'},el('header',{},el('b',{textContent:going?joining==='todo'?(n=>n>1?n+' agent đang làm cùng lúc':'Đội '+work.length+' agent đang làm')(work.filter(m=>m.state==='doing').length):'Đang ghép và kiểm tra':'Đội '+work.length+' agent'}),el('span',{textContent:done+'/'+work.length+' phần xong'})),...(going?team.slice(1):work).map(mateRow));
 }
 function drawTeam(view){
   let box=$('log').querySelector('.live-team');if(!view.team?.length){box?.remove();return}
-  const now=el('div',{className:'live-team'},teamBox(view.team,true));if(box)box.replaceWith(now);else $('log').append(now);
+  const now=el('div',{className:'live-team'},teamBox(view.team,true,squads.find(s=>s.id===view.run?.squad)?.name));if(box)box.replaceWith(now);else $('log').append(now);
 }
 function drawSteps(view){
   drawTeam(view);

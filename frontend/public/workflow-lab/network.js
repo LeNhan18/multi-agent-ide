@@ -6,14 +6,14 @@
 // Every small node is one real thing the run touched: a file, a command or a search, tied to each agent that used it. Every state is a function of the replay time, so
 // the timeline can be scrubbed both ways. Steps are drawn at a readable pace; real durations are in the text.
 const {profiles}=window.officeSquads;
-const COLORS=['#0f7a55','#d9480f','#c2185b','#946c00','#1f6fd1','#5f45d8','#0b7285','#a61e4d'];
+const COLORS=['#0f7a55','#d9480f','#c2185b','#946c00','#1f6fd1','#5f45d8','#0b7285','#a61e4d','#5c7a00'];
 const SEAL='#0f7a55',ALERT='#d92d20',PAPER='#fcfdfc',INK='#14231d';
 const GLYPHS=window.officeIcons.roles;
 const SIX=[4,5,0,1,2,3];let FLOW=SIX;
 const SAY={
  'task.scoped':'Chốt phạm vi','inputs.prepared':'Đầu vào đã sẵn sàng','work.started':'Giao việc','review.requested':'Gửi duyệt',
  'review.approved':'Duyệt','review.rejected':'Trả lại','work.retried':'Giao làm lại','delivery.started':'Cho phép bàn giao',
- 'delivery.completed':'Bàn giao xong','human.required':'Cần người quyết định'
+ 'part.given':'Giao phần việc','part.returned':'Nộp phần việc','delivery.completed':'Bàn giao xong','human.required':'Cần người quyết định'
 };
 const AIS={claude:'Claude',gpt:'GPT',gemini:'Gemini'};
 const named=list=>(list||'').split(',').filter(Boolean).map(id=>AIS[id]||id).join(', ');
@@ -42,27 +42,31 @@ host.innerHTML=`<div class="net-head"><p id="net-about" role="status"></p>
 const by=id=>document.getElementById(id);
 const canvas=by('net-canvas'),ctx=canvas.getContext('2d');
 const picker=by('net-run'),speed=by('net-speed'),play=by('net-play'),seek=by('net-seek'),lanes=by('net-lanes');
-const icons=GLYPHS.map(d=>new Path2D(d));while(icons.length<8)icons.push(icons[icons.length-6]);
+const icons=GLYPHS.map(d=>new Path2D(d));
+// Branches of a squad's producer come after the six fixed roles; their picture follows their name
+const kidsOf=()=>run?.squad&&run.kids?.length?run.kids:[],KIDS=[[/front|giao diện|\bui\b|web|màn hình/i,'screen'],[/back|máy chủ|server|\bapi\b/i,'server'],[/test|kiểm thử/i,'check'],[/dữ liệu|data|sql/i,'board'],[/.*/,'code']],iconPaths=new Map();
+const kidGlyph=i=>window.officeIcons.path(KIDS.find(([test])=>test.test(kidsOf()[i-6]?.name||''))[1]),iconOf=i=>{const d=i>=6&&!made4()?kidGlyph(i):GLYPHS[glyphOf(i)];if(!iconPaths.has(d))iconPaths.set(d,new Path2D(d));return iconPaths.get(d);};
 // A team made for one request: its members come with the run, and several of them work at once
-const made4=()=>run?.team?.length>2?run.team:null,aiOf=i=>made4()?made4()[i]?.provider||'':run?.agents[i]||'',lastOne=()=>made4()?made4().length-1:2;
+const made4=()=>run?.team?.length>2?run.team:null,aiOf=i=>made4()?made4()[i]?.provider||'':i>=6?kidsOf()[i-6]?.provider||'':run?.agents[i]||'',lastOne=()=>made4()?made4().length-1:2;
 const glyphOf=i=>made4()?i===0?4:i===lastOne()?1:[0,5,3,2][(i-1)%4]:i;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const TAU=Math.PI*2,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),ease=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
 const rgba=(hex,a)=>{const v=parseInt(hex.slice(1),16);return `rgba(${v>>16},${v>>8&255},${v&255},${a})`;};
 
 /* ---------- Timeline ---------- */
-const INTRO=.6,OUTRO=2.2;let PASS=2.4;
+const INTRO=.6,OUTRO=2.2,lasts=p=>p.end-p.start;
 let run=null,events=[],roles=profiles.general[2],ops=[],passes=[],total=1,end=0,live=false;
 const seconds=s=>s<60?Math.round(s)+' giây':Math.floor(s/60)+' phút '+Math.round(s%60)+' giây';
 const status=()=>live?'running':run?.status??'';
 // Real events in, a drawable timeline out. While a run is live its last step stays open.
 function buildTimeline(){
- const mates=made4();roles=mates?mates.map(m=>m.name):(profiles[run?.squad]??profiles.general)[2];FLOW=mates?mates.map((_,i)=>i):SIX;PASS=mates?.7:2.4;arrange();items=[];ops=[];passes=[];let t=INTRO,formed=0,begin=INTRO;
+ const mates=made4();const kids=kidsOf();roles=mates?mates.map(m=>m.name):[...(profiles[run?.squad]??profiles.general)[2],...kids.map(k=>k.name)];FLOW=mates?mates.map((_,i)=>i):[4,5,0,...kids.map((_,i)=>6+i),1,2,3];arrange();items=[];ops=[];passes=[];let t=INTRO,formed=0,begin=INTRO;
  const push=(op,dur)=>{ops.push({...op,start:t,end:t+dur});t+=dur;};
  events.forEach((e,k)=>{
   const bad=e.status==='failed'||e.label==='review.rejected'||e.label==='human.required';
   if(e.kind==='pass'){
-   push({role:e.role,label:SAY[e.label]||e.label,event:true,bad,at:e.at},.55);
+   const quick=e.label==='part.given'||e.label==='part.returned',PASS=quick?.7:2.4;
+   push({role:e.role,label:SAY[e.label]||e.label,event:true,bad,at:e.at},quick?.25:.55);
    passes.push({from:e.role,to:e.to_role,type:e.label,status:e.status,begin,start:t,end:t+PASS,was:formed,now:FORMED[e.status]??formed});
    formed=FORMED[e.status]??formed;t+=PASS;begin=t;
   }else if(e.kind==='start'||e.kind==='tool'){
@@ -113,6 +117,8 @@ let FIXED=0;
 function arrange(){
  const mates=made4(),n=mates?mates.length-2:0;
  HUB=mates?mates.map((_,i)=>{if(i===0)return[-3.3,.1,.2];if(i===n+1)return[3.55,.1,0];return[0,n>1?2.1-(i-1)*(4.2/(n-1))*(n<4?.75:1)-(n<4?.5:0):.1,((i*5)%3-1)*.08];}):HUB6;
+ // The producer's branches stand above it, a third one below; the auditor makes room
+ if(!mates&&kidsOf().length)HUB=[...HUB6.slice(0,3),[3.5,1.7,-.5],...HUB6.slice(4),...[[-1.5,1.85,.3],[.95,1.85,.3],[.1,-1.75,.4]].slice(0,kidsOf().length)];
  FEEDS=mates?[[0,0],[1,0],[2,0]]:FEEDS6;
  X.length=Y.length=Z.length=port.length=0;HUB.forEach(h=>point(...h));PORTS.forEach(([,...at])=>port.push(point(...at)));FIXED=X.length;
 }
@@ -210,7 +216,7 @@ const part=(p,from,to)=>ease(clamp((p-from)/(to-from)));
 let route=null;
 function gather(time,pass,bad){
  route=null;if(!pass||time<pass.start)return;
- const still=reduced.matches,p=clamp((time-pass.start)/PASS),{from:f,to:t}=pass,ax=sx[f],ay=sy[f],bx=sx[t],by=sy[t],dx=bx-ax,dy=by-ay;
+ const still=reduced.matches,p=clamp((time-pass.start)/lasts(pass)),{from:f,to:t}=pass,ax=sx[f],ay=sy[f],bx=sx[t],by=sy[t],dx=bx-ax,dy=by-ay;
  const q=[ax,ax+dx*.36-dy*.17,bx-dx*.36-dy*.17,bx,ay,ay+dy*.2+dx*.17,by-dy*.2+dx*.17,by];
  const tight=still?1:part(p,0,.3)*(1-part(p,.76,1));
  route={q,p,f,t,tight,color:bad?ALERT:COLORS[f],tail:still?0:part(p,.74,.96),head:still?1:part(p,.26,.68),still};
@@ -347,15 +353,15 @@ const tint=hex=>{const v=parseInt(hex.slice(1),16);return `rgb(${[v>>16,v>>8&255
 const busyAt=(role,time)=>{const mine=ops.filter(o=>o.role===role&&!o.event&&o.start<=time);return mine.length>0&&mine.at(-1).label!=='Xong phần việc'&&mine.at(-1).label!=='Bị lỗi';};
 function stateOf(role,time,active){
  const mine=ops.filter(o=>o.role===role),done=mine.filter(o=>time>=o.end&&!(o.open&&live)).length,failed=mine.some(o=>o.bad&&!o.event&&!o.it&&time>=o.start);
- const working=!ended(time)&&(made4()?busyAt(role,time):role===active);
+ const working=!ended(time)&&(made4()||role>=6?busyAt(role,time):role===active);
  return {share:mine.length?done/(mine.length+(live&&working?1:0)):0,
-  label:!run||!mine.length?(live?'Chưa tới lượt':'Không tham gia'):failed?'Bị lỗi':working?'Đang làm':done===mine.length?'Đã xong':done?'Chờ lượt tiếp':'Chưa tới lượt'};
+  label:!run||!mine.length?(live?'Chưa tới lượt':'Không tham gia'):failed?'Bị lỗi':working?'Đang làm':role===0&&kidsOf().some((_,k)=>busyAt(6+k,time))?'Chờ nhánh':done===mine.length?'Đã xong':done?'Chờ lượt tiếp':'Chưa tới lượt'};
 }
 function cardAt(i,active,time){
  const small=W<620,big=i===active&&!(small&&route),h=big?56:46;
  ctx.font=`600 ${big?15.5:14}px ${FONT}`;
  const compact=small&&!big,w=compact?h:Math.max(big?190:166,ctx.measureText(roles[i]).width+h+16);
- if(made4()&&!small&&i!==active&&busyAt(i,opNow)&&!ended(opNow))return{i,big:true,compact:false,x:sx[i]-Math.max(190,w)/2,y:sy[i]-28,w:Math.max(190,w),h:56};
+ if((made4()||i>=6)&&!small&&i!==active&&busyAt(i,opNow)&&!ended(opNow))return{i,big:true,compact:false,x:sx[i]-Math.max(190,w)/2,y:sy[i]-28,w:Math.max(190,w),h:56};
  let x=sx[i]-w/2;if(seen(sx[i],sy[i],-10))x=clamp(x,10,Math.max(10,W-w-10));
  return {i,big,compact,x,y:sy[i]-h/2,w,h};
 }
@@ -363,7 +369,7 @@ function drawCard(c,time,active){
  const color=COLORS[c.i],{share,label}=stateOf(c.i,time,active),t=c.h-14;
  box(c.x,c.y,c.w,c.h,11,'#fff',c.big?color:LINE,c.big?2:1,c.big?22:9);
  box(c.x+7,c.y+7,t,t,8,share>0||c.i===active?color:'#eef2f0');
- ctx.save();ctx.translate(c.x+7+t/2,c.y+7+t/2);ctx.scale(t/38,t/38);ctx.translate(-12,-12);ctx.strokeStyle=share>0||c.i===active?'#fff':MUTED;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(icons[glyphOf(c.i)]);ctx.restore();
+ ctx.save();ctx.translate(c.x+7+t/2,c.y+7+t/2);ctx.scale(t/38,t/38);ctx.translate(-12,-12);ctx.strokeStyle=share>0||c.i===active?'#fff':MUTED;ctx.lineWidth=1.9;ctx.lineCap=ctx.lineJoin='round';ctx.stroke(iconOf(c.i));ctx.restore();
  if(!c.compact){
   const left=c.x+t+17;
   text(roles[c.i],left,c.y+c.h/2-(c.big?8:7),`600 ${c.big?15.5:14}px`,INK);
@@ -417,7 +423,7 @@ function drawHand(time,clock){
  }
  for(const [i,x] of [[p.from,x0],[p.to,x1]]){
   c.beginPath();c.arc(x,y,18,0,TAU);c.fillStyle='#fff';c.fill();c.beginPath();c.arc(x,y,16,0,TAU);c.fillStyle=COLORS[i];c.fill();
-  c.save();c.translate(x,y);c.scale(.78,.78);c.translate(-12,-12);c.strokeStyle='#fff';c.lineWidth=2;c.lineCap=c.lineJoin='round';c.stroke(icons[glyphOf(i)]);c.restore();
+  c.save();c.translate(x,y);c.scale(.78,.78);c.translate(-12,-12);c.strokeStyle='#fff';c.lineWidth=2;c.lineCap=c.lineJoin='round';c.stroke(iconOf(i));c.restore();
  }
 }
 function progress(time){
@@ -481,7 +487,7 @@ function setup(){
  const held=hover;
  buildTimeline();buildStrands();buildPanels();shown='';hover=held&&nodes.find(o=>o.home===held.home&&o.kind===held.kind&&o.name===held.name)||null;by('net-tip').hidden=!hover;by('net-product').textContent=!run?'':run.squad?'Đội '+profiles[run.squad]?.[0]:made4()?'Đội '+(made4().length-2)+' agent tự chia':'Trả lời trực tiếp';
  const pc=t=>(t/total*100).toFixed(3);
- lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[glyphOf(i)]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':''}${o.bad?' bad':''}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
+ lanes.innerHTML=FLOW.map(i=>`<div class="net-lane" data-role="${i}" style="--c:${COLORS[i]}"><button type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${i>=6&&!made4()?kidGlyph(i):GLYPHS[glyphOf(i)]}"/></svg><span></span></button><div>${ops.filter(o=>o.role===i).map(o=>`<i class="${o.event?'event':''}${o.bad?' bad':''}" style="left:${pc(o.start)}%;width:calc(${pc(o.end-o.start)}% - 2px)"></i>`).join('')}</div></div>`).join('')
  +`<div class="net-over"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">${passes.map(p=>{const a=FLOW.indexOf(p.from)+.5,b=FLOW.indexOf(p.to)+.5,x0=pc(p.start),x1=pc(p.end),m=(+x0+ +x1)/2;return `<path class="${p.type==='review.rejected'||p.type==='human.required'?'bad':''}" d="M${x0} ${a}C${m} ${a} ${m} ${b} ${x1} ${b}"/>`;}).join('')}</svg><b></b></div>`;
  lanes.querySelectorAll('.net-lane').forEach(l=>{const i=+l.dataset.role;l.querySelector('span').textContent=roles[i];l.firstChild.title=roles[i];l.firstChild.onclick=()=>{focus=focus===i?null:i;dragYaw=dragPitch=0;wake();};
   l.lastChild.onclick=e=>{const r=l.lastChild.getBoundingClientRect();jump((e.clientX-r.left)/r.width*total);};});
@@ -498,8 +504,8 @@ function tick(now){
  if(playing&&!seeking){time=Math.min(total,time+dt*+speed.value*(live?1+Math.max(0,end-time-2)/3:1));if(time>=total&&!live){playing=false;label();}}
  // Lower the canvas resolution on slow machines instead of dropping frames
  slow=raw>.03?slow+1:Math.max(0,slow-1);if(slow>30&&quality>.5){quality-=.25;slow=0;resize();}
- const op=opAt(time),pass=passAt(time),active=focus??(ended(time)||!op?-1:pass&&time>pass.start+PASS*.5?pass.to:op.role);
- setView(made4()&&focus===null?-1:active,dt,clock,focus===null&&!made4()?passAt(time):null);draw(time,clock,active);caption(time);
+ const op=opAt(time),pass=passAt(time),active=focus??(ended(time)||!op?-1:pass&&time>pass.start+lasts(pass)*.5?pass.to:op.role);
+ setView((made4()||active>=6||kidsOf().some((_,k)=>busyAt(6+k,time)))&&focus===null?-1:active,dt,clock,focus===null&&!made4()?passAt(time):null);draw(time,clock,active);caption(time);
  if(!reduced.matches||playing)frame=requestAnimationFrame(tick);else last=0;
 }
 function wake(){if(!frame&&visible&&!document.hidden)frame=requestAnimationFrame(tick);}

@@ -32,10 +32,11 @@ from backend.app.graphs.office import (
     DELIVERY,
     INTAKE,
     PRODUCER,
-    SPECIALIST,
     RECURSION_LIMIT,
     REVIEWER,
+    SPECIALIST,
     CheckResult,
+    Part,
     build_office_graph,
     digest,
     read_plan,
@@ -149,6 +150,7 @@ LARGE = """# THIS IS A LARGE TASK
 Read the files it touches before you change any. Put every requirement of the user into the steps of the work log at once, one step each,
 and work through them in order. A step is done when you have checked it, not when it is written. Do not stop after the first part. End with
 one line per requirement: done, or what is missing and why."""
+FIXED_ROLES = 6  # of a squad; its producer's branches are numbered after them
 MAX_ONWARD = 4  # times the app sends an assistant on by itself
 MAX_REPAIRS = 2  # times an assistant may fix what the user's check commands report
 
@@ -394,13 +396,19 @@ class ChatHub:
 
     @staticmethod
     def team(run: Run, events: list[RunEvent]) -> list[dict]:
-        """How far each member of a team is."""
-        out = []
-        for number, one in enumerate(run.team):
+        """How far each member of a team, or each role of a squad, is."""
+        out, everyone = [], list(enumerate(run.team))
+        if run.squad:
+            names = squads()[run.squad].roles
+            everyone = [(n, {"name": names[n], "goal": "", "provider": run.agents[n].split(",")[0]}) for n in (INTAKE, SPECIALIST, PRODUCER, REVIEWER, DELIVERY)]
+            everyone[3:3] = [(FIXED_ROLES + n, {**kid, "sub": True}) for n, kid in enumerate(run.kids)]
+        for number, one in everyone:
             mine = [e for e in events if e.role == number and e.kind in ("start", "tool", "done")]
             steps, last = [e for e in mine if e.kind == "tool"], mine[-1] if mine else None
             state = "todo" if last is None else "failed" if last.status == "failed" else "done" if last.kind == "done" else "doing"
-            out.append({**one, "state": state, "steps": len(steps), "now": f"{steps[-1].label} {steps[-1].detail}".strip()[:200] if steps else "",
+            told = next((e.detail for e in reversed(mine) if e.kind == "start"), "")
+            waits = run.squad and number == PRODUCER and run.kids and not mine
+            out.append({**one, "goal": one["goal"] or ("Chờ các nhánh làm xong rồi ghép lại" if waits else told[:600]), "state": state, "steps": len(steps), "now": f"{steps[-1].label} {steps[-1].detail}".strip()[:200] if steps else "",
                         "seconds": round((last.at if state != "doing" else time.time()) - mine[0].at) if mine else 0})
         return out
 
@@ -432,7 +440,7 @@ class ChatHub:
             raise RuntimeError("busy")
         for name in files or []:
             self.attachments.path(session_id, name)
-        config: dict = {"models": models, "web": web, "backup": backup, "saving": saving, "browser": browser and not plan, "through": through and not plan and not squad}
+        config: dict = {"models": models, "web": web, "backup": backup, "saving": saving, "divide": divide or not squad, "browser": browser and not plan, "through": through and not plan and not squad}
         before = self.runs.latest(session_id)
         config["level"] = grown(text, len(files or []), self._edits(session_id), self.runs.config(before.id).get("level") if before else None)
         if not plan and not squad and (team or divide and self._edits(session_id) and level(text, len(files or []), True) == "hard"):
@@ -626,6 +634,70 @@ class ChatHub:
             await self._go_on(run, targets[0], models, choice.skills, workspace)
         return "done" if any(fine) else "failed"
 
+    async def _members(self, run: Run, tasks: list[crew.Task], members: list[dict], key: str, first: int, to: int, providers: list[Provider],
+                       models: dict[Provider, str], skills: list[Skill], history: list[Message], context: str = "") -> tuple[dict[str, str], list[str]] | None:
+        """Let specialists work at the same time, each on a copy of the draft, and bring their changes together: (reports, what did not fit).
+
+        ``members`` is what the run stores under ``key``; the first task belongs to its entry ``first`` minus the number of
+        roles before it. None when the user stopped the run."""
+        session = self.store.get_session(run.session_id)
+        workspace = self.workspaces.get(session)
+        edits = workspace is not None and workspace.access != "read"
+        before = first if key == "kids" else 0  # a squad's six roles are not in the list
+        reports: dict[str, str] = {}
+        clashes: list[str] = []
+        room = asyncio.Semaphore(crew.AT_ONCE)
+        draft = (await self.workspaces.open_draft(session))[0].path if edits else ""
+
+        def stopped() -> bool:
+            return run.session_id in self._stopped
+
+        async def member(task: crew.Task, folder: Path | None) -> None:
+            number = tasks.index(task) + first
+            mine = members[number - before]
+            tried: set[str] = set()
+            async with room:
+                while not stopped():
+                    provider = mine["provider"]
+                    note = functools.partial(self.runs.add, run.id, role=number, provider=provider)
+                    note("start", label="Nhận phần việc", detail=task.goal)
+                    try:
+                        done = await self._reply(self.store.get_session(session.id), provider, models.get(provider), history, skills, workspace,
+                                                 note, crew.member_prompt(task, tasks, reports, context), role=SPECIALIST, size="normal", own=str(folder or ""))
+                        reports[task.name] = done.text or "(no report)"
+                        note("done", detail=reports[task.name], tokens=done.tokens)
+                        self.runs.add(run.id, "pass", number, label="part.returned", to=to, status="WORKING" if key == "kids" else "IN_REVIEW")
+                        return
+                    except (*_FAILURES, OSError) as exc:
+                        tried.add(provider)
+                        note("done", detail=str(exc), status="failed")
+                        reports[task.name] = f"NOT DONE, it failed: {exc}"
+                        other = next((p for p in providers if p not in tried), None)
+                        if not other or stopped():
+                            return
+                        mine["provider"] = other
+                        self.runs.set_config(run.id, {**self.runs.config(run.id), key: members})
+
+        for wave in crew.waves(tasks):
+            if stopped():
+                return None
+            self._waiting[session.id] = {members[tasks.index(t) + first - before]["provider"] for t in wave}
+            if not edits:
+                await asyncio.gather(*(member(t, None) for t in wave))
+                continue
+            folders: list[Path] = []
+            try:
+                for _ in range(len(wave) + 1):
+                    folders.append(await asyncio.to_thread(crew.copy, draft))
+                await asyncio.gather(*(member(t, f) for t, f in zip(wave, folders[1:])))
+                for task, folder in zip(wave, folders[1:]):
+                    _, unfit = await asyncio.to_thread(crew.merge, folders[0], folder, Path(draft))
+                    clashes += [f"From {task.name}:\n{text}" for text in unfit]
+            finally:
+                for folder in folders:
+                    await asyncio.to_thread(shutil.rmtree, folder, True)
+        return None if stopped() else (reports, clashes)
+
     async def _divided(self, run: Run, providers: list[Provider], models: dict[Provider, str], skills: list[Skill], history: list[Message]) -> bool | None:
         """Have a lead divide the work and specialists do it together. None when it is better done by one assistant."""
         session, lead = self.store.get_session(run.session_id), providers[0]
@@ -649,59 +721,12 @@ class ChatHub:
                    *({"name": t.name, "goal": t.goal[:600], "provider": providers[n % len(providers)]} for n, t in enumerate(tasks, 1)),
                    {"name": "Ghép và kiểm tra", "goal": "Ghép các phần, sửa chỗ chưa khớp", "provider": lead}]
         self.runs.set_config(run.id, {**self.runs.config(run.id), "team": members})
-        last, edits = len(members) - 1, workspace is not None and workspace.access != "read"
+        last = len(members) - 1
         for n in range(1, last):
-            self.runs.add(run.id, "pass", 0, label="work.started", to=n, status="WORKING")
-        reports: dict[str, str] = {}
-        clashes: list[str] = []
-        room = asyncio.Semaphore(crew.AT_ONCE)
-        draft = (await self.workspaces.open_draft(session))[0].path if edits else ""
-
-        async def member(task: crew.Task, folder: Path | None) -> None:
-            number = tasks.index(task) + 1
-            tried: set[str] = set()
-            async with room:
-                while not stopped():
-                    provider = members[number]["provider"]
-                    note = functools.partial(self.runs.add, run.id, role=number, provider=provider)
-                    note("start", label="Nhận phần việc", detail=task.goal)
-                    try:
-                        done = await self._reply(self.store.get_session(session.id), provider, models.get(provider), history, skills, workspace if edits else looking,
-                                                 note, crew.member_prompt(task, tasks, reports), role=SPECIALIST, size="normal", own=str(folder or ""))
-                        reports[task.name] = done.text or "(no report)"
-                        note("done", detail=reports[task.name], tokens=done.tokens)
-                        self.runs.add(run.id, "pass", number, label="review.requested", to=last, status="IN_REVIEW")
-                        return
-                    except (*_FAILURES, OSError) as exc:
-                        tried.add(provider)
-                        note("done", detail=str(exc), status="failed")
-                        reports[task.name] = f"NOT DONE, it failed: {exc}"
-                        other = next((p for p in providers if p not in tried), None)
-                        if not other or stopped():
-                            return
-                        members[number]["provider"] = other
-                        self.runs.set_config(run.id, {**self.runs.config(run.id), "team": members})
-
-        for wave in crew.waves(tasks):
-            if stopped():
-                return False
-            self._waiting[session.id] = {members[tasks.index(t) + 1]["provider"] for t in wave}
-            if not edits:
-                await asyncio.gather(*(member(t, None) for t in wave))
-                continue
-            folders: list[Path] = []
-            try:
-                for _ in range(len(wave) + 1):
-                    folders.append(await asyncio.to_thread(crew.copy, draft))
-                await asyncio.gather(*(member(t, f) for t, f in zip(wave, folders[1:])))
-                for task, folder in zip(wave, folders[1:]):
-                    _, unfit = await asyncio.to_thread(crew.merge, folders[0], folder, Path(draft))
-                    clashes += [f"From {task.name}:\n{text}" for text in unfit]
-            finally:
-                for folder in folders:
-                    await asyncio.to_thread(shutil.rmtree, folder, True)
-        if stopped():
+            self.runs.add(run.id, "pass", 0, label="part.given", to=n, status="WORKING")
+        if (made := await self._members(run, tasks, members, "team", 1, last, providers, models, skills, history)) is None:
             return False
+        reports, clashes = made
         self._waiting[session.id] = {lead}
         session, history = self._history(session.id)
         return await self._ask(run, session, lead, models.get(lead), history, [], workspace, extra=crew.join_prompt(tasks, reports, clashes), number=last)
@@ -774,6 +799,20 @@ class ChatHub:
             record("done", detail=shown, tokens=reply.tokens)
             return text
 
+        async def branch(parts: list[Part], context: str) -> str:
+            """The producer's branches: assistants who make parts of its task at the same time."""
+            tasks = [crew.Task(name=p.name, goal=p.goal) for p in parts]
+            providers = list(dict.fromkeys(filter(None, (run.agents[PRODUCER], *run.agents))))
+            kids = [{"name": t.name, "goal": t.goal[:600], "provider": providers[n % len(providers)]} for n, t in enumerate(tasks)]
+            self.runs.set_config(run.id, {**self.runs.config(run.id), "kids": kids})
+            for n in range(len(kids)):
+                emit("pass", PRODUCER, label="part.given", to=FIXED_ROLES + n, status="WORKING")
+            _, history = self._history(run.session_id)
+            made_by = await self._members(run, tasks, kids, "kids", FIXED_ROLES, PRODUCER, providers, models, skills, history, context)
+            if made_by is None:
+                raise CLIError("Đã dừng.")
+            return crew.join_prompt(tasks, *made_by, frame=crew.BRANCHES)
+
         def emit(kind: str, role: int, **fields: object) -> None:
             self.runs.add(run.id, kind, role, **fields)
 
@@ -801,7 +840,7 @@ class ChatHub:
 
         try:
             async with AsyncSqliteSaver.from_conn_string(str(self._checkpoints)) as saver:
-                graph = build_office_graph(ask, emit, inspect, checks, verify, self._saving(run) == "save").compile(checkpointer=saver)
+                graph = build_office_graph(ask, emit, inspect, checks, verify, self._saving(run) == "save", branch if self.runs.config(run.id).get("divide", True) else None).compile(checkpointer=saver)
                 config = {"configurable": {"thread_id": run.id}, "recursion_limit": RECURSION_LIMIT}
                 state = await graph.ainvoke(None if resume else {"request": run.request}, config)
                 await saver.adelete_thread(run.id)

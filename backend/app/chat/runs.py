@@ -85,13 +85,15 @@ class Run(BaseModel):
     agents: list[str]
     status: Status
     created_at: float
+    kids: list[dict] = []  # branches of a squad's producer, with the role numbers after the six fixed ones
     team: list[dict] = []  # members of a team made for this request, by role number: name, goal, provider
 
     @model_validator(mode="before")
     @classmethod
     def _members(cls, data: object) -> object:
         if isinstance(data, dict) and isinstance(data.get("config"), str):
-            data = {**data, "team": json.loads(data["config"]).get("team", [])}
+            config = json.loads(data["config"])
+            data = {**data, "team": config.get("team", []), "kids": config.get("kids", [])}
         return data
 
     @field_validator("agents", mode="before")

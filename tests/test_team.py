@@ -138,3 +138,48 @@ def test_copies_leave_libraries_behind(tmp_path):
 def test_shell_commands_in_plain_words(command, label, detail):
     found = shell_activity(command)
     assert (found.label, found.detail) == (label, detail)
+
+
+async def test_the_producer_of_a_squad_gets_branches(chat, clis, tmp_path):  # noqa: F811
+    session = opened(chat, project(tmp_path), "edit")
+    seen = []
+
+    def run(provider, prompt, *args, cwd=None, access="none", **k):
+        if "Output only this JSON, with every text" in prompt:
+            seen.append("intake" + (" parts" if '"parts"' in prompt else ""))
+            return CLIReply(text=json.dumps({"scope": "s", "criteria": ["c"], "specialist": "tìm", "producer": "làm", "reviewer": "soát",
+                                             "parts": [{"name": "Frontend", "goal": "trang"}, {"name": "Backend", "goal": "tuyến"}]}))
+        if "# YOUR PART IN A TEAM" in prompt:
+            name = prompt.split('specialist "')[1].split('"')[0]
+            seen.append((name, provider, "FINDINGS FROM THE SPECIALIST" in prompt))
+            (Path(cwd) / f"{name}.txt").write_text(name, encoding="utf-8")
+            return CLIReply(text=f"Xong {name}")
+        if "End with exactly one line" in prompt:
+            seen.append("review")
+            return CLIReply(text="<verdict>reject</verdict>" if seen.count("review") == 1 else "<verdict>approve</verdict>")
+        seen.append("produce" + (" joined" if "# YOUR BRANCHES HAVE WORKED" in prompt and "Xong Backend" in prompt else "")
+                    if "Produce the complete deliverable" in prompt else "find")
+        return CLIReply(text="Bản đăng nhập")
+    chat.runner.run = run
+    chat.send(session.id, "Làm đăng nhập", ["claude", "gpt"], {}, squad="engineering", divide=True)
+    await chat.wait(session.id)
+    assert seen[:2] == ["intake parts", "find"] and set(seen[2:4]) == {("Frontend", "claude", True), ("Backend", "gpt", True)}
+    assert seen[4:] == ["produce joined", "review", "produce", "review"]  # a version that comes back is not divided again
+    assert (await chat.workspaces.view(chat.store.get_session(session.id))).files == ["Backend.txt", "Frontend.txt"]
+    done = chat.runs.latest(session.id)
+    assert done.status == "done" and [k["name"] for k in done.kids] == ["Frontend", "Backend"]
+    board = chat.team(done, chat.runs.events(done.id))
+    assert [(m["name"], m.get("sub", False)) for m in board] == [("Quản lý yêu cầu", False), ("Phân tích kỹ thuật", False), ("Lập trình viên", False),
+                                                                ("Frontend", True), ("Backend", True), ("Review mã", False), ("Tích hợp bản vá", False)]
+    seen.clear()
+    chat.send(session.id, "Làm tiếp", ["claude"], {}, squad="engineering")
+    await chat.wait(session.id)
+    assert "intake" in seen and not any(isinstance(s, tuple) for s in seen)
+
+
+def test_one_part_is_no_branch():
+    from backend.app.graphs.office import read_plan
+
+    one = {"name": "Frontend", "goal": "x"}
+    for parts, count in (([one], 0), ([one, one], 0), ("x", 0), ([one, {"name": "B"}], 0), ([{"name": n, "goal": "x"} for n in "abcd"], 3)):
+        assert len(read_plan(json.dumps({"scope": "s", "parts": parts}), "r").parts) == count

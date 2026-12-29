@@ -310,7 +310,7 @@ async def read_session(since: int = 0, session: Session = Depends(known), chat: 
                        rules=project.rules_file(Path(workspace.path)) if workspace else "",
                        doings={p: chat.runs.trail(run.id, p, chat.began(run, events, p)) for p in waiting}
                        if events and not run.squad and not (run.team and events[-1].role != len(run.team) - 1) else {},
-                       team=chat.team(run, events) if events and run.team else [],
+                       team=chat.team(run, events) if events and (run.team or run.squad) else [],
                        actions=chat.store.actions(session.id), work=chat.work.get(session.id), run=run, doing=events[-1] if events else None)
 
 
