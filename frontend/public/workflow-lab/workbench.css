@@ -20,7 +20,7 @@
 .wb button.go{background:var(--brand-primary);color:#fff;padding:7px 12px;font-weight:600}
 .wb button.go:hover:not(:disabled){background:var(--brand-dark)}
 .wb button.line{border:1px solid var(--line);padding:6px 11px}
-.wb button:focus-visible,.wb [tabindex]:focus-visible{outline:2px solid #4d9e77;outline-offset:-2px}
+.wb button:focus-visible,.wb [tabindex]:focus-visible{outline:2px solid #1b63e0;outline-offset:-2px}
 .wb input,.wb textarea,.wb select{background:var(--ed);color:var(--fg);border-color:var(--line);font-size:13.5px;padding:6px 9px;border-radius:6px}
 .wb .icon{width:17px;height:17px}
 .wb-icon{display:inline-flex;align-items:center;justify-content:center;padding:4px!important;min-width:26px;min-height:26px}
@@ -39,7 +39,7 @@
 .wb-pad p,.wb-empty{margin:0;color:var(--dim)}
 .wb-empty{padding:4px 14px}
 .wb-grip{position:absolute;z-index:6;background:transparent;touch-action:none}
-.wb-grip:hover,.wb-grip.on{background:#4d9e7766}
+.wb-grip:hover,.wb-grip.on{background:#1b63e066}
 .wb-grip.x{top:0;bottom:0;width:5px;cursor:col-resize}
 .wb-grip.y{left:0;right:0;top:-3px;height:5px;cursor:row-resize}
 .wb-row{display:flex;align-items:center;gap:6px;min-height:25px;padding:0 8px 0 var(--in,10px);cursor:pointer;white-space:nowrap;user-select:none}

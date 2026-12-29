@@ -119,3 +119,17 @@ def test_prefers_the_installed_app(launcher, monkeypatch, tmp_path):
     (menu / "AI Office.lnk").write_bytes("msedge_proxy.exe --app-id=abc".encode("utf-16-le"))
     assert launcher["installed_app"]("http://127.0.0.1:8080/workflow-lab/").name == "AI Office.lnk"
     assert launcher["installed_app"]("http://127.0.0.1:9000/workflow-lab/") is None
+
+
+def test_offers_to_install_once(launcher, monkeypatch, tmp_path):
+    started, opened = [], []
+    monkeypatch.setattr(launcher["subprocess"], "Popen", lambda command, **_: started.append(command))
+    monkeypatch.setattr(launcher["webbrowser"], "open", opened.append)
+    monkeypatch.delenv("AI_OFFICE_WINDOW", raising=False)
+    launcher["LOCAL"] = tmp_path / ".ai-office"
+    launcher["default_browser"] = lambda: "C:/x/msedge.exe"
+    url = "http://127.0.0.1:8080/workflow-lab/"
+    launcher["open_window"](url + "#accounts")  # signing in comes first
+    launcher["open_window"](url)
+    launcher["open_window"](url)
+    assert opened == [url + "?install=1"] and [c[1] for c in started] == [f"--app={url}#accounts", f"--app={url}"]

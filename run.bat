@@ -238,6 +238,16 @@ def installed_app(url):
     return None
 
 
+def first_time(name):
+    """True once on this computer."""
+    try:
+        LOCAL.mkdir(exist_ok=True)
+        with (LOCAL / name).open("x"):
+            return True
+    except OSError:
+        return False
+
+
 def open_window(url):
     """Open AI Office in its own window, without tabs or an address bar.
 
@@ -251,6 +261,11 @@ def open_window(url):
             pass
     browser = default_browser()
     if browser and Path(browser).name.lower() in APP_WINDOW and os.getenv("AI_OFFICE_WINDOW") != "tab":
+        if ":8080/" in url and "#" not in url and first_time("install-offered"):
+            # Edge and Chrome paint this window's title bar in a colour of their own. Only an installed app gets the page's
+            # colour, and only a normal tab can install, so the first time the page opens there and offers it.
+            webbrowser.open(url + "?install=1")
+            return
         try:
             subprocess.Popen([browser, f"--app={url}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return

@@ -31,7 +31,7 @@ button{border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px
 button:hover:not(:disabled){border-color:var(--brand-primary);background:var(--bg-subtle)}
 button:active:not(:disabled){transform:translateY(1px)}
 button:disabled{opacity:.55;cursor:not-allowed}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2.5px solid #4d9e77;outline-offset:2px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2.5px solid #1b63e0;outline-offset:2px}
 input,select,textarea{background:var(--bg-surface);color:var(--text-main);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;min-width:0;transition:border-color .15s ease,box-shadow .15s ease}
 input:focus,select:focus,textarea:focus{border-color:var(--brand-primary);box-shadow:0 0 0 3px rgba(27,99,224,.12);outline:none}
 textarea{resize:vertical}
@@ -420,7 +420,7 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 <button type="button" data-ide="network" data-icon="network" aria-pressed="false">Mạng agent</button>
 <div class="nav-group">Hệ thống</div>
 <button type="button" data-ide="settings" data-icon="key" aria-pressed="false">Kết nối</button>
-<div class="nav-foot"><button type="button" id="install" data-icon="screen" title="Cài thành ứng dụng để bỏ thanh tiêu đề trên cùng" hidden>Bỏ thanh trên cùng</button><button type="button" id="notify" data-icon="bell" title="Báo khi AI làm xong" hidden>Báo khi AI làm xong</button><span id="nav-backend"><i></i><b>Đang kiểm tra…</b></span></div>
+<div class="nav-foot"><button type="button" id="install" data-icon="screen" title="Cửa sổ riêng, thanh tiêu đề trùng màu với app" hidden>Cài thành ứng dụng</button><button type="button" id="notify" data-icon="bell" title="Báo khi AI làm xong" hidden>Báo khi AI làm xong</button><span id="nav-backend"><i></i><b>Đang kiểm tra…</b></span></div>
 </nav>
 <button type="button" id="nav-shade" aria-label="Đóng menu"></button>
 <div>

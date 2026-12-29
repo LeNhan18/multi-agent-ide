@@ -97,7 +97,7 @@ function start() {
    lang.setDiagnosticsOptions({noSemanticValidation: true, noSuggestionDiagnostics: true});
    lang.setCompilerOptions({allowNonTsExtensions: true, allowJs: true, target: 99, module: 99, moduleResolution: 2, jsx: 1});
   }
-  monaco.editor.defineTheme('office', {base: 'vs', inherit: true, rules: [], colors: {'editor.background': '#ffffff', 'editorLineNumber.foreground': '#9aa7a0', 'editorLineNumber.activeForeground': '#1b63e0', 'editor.selectionBackground': '#cfe5da', 'editorCursor.foreground': '#1b63e0', 'focusBorder': '#4d9e77', 'editor.lineHighlightBackground': '#f4f7f5', 'editor.lineHighlightBorder': '#00000000'}});
+  monaco.editor.defineTheme('office', {base: 'vs', inherit: true, rules: [], colors: {'editor.background': '#ffffff', 'editorLineNumber.foreground': '#9aa7a0', 'editorLineNumber.activeForeground': '#1b63e0', 'editor.selectionBackground': '#cfe5da', 'editorCursor.foreground': '#1b63e0', 'focusBorder': '#1b63e0', 'editor.lineHighlightBackground': '#f4f7f5', 'editor.lineHighlightBorder': '#00000000'}});
   monaco.editor.defineTheme('office-dark', {base: 'vs-dark', inherit: true, rules: [], colors: {'editor.background': '#1e2227', 'editor.lineHighlightBackground': '#262b32', 'editor.lineHighlightBorder': '#00000000', 'editorCursor.foreground': '#7cb1ff'}});
   const options = {automaticLayout: true, fontFamily: 'Consolas, "Cascadia Code", ui-monospace, Menlo, monospace', scrollBeyondLastLine: false, smoothScrolling: true, padding: {top: 8}, fixedOverflowWidgets: true, bracketPairColorization: {enabled: true}, inlineSuggest: {enabled: true}, stickyScroll: {enabled: true}};
   code = monaco.editor.create(by('wb-code'), {...options, model: null});
