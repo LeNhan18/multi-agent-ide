@@ -2,6 +2,7 @@
 
 How to use each part of AI Office. To install it, see the [README](../README.md). The interface is in Vietnamese, so each label is given with its meaning.
 
+- [Find your way](#find-your-way)
 - [Shared chat](#shared-chat): [Send messages and files](#send-messages-and-files) · [Work in several steps](#work-in-several-steps) · [Web, browser, apps and media](#web-browser-apps-and-media) · [Business work](#business-work) · [Conversations and settings](#conversations-and-settings) · [Slash commands](#slash-commands)
 - [Folders and permissions](#folders-and-permissions)
 - [Review and apply changes](#review-and-apply-changes)
@@ -13,7 +14,31 @@ How to use each part of AI Office. To install it, see the [README](../README.md)
 - [Editor](#editor)
 - [Other screens](#other-screens)
 
+Screenshots use sample data on a Linux computer. On Windows your paths look like `E:\projects`.
+
+## Find your way
+
+![The overview, with the menu on the left](images/tong-quan.png)
+
+The menu on the left opens every screen. **Tổng quan** (Overview) shows whether the backend is running, which AIs are installed and what is in progress. To sign in or out of an AI, open **Kết nối** (Connections):
+
+![Signing in to Claude, Gemini and Codex](images/dang-nhap.png)
+
 ## Shared chat
+
+![The shared chat with its parts numbered](images/chat.png)
+
+| | Part | |
+| --- | --- | --- |
+| 1 | Conversations | Open, rename or delete them |
+| 2 | Who answers | Turn each AI on or off, or let the app choose |
+| 3 | Text box | Type a message, `@` for a file, `/` for a command |
+| 4 | Tools for this message | Attach files, search the web, use a browser, task templates, the wand, the microphone |
+| 5 | How to work, and skills | Direct reply, plan first, divide the work, or a squad |
+| 6 | Project | The project the AIs may use, and their permission |
+| 7 | Send | Becomes a stop button while an AI answers |
+| 8 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
+| 9 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
 
 ### Send messages and files
 
@@ -45,6 +70,8 @@ How to use each part of AI Office. To install it, see the [README](../README.md)
 
 In the fixed squads the same option gives the role that makes the work, such as the programmer, **branches**: up to three assistants, for example Frontend and Backend, who work at the same time. The programmer then joins their work, and the reviewer checks it as usual.
 
+![A squad at work: the programmer has a Frontend and a Backend assistant](images/chia-viec.png)
+
 **Go back.** Under each of your messages, **Quay lại trước tin này** (Go back to before this message) removes that message and everything after it, returns the draft to how it was, and puts your text back in the box. Changes you have already applied stay in the project; undo those with Git.
 
 **Keep going at a limit.** When one AI has used up its allowance, buttons under the error let another one take over, without asking again. Tick **Tự chuyển AI khi hết lượt** (Switch AI at a limit) in the memory panel to have that happen by itself, also for scheduled work. The other AI then receives the conversation.
@@ -65,9 +92,15 @@ In the fixed squads the same option gives the role that makes the work, such as 
 
 **Start from a ready-made task.** The grid button under the text box, or `/samples`, opens **Mẫu việc** (Task templates): 29 tasks in eight fields, such as a cash-flow forecast, a sales analysis, a campaign plan or a contract review. Fill in a few boxes and the full request is written for you to check and send. **Lưu làm mẫu** (Save as template) under one of your messages keeps it for next time, in this browser.
 
+<img src="images/mau-viec.png" alt="Task templates by field" width="560">
+
 **Tell the AIs about your business once.** **Hồ sơ doanh nghiệp** (Company profile) in the memory panel, or `/company`, holds your products, customers, tone of voice and number conventions. Every AI reads it in every conversation.
 
+<img src="images/ho-so.png" alt="The company profile" width="560">
+
 **Have work repeat.** **Việc định kỳ** (Scheduled work) in the memory panel, or `/schedule`, sends a message on the days and time you choose, for example a news summary every weekday at 8:00. It runs only while AI Office is open. A time missed while it was closed is made up once.
+
+<img src="images/lich.png" alt="Work that repeats on weekdays at 8:00" width="560">
 
 **Ask across all your documents.** With a project open, the AIs can search the text of every Word, Excel, PowerPoint, PDF, CSV, Markdown and text file in it at once, and name the file and section they used. Accents do not matter. The index stays on your computer in `~/.ai-office/library.db`.
 
@@ -118,6 +151,10 @@ Example: `/copywriting write three ad lines for a coffee shop`.
 
 At first the AIs see no files except the ones you attach. Access has two steps: you grant a **folder**, then open one **project** inside it for a conversation.
 
+<img src="images/thu-muc.png" alt="Granting a folder, choosing a project and a permission" width="560">
+
+The numbers in the picture: **1** grant a folder, **2** choose a project, **3** choose what the AIs may do, **4** open it.
+
 1. Type `/folder` and click **Cấp quyền thư mục…** (Grant a folder). You can also paste a path such as `E:\projects`.
 2. Choose a project from the list. Next time, `/project` is enough.
 3. Choose a permission:
@@ -130,6 +167,8 @@ At first the AIs see no files except the ones you attach. Access has two steps: 
 
 With permission to edit, an AI that needs another command, for example to test its work, asks for it. The chat shows the exact command, and **Chạy** (Run) runs it in the draft and lets the AI go on with the output. **Luôn cho phép** (Always allow) adds it to your list. Commands run with your own rights on this computer, so allow only what you understand. Nothing runs that is neither on the list nor allowed by you.
 
+![A command waiting for permission, and two changed files waiting for review](images/cho-duyet.png)
+
 The third permission has a second list, **Lệnh tự kiểm tra** (Check commands). AI Office runs these by itself after an AI or a squad changes files. If one fails, the AI sees the output and must fix its work, at most twice for a direct reply.
 
 **Project rules.** If the project has an `AGENTS.md` (or `CLAUDE.md`, `GEMINI.md`, `.cursorrules`), all three AIs follow it. Type `/rules` to have one written.
@@ -138,7 +177,7 @@ Folders that hold sign-ins or settings, such as `.ssh` and `AppData`, cannot be 
 
 ## Review and apply changes
 
-The AIs always edit a **draft**, never your folder. When a draft is ready, the chat lists the changed files with their added and removed lines. Click one, or **Duyệt thay đổi** (Review changes), to see both versions side by side with colours, like in a code editor. You can also type corrections into the new version; they are saved to the draft.
+The AIs always edit a **draft**, never your folder. When a draft is ready, the chat lists the changed files with their added and removed lines. Click one, or **Duyệt** (Review), to see both versions side by side with colours, like in a code editor. You can also type corrections into the new version; they are saved to the draft.
 
 ![Reviewing a draft file by file](images/duyet.png)
 
@@ -167,6 +206,8 @@ If you and the AI changed the same part of a file, you choose which version to k
 - Files that get overwritten are kept in the [trash](../README.md#your-data).
 
 ## Word, Excel, PowerPoint, PDF and Notion
+
+<img src="images/cong-cu.png" alt="The tools the AIs can use" width="560">
 
 All three AIs can use these tools by themselves when you ask in the chat. Microsoft Office does not need to be installed.
 
@@ -253,6 +294,8 @@ The Claude and Codex CLIs can use the same memory outside AI Office. See the [de
 
 A **skill** is a set of instructions for one kind of work, such as writing ads or reviewing code.
 
+<img src="images/ky-nang.png" alt="Skill packs by field" width="560">
+
 - Type `/skills` and install a pack for your field with **Tải gói** (Get the pack): finance, marketing, sales, legal, data, people and operations, product, programming, web and Python, building AI, supply chain, or startups. The last four come from [ECC](https://github.com/affaan-m/ecc) (MIT). Or enter a public GitHub repository that has `SKILL.md` files.
 - With **Tự chọn kỹ năng** (Choose skills automatically), the AI sees the names of your skills and opens one itself when it fits. Most messages cost nothing extra.
 - Choose **Không dùng kỹ năng** (No skills) to avoid that, or pick one skill by hand.
@@ -260,6 +303,8 @@ A **skill** is a set of instructions for one kind of work, such as writing ads o
 Skills are written by other people, so read them before you turn them on. AI Office keeps only the instructions and never downloads or runs bundled scripts.
 
 ## Editor
+
+![The editor with a project open and the chat beside the code](images/soan-thao.png)
 
 **Soạn thảo** (Editor) works on the folders you granted, much like VS Code, and is built on the same open-source text editor, Monaco.
 

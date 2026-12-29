@@ -58,6 +58,8 @@ It then lists which accounts are signed in and opens the app. **Keep this window
 
 If no account is signed in, the **Kết nối** (Connections) page opens. Click **Đăng nhập** (Sign in) next to each AI you want and finish in the browser. You do this once.
 
+![The Connections page](docs/images/dang-nhap.png)
+
 ### 4. Check that it works
 
 Open **Chat chung** (Shared chat), pick the AI you signed in to, type *"Hello"* and press Enter. If a reply comes back, the setup is done. If not, see [Troubleshooting](#troubleshooting).
@@ -96,9 +98,9 @@ Office files, the browser tool and FFmpeg need no setup. The browser tool uses t
 1. Type `/folder` in the chat, click **Cấp quyền thư mục…** (Grant a folder) and choose the folder that holds your projects.
 2. Choose a project and the permission **Sửa tệp** (Edit files). A small project in Git is best for a first try.
 3. Ask for a small change, for example *"Add a short description at the top of the README"*.
-4. When the reply arrives, click **Duyệt thay đổi** (Review changes), read them and click **Áp dụng** (Apply). Until then your folder is untouched.
+4. When the reply arrives, click **Duyệt** (Review), read them and click **Áp dụng** (Apply). Until then your folder is untouched.
 
-The [user guide](docs/guide.md) explains every screen.
+The [user guide](docs/guide.md) explains every screen with pictures.
 
 ## What it does
 
