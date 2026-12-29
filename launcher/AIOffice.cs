@@ -25,6 +25,17 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        try { return Run(args); }
+        catch (Exception e)
+        {
+            try { File.AppendAllText(Path.Combine(Local, "start.log"), e + Environment.NewLine); } catch (Exception) { }
+            MessageBox.Show("AI Office.exe gặp lỗi: " + e.Message + "\n\nHãy mở run.bat thay thế.", "AI Office", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+    }
+
+    static int Run(string[] args)
+    {
         string what = args.Length > 0 ? args[0].ToLowerInvariant() : "";
         SetProcessDPIAware();
         Application.EnableVisualStyles();
@@ -338,8 +349,8 @@ class Splash : Form
         TopMost = true;
         BackColor = Color.White;
         ClientSize = new Size((int)(360 * s), (int)(112 * s));
-        Image picture;
-        using (var large = new Icon(Path.Combine(Program.Folder, @"launcher\icon.ico"), 128, 128)) picture = large.ToBitmap();
+        Image picture = null;
+        try { picture = Image.FromFile(Path.Combine(Program.Folder, @"frontend\public\workflow-lab\icon-192.png")); } catch (Exception) { } // the words are enough
         Controls.Add(new PictureBox { Image = picture, SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle((int)(24 * s), (int)(28 * s), (int)(56 * s), (int)(56 * s)) });
         Controls.Add(new Label { Text = "AI Office", Font = new Font("Segoe UI", 14, FontStyle.Bold), ForeColor = Color.FromArgb(21, 28, 40), AutoSize = true, Location = new Point((int)(96 * s), (int)(24 * s)) });
         Controls.Add(new Label { Text = "Đang khởi động, chờ vài giây…", Font = new Font("Segoe UI", 10), ForeColor = Color.FromArgb(89, 100, 118), AutoSize = true, Location = new Point((int)(97 * s), (int)(56 * s)) });
