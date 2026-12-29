@@ -19,7 +19,7 @@ class Hub:
     def busy(self, session_id: str) -> bool:
         return self.working
 
-    def send(self, session_id, text, targets, models, squad="", web=False, backup=False, saving="save"):
+    def send(self, session_id, text, targets, models, squad="", web=False, backup=False, saving="save", auto=False):
         if text == "hỏng":
             raise RuntimeError("dự án không còn")
         self.sent.append((session_id, text, web))

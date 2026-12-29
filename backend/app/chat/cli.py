@@ -165,6 +165,8 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
             args += ["--add-dir", str(files)]
     if model:
         args += ["--model", model]
+    if provider == "claude" and model == "opus":
+        args += ["--fallback-model", "sonnet"]  # not every plan has it
     return [*args, "-"] if provider == "gpt" else args
 
 

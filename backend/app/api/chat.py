@@ -17,7 +17,7 @@ from backend.app.chat import decide, project
 from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Provider, executable
 from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
 from backend.app.chat.hub import ChatHub
-from backend.app.chat.skills import SOURCES, STARTER, SkillCatalog, SkillError
+from backend.app.chat.skills import PACKS, SOURCES, SkillCatalog, SkillError
 from backend.app.chat.schedules import LIMIT, Plan, Schedule, Schedules
 from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 from backend.app.chat.runs import Run, RunEvent, Saving, Squad, Usage, squads
@@ -65,6 +65,10 @@ class RewindView(BaseModel):
     note: str
 
 
+class PackRequest(BaseModel):
+    packs: list[str] = Field(min_length=1, max_length=20)
+
+
 class RetryRequest(BaseModel):
     provider: Provider
 
@@ -96,6 +100,7 @@ class SendRequest(BaseModel):
     text: str = Field(default="", max_length=100_000)
     files: list[str] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
     squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
+    auto: bool = False  # the app picks the AI and its model
     saving: Saving = "save"  # how much the message may cost
     backup: bool = False  # another AI may step in when one has reached its limit
     web: bool = False  # the assistants may search the web
@@ -524,7 +529,7 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup, body.saving)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup, body.saving, body.auto)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:
@@ -650,7 +655,7 @@ async def skills(chat: ChatHub = Depends(hub)) -> list[Skill]:
 
 @router.get("/skills/sources")
 async def skill_sources() -> dict:
-    return {"sources": SOURCES, "starter": sum(map(len, STARTER.values()))}
+    return {"sources": SOURCES, "packs": [{"id": p.id, "name": p.name, "about": p.about, "ids": [f"{repo}:{path}" for (repo, _), paths in p.skills for path in paths]} for p in PACKS]}
 
 
 @router.post("/skills/browse")
@@ -673,10 +678,17 @@ async def install_skills(body: InstallRequest, chat: ChatHub = Depends(hub),
 
 
 @router.post("/skills/starter", status_code=201)
-async def install_starter(chat: ChatHub = Depends(hub), found: SkillCatalog = Depends(catalog)) -> StarterResult:
-    """Install the suggested set. One unreachable repository does not stop the others."""
+async def install_starter(body: PackRequest, chat: ChatHub = Depends(hub), found: SkillCatalog = Depends(catalog)) -> StarterResult:
+    """Install the chosen packs. One unreachable repository does not stop the others."""
+    wanted: dict[tuple[str, str], list[str]] = {}  # one download for each repository
+    for pack in PACKS:
+        if pack.id in body.packs:
+            for source, paths in pack.skills:
+                wanted.setdefault(source, []).extend(paths)
+    if not wanted:
+        raise HTTPException(422, "Không có gói này.")
     results = await asyncio.gather(
-        *(asyncio.to_thread(found.pick, repo, commit, paths) for (repo, commit), paths in STARTER.items()),
+        *(asyncio.to_thread(found.pick, repo, commit, paths) for (repo, commit), paths in wanted.items()),
         return_exceptions=True)
     problems = []
     for result in results:

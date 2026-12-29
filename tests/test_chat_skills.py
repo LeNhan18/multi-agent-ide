@@ -4,7 +4,7 @@ import tarfile
 
 import pytest
 
-from backend.app.chat.skills import (STARTER, SkillCatalog, SkillError, parse_skill, read_archive,
+from backend.app.chat.skills import (PACKS, SkillCatalog, SkillError, parse_skill, read_archive, skill_list,
                                      repo_name)
 from backend.app.chat.store import MAX_SKILLS, ChatStore, Skill, SkillLimitError
 from tests.test_shared_chat import ask, chat, clis  # noqa: F401  (fixtures)
@@ -119,6 +119,14 @@ async def test_manual_choice_off_and_short_messages_skip_the_extra_run(chat, cli
     assert len(clis("claude")) == 4
 
 
-def test_starter_set_is_pinned():
-    for (repo, commit), paths in STARTER.items():
+def test_packs_are_pinned():
+    ids = [p.id for p in PACKS]
+    assert len(ids) == len(set(ids)) and {"finance", "sales", "legal", "marketing", "people", "code"} <= set(ids)
+    for (repo, commit), paths in (source for p in PACKS for source in p.skills):
         assert repo_name(repo) == repo and len(commit) == 40 and len(paths) == len(set(paths))
+    assert sum(len(paths) for p in PACKS for _, paths in p.skills) <= MAX_SKILLS
+
+
+def test_many_skills_are_listed_by_name_only():
+    few, many = [skill(f"k{n}") for n in range(5)], [skill(f"k{n}") for n in range(60)]
+    assert "- k1: " in skill_list(few) and "k59" in skill_list(many) and "- k1: " not in skill_list(many) and skill_list([]) == ""

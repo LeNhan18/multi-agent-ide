@@ -133,6 +133,8 @@ form#send>:is(#doing,#review,#onward){border:1px solid var(--line);border-radius
 #tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}#tasks button{text-align:left;padding:11px 13px;display:grid;gap:3px;align-content:start}#tasks button:hover{border-color:var(--action)}#tasks strong{font-size:15px}
 #fill,#company-fields,#plans-form{display:grid;gap:12px}#fill label,#company-fields label,#plans-form label{display:grid;gap:4px;font-weight:600;font-size:14px}#plan-time{width:auto!important;justify-self:start}:is(#fill,#company-fields,#plans-form) :is(input,textarea){font-weight:400;border:1px solid var(--line);border-radius:7px;padding:8px 11px;background:var(--bg);min-height:0;width:100%}
 .given{display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:10px;background:var(--panel);text-align:left;max-width:100%}.given:hover{border-color:var(--action)}.given span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}.given .kind{font-size:11px;font-weight:700;background:var(--me);border-radius:6px;padding:7px 6px;min-width:42px;text-align:center}
+#packs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}.pack{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.pack small{display:block}.pack button{flex:none}
+.pick.auto{--c:var(--action)}.pick.auto label{padding-right:10px}.pick.auto svg{width:18px;height:18px;margin-left:3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#picks.auto .pick:not(.auto){opacity:.5}
 label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check small{display:block}label.check input{margin-top:4px}
 /* Charts */
 .chart{margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px;white-space:normal}.chart figcaption{display:grid;gap:4px;margin-bottom:8px}.stage{position:relative}.stage svg{display:block;max-width:100%;height:auto}
@@ -281,7 +283,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
 <dialog id="skills" aria-labelledby="skills-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="skills-title" class="grow">Kỹ năng</h2><button type="button" id="skills-close">Đóng</button></div>
   <p class="hint">Khi bạn chọn “Tự chọn kỹ năng”, AI thấy danh sách tên kỹ năng và tự mở cái phù hợp. Câu hỏi thường không tốn thêm lượt gọi nào.</p>
-  <div class="row" style="padding:0"><button type="button" class="primary" id="starter">Tải bộ gợi ý</button><span class="hint" id="starter-hint"></span></div>
+  <div><h2>Gói theo ngành</h2><p class="hint" style="margin:2px 0 8px">Chỉ tải gói bạn cần: càng nhiều kỹ năng đang bật, mỗi tin càng tốn thêm token.</p><div id="packs"></div></div>
   <div><h2>Đã cài</h2><div id="installed"></div></div>
   <h2>Tìm thêm trên GitHub</h2>
   <p class="hint">Kỹ năng do người khác viết. Hãy xem nội dung trước khi cài. Ứng dụng chỉ lấy phần hướng dẫn, không tải hay chạy script.</p>
@@ -298,6 +300,7 @@ const $=id=>document.getElementById(id), NAMES={claude:'Claude',gpt:'GPT',gemini
 const saved=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 if(self!==top)document.querySelector('#left h1').hidden=true; // the app around the frame shows the title
 const ACCESS={read:'chỉ đọc',edit:'sửa tệp',run:'sửa và chạy lệnh'};
+let auto=!!saved('auto'),able=[];
 let workspace=null,pending=[],uploading=0;
 let current=null, drawn='', busy=false, timer=0, targets=saved('targets')||['claude'], models=saved('models')||{};
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
@@ -426,7 +429,7 @@ const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textCont
   ...(m.author==='user'&&m.text?[el('button',{type:'button',textContent:'Lưu làm mẫu',onclick:()=>saveSample(m)})]:[]),
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
 // The send button is live only when a message can go out, and says what is missing
-function ready(){const none=!document.querySelector('#picks input:checked');$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
+function ready(){const none=!document.querySelector('#picks input:checked');$('picks').classList.toggle('auto',auto);$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
   const box=$('text');box.style.height='auto';box.style.height=Math.max(60,box.scrollHeight)+'px'}
 // Replies while they are being written, one block each, below the finished messages
 function drawLive(view){
@@ -583,7 +586,7 @@ function skillRow(s,box,...actions){
     el('p',{className:'hint'},el('a',{href:'https://github.com/'+s.repo+'/tree/'+s.commit+'/'+s.path.split('/').map(encodeURIComponent).join('/'),target:'_blank',rel:'noopener noreferrer',style:'color:inherit',textContent:s.repo})),more);
 }
 function showLibrary(all){
-  library=all;const keepValue=$('skill').value||saved('skill')||'auto';
+  library=all;drawPacks();const keepValue=$('skill').value||saved('skill')||'auto';
   $('skill').replaceChildren(new Option('Tự chọn kỹ năng','auto'),new Option('Không dùng kỹ năng','off'),...all.filter(s=>s.enabled).map(s=>new Option(s.name,s.id)));
   $('skill').value=keepValue;if(!$('skill').value)$('skill').value='auto';
   $('installed').replaceChildren(...all.map(s=>{
@@ -597,8 +600,11 @@ function countPicked(){const n=picked().length;$('pickbar').hidden=!n;$('picked'
 async function working(button,text,run){button.disabled=true;$('skills-status').textContent=text;try{await run()}finally{button.disabled=false}}
 $('skill').onchange=()=>keep('skill',$('skill').value);
 $('skills-open').onclick=()=>$('skills').showModal();$('skills-close').onclick=()=>$('skills').close();
-$('starter').onclick=skillGuard(()=>working($('starter'),'Đang tải từ GitHub…',async()=>{
-  const r=await api('/skills/starter','POST');showLibrary(r.skills);$('skills-status').textContent=r.problems.length?r.problems.join(' '):'Đã cài bộ gợi ý.'}));
+let packs=[];
+function drawPacks(){const have=new Set(library.map(s=>s.id));$('packs').replaceChildren(...packs.map(p=>{const got=p.ids.filter(i=>have.has(i)).length,all=got===p.ids.length;
+  const button=el('button',{type:'button',disabled:all,textContent:all?'Đã cài':got?'Tải nốt':'Tải gói',ariaLabel:'Tải gói '+p.name,onclick:skillGuard(()=>working(button,'Đang tải '+p.name+' từ GitHub…',async()=>{
+    const r=await api('/skills/starter','POST',{packs:[p.id]});showLibrary(r.skills);$('skills-status').textContent=r.problems.length?r.problems.join(' '):'Đã cài gói '+p.name+'.'}))});
+  return el('div',{className:'pack'},el('div',{className:'grow'},el('strong',{textContent:p.name}),el('small',{textContent:p.ids.length+' kỹ năng. '+p.about})),button)}))}
 $('browse').onsubmit=e=>{e.preventDefault();skillGuard(()=>working($('browse').querySelector('button'),'Đang tải danh sách…',async()=>{
   $('found').replaceChildren();countPicked();found=await api('/skills/browse','POST',{repo:$('repo').value.trim()});
   $('found').replaceChildren(...found.map((s,n)=>{const box=el('input',{type:'checkbox',onchange:countPicked});box.dataset.n=n;const row=skillRow(s,box,library.some(x=>x.id===s.id)?el('small',{textContent:'Đã cài'}):'');box.id='f-'+s.id;row.querySelector('label').htmlFor=box.id;return row}));
@@ -761,12 +767,12 @@ function drawPlans(all){
     el('button',{type:'button',textContent:s.enabled?'Tạm dừng':'Chạy lại',onclick:sayPlans(async()=>drawPlans(await api('/schedules/'+s.id,'PATCH',{enabled:!s.enabled})))}),
     el('button',{type:'button',className:'del',textContent:'Xóa',onclick:sayPlans(async()=>drawPlans(await api('/schedules/'+s.id,'DELETE')))}))));
 }
-const planBody=()=>({targets,models,squad:['','plan'].includes($('squad').value)?'':$('squad').value,web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value});
+const planBody=()=>({targets:targets.length?targets:able,auto,models,squad:['','plan'].includes($('squad').value)?'':$('squad').value,web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value});
 const showPlans=guard(async()=>{drawPlans(await api('/schedules'));const how=planBody();$('plan-text').value=$('text').value.trim();$('plans-status').textContent='';
-  $('plan-how').textContent='Theo lựa chọn hiện tại ở ô chat: '+(how.targets.map(t=>NAMES[t]).join(', ')||'chưa chọn AI')+(how.squad?', cả đội':'')+(how.web?', có tìm trên web':', không tìm trên web')+'.';$('plans').showModal()});
+  $('plan-how').textContent='Theo lựa chọn hiện tại ở ô chat: '+(auto?'tự chọn AI':how.targets.map(t=>NAMES[t]).join(', ')||'chưa chọn AI')+(how.squad?', cả đội':'')+(how.web?', có tìm trên web':', không tìm trên web')+'.';$('plans').showModal()});
 $('plans-open').onclick=()=>showPlans();$('plans-close').onclick=()=>$('plans').close();
 $('plans-form').onsubmit=e=>{e.preventDefault();sayPlans(async()=>{const text=$('plan-text').value.trim(),how=planBody();
-  if(!text)throw Error('Hãy ghi việc cần làm.');if(!onDays.length)throw Error('Hãy chọn ít nhất một ngày.');if(!how.targets.length)throw Error('Hãy chọn ít nhất một AI ở ô chat.');
+  if(!text)throw Error('Hãy ghi việc cần làm.');if(!onDays.length)throw Error('Hãy chọn ít nhất một ngày.');if(!how.targets.length&&!auto)throw Error('Hãy chọn ít nhất một AI ở ô chat.');
   drawPlans(await api('/sessions/'+current+'/schedules','POST',{text,...how,days:onDays,time:$('plan-time').value}));if($('text').value.trim()===text){$('text').value='';ready()}$('plan-text').value='';$('plans-status').textContent='Đã đặt lịch.'})()};
 // A scheduled message starts by itself, so look now and then
 let ran=null;
@@ -901,8 +907,8 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   let text=$('text').value.trim(),skill=$('skill').value||'auto';
   const named=/^\/(\S+)\s*([\s\S]*)$/.exec(text),wantedSkill=named&&library.find(s=>s.enabled&&slug(s)===named[1].toLowerCase());
   if(wantedSkill){skill=wantedSkill.id;text=named[2];if(!text&&!pending.length)throw Error('Viết yêu cầu sau /'+named[1]+' rồi gửi.')}if(uploading)throw Error('Chờ tải tệp xong rồi gửi.');if(!text&&!pending.length)return;
-  if(!targets.length)throw Error('Chọn ít nhất một AI để trả lời.');
-  const body={text,files:pending,targets,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))};
+  if(!targets.length&&!auto)throw Error('Chọn ít nhất một AI để trả lời.');
+  const body={text,files:pending,targets:targets.length?targets:able,auto,squad:$('squad').value==='plan'?'':$('squad').value,plan:$('squad').value==='plan',web:$('web').getAttribute('aria-pressed')==='true',backup:$('backup').checked,saving:$('saving').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))};
   if(busy){queue.push({session:current,body});$('text').value='';pending=[];drawPending();ready();drawQueue();return}
   busy=true;newRights='';ready();
   try{await api('/sessions/'+current+'/messages','POST',body)}
@@ -914,9 +920,13 @@ guard(async()=>{
   const providers=await api('/providers');
   targets=targets.filter(t=>providers.some(p=>p.id===t&&p.installed));
   if(!targets.length)targets=providers.filter(p=>p.installed).slice(0,1).map(p=>p.id);
+  able=providers.filter(p=>p.installed).map(p=>p.id);auto=auto&&able.length>0;
+  {const box=el('input',{type:'checkbox',id:'pick-auto',checked:auto,disabled:!able.length}),face=el('span',{});face.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.500-3M13.500 10L16 7h4M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/></svg>';
+   box.onchange=()=>{auto=box.checked;keep('auto',auto);ready();$('status').textContent=auto?'Ứng dụng chọn AI và model theo độ khó, rồi ghi lý do dưới tin của bạn.':''};
+   $('picks').append(el('span',{className:'pick auto',title:'Câu dễ dùng model nhanh, việc khó dùng model mạnh. Không tốn thêm lượt gọi'},el('label',{},box,face,'Tự chọn')))}
   for(const p of providers){
     const box=el('input',{type:'checkbox',id:'pick-'+p.id,checked:targets.includes(p.id),disabled:!p.installed});
-    box.onchange=()=>{targets=providers.map(x=>x.id).filter(id=>$('pick-'+id).checked);keep('targets',targets);ready();$('status').textContent=targets.length?'':'Chọn ít nhất một AI để trả lời.'};
+    box.onchange=()=>{if(auto){auto=false;keep('auto',false);$('pick-auto').checked=false;for(const x of providers)$('pick-'+x.id).checked=x.id===p.id}targets=providers.map(x=>x.id).filter(id=>$('pick-'+id).checked);keep('targets',targets);ready();$('status').textContent=targets.length?'':'Chọn ít nhất một AI để trả lời.'};
     const more=el('button',{type:'button',title:'Chọn model cho '+NAMES[p.id],ariaLabel:'Chọn model cho '+NAMES[p.id],onclick:()=>{enter('model');$('text').value='/model '+NAMES[p.id].toLowerCase()+' ';drawSlash()}});more.innerHTML='<svg class="more" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.500l6 6 6-6"/></svg>';
     $('picks').append(el('span',{className:'pick '+p.id,title:p.installed?'':'Chưa tìm thấy lệnh '+p.command},el('label',{},box,mascot(p.id),NAMES[p.id]+(p.installed?'':' (chưa cài)'),el('small',{id:'using-'+p.id})),...(p.installed?[more]:[])));
     const input=el('input',{type:'text',id:'model-'+p.id,value:models[p.id]||'',onchange:()=>{models[p.id]=input.value.trim();keep('models',models);showModels()}});input.setAttribute('list','list-'+p.id);
@@ -925,9 +935,8 @@ guard(async()=>{
   showModels();loadModels();
   squads=await api('/squads');$('squad').append(...squads.map(s=>el('option',{value:s.id,textContent:'Cả đội: '+s.name})));$('squad').value=saved('squad')||'';if($('squad').selectedIndex<0)$('squad').value='';
   showLibrary(await api('/skills'));
-  const {sources,starter}=await api('/skills/sources');
+  const {sources,packs:offered}=await api('/skills/sources');packs=offered;drawPacks();
   $('sources').append(...sources.map(s=>el('option',{value:s.repo,textContent:s.about})));
-  $('starter-hint').textContent=starter+' kỹ năng về lập trình, viết lách, thiết kế và marketing.';
   current=saved('current');await listSessions();await listMemories();
   if(current)await refresh();else await create();
   if(inOffice)window.parent.postMessage('ai-office:ready','*');

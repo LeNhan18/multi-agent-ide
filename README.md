@@ -108,6 +108,8 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Spend fewer tokens.** **Mức chi token** (Token level) in the side panel is set to **Tiết kiệm nhất** (Thriftiest): short thinking, less old history, and squads that skip one run. Choose **Cân bằng** (Balanced) or **Kỹ nhất** (Deepest) for hard work. Sending a message to one AI instead of three costs a third.
 
+**Let the app choose the AI.** **Tự chọn** (Choose for me) above the text box picks the AI and its model for each message: a fast model for easy questions, a strong one for hard work. It keeps a running talk with the same AI, spreads work over your plans and avoids an AI that has just hit its limit. The reason stands under your message. The rules run on your computer and cost no extra run. They go by words and length, so they can misjudge; click an AI to choose it yourself.
+
 **Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
@@ -290,7 +292,7 @@ The Claude and Codex CLIs can use the same memory outside AI Office. See the [de
 
 A **skill** is a set of instructions for one kind of work, such as writing ads or reviewing code.
 
-- Type `/skills` and click **Tải bộ gợi ý** (Get the suggested set), or enter a public GitHub repository that has `SKILL.md` files.
+- Type `/skills` and install a pack for your field with **Tải gói** (Get the pack): finance, marketing, sales, legal, data, people and operations, product, or programming. Or enter a public GitHub repository that has `SKILL.md` files.
 - With **Tự chọn kỹ năng** (Choose skills automatically), the AI sees the names of your skills and opens one itself when it fits. Most messages cost nothing extra.
 - Choose **Không dùng kỹ năng** (No skills) to avoid that, or pick one skill by hand.
 

@@ -1136,6 +1136,10 @@ def test_newer_api_paths(clis, monkeypatch):
         assert send(text="QUOTA", backup=True)["messages"][-1]["author"] == "gpt"
         assert {u["provider"]: u["cache"] for u in client.get("/api/chat/usage").json()}["gemini"] is None
         assert len(client.get("/api/chat/templates").json()["fields"]) >= 8
+        assert len(client.get("/api/chat/skills/sources").json()["packs"]) >= 8
+        assert client.post("/api/chat/skills/starter", json={"packs": ["không có"]}).status_code == 422
+        assert client.post(path + "/messages", json={"text": "chào", "targets": ["claude"], "auto": True}).status_code == 202
+        settle()
 
         assert client.put(path + "/work", json={"goal": "Mở quán", "constraints": ["Không vay"]}).status_code == 204
         assert client.get(path).json()["work"]["constraints"] == ["Không vay"]
@@ -1287,3 +1291,18 @@ async def test_rights_can_change_while_a_draft_waits(chat, clis, tmp_path):
     assert chat.workspaces.get(chat.store.get_session(session.id)).access == "run" and chat.store.get_session(session.id).draft
     with pytest.raises(WorkspaceError):
         chat.workspaces.set(session, None)
+
+
+async def test_the_app_picks_an_ai_and_says_why(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "QUOTA", ["claude"], {})
+    await chat.wait(session.id)
+    assert chat.store.limited() == {"claude"}
+    chat.send(session.id, "chào bạn", ["claude"], {}, auto=True)
+    await chat.wait(session.id)
+    question, answer = chat.store.messages(session.id)[-2:]
+    assert answer.author != "claude" and not answer.error and question.note.startswith("Tự chọn ")
+    await ask(chat, session, "chào", "claude")
+    assert chat.store.limited() == set()
+    args = build_args("claude", "claude", "opus")
+    assert args[args.index("--fallback-model") + 1] == "sonnet"

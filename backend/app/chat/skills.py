@@ -29,6 +29,8 @@ _COMMIT = re.compile(r"[0-9a-f]{40}")
 
 # Suggested places to browse.
 SOURCES = [
+    {"repo": "anthropics/knowledge-work-plugins", "about": "Bộ của Anthropic theo phòng ban: tài chính, bán hàng, pháp lý, nhân sự"},
+    {"repo": "anthropics/financial-services", "about": "Bộ của Anthropic cho ngành tài chính"},
     {"repo": "anthropics/skills", "about": "Bộ chính thức của Anthropic: tài liệu, thiết kế"},
     {"repo": "openai/skills", "about": "Bộ chính thức của OpenAI cho Codex"},
     {"repo": "addyosmani/agent-skills", "about": "Quy trình phát triển phần mềm"},
@@ -36,20 +38,48 @@ SOURCES = [
     {"repo": "mattpocock/skills", "about": "Kỹ năng lập trình hằng ngày"},
     {"repo": "coreyhaines31/marketingskills", "about": "Marketing, nội dung, bán hàng"},
 ]
-# One-click set: skills that work as plain guidance in a chat without tools. Commits are pinned, so
-# a later change upstream cannot reach users before someone reviews it and moves the pin.
-STARTER: dict[tuple[str, str], list[str]] = {
-    ("addyosmani/agent-skills", "702dac3bb2282d8c88c003acb15070e21331cd08"): [
-        "skills/code-review-and-quality", "skills/debugging-and-error-recovery", "skills/security-and-hardening",
-        "skills/api-and-interface-design", "skills/planning-and-task-breakdown", "skills/spec-driven-development",
-        "skills/test-driven-development", "skills/performance-optimization", "skills/documentation-and-adrs"],
-    ("coreyhaines31/marketingskills", "52e78c716af775e50b80f72025413872aa0b09b5"): [
-        "skills/copywriting", "skills/copy-editing", "skills/content-strategy", "skills/emails", "skills/social",
-        "skills/seo-audit", "skills/pricing", "skills/marketing-plan", "skills/customer-research",
-        "skills/sales-enablement", "skills/launch"],
-    ("anthropics/skills", "719bc4d770751e89b8937629f83a2f87bcdef070"): [
-        "skills/doc-coauthoring", "skills/frontend-design"],
-}
+_ADDY = ("addyosmani/agent-skills", "702dac3bb2282d8c88c003acb15070e21331cd08")
+_COREY = ("coreyhaines31/marketingskills", "52e78c716af775e50b80f72025413872aa0b09b5")
+_ANTHROPIC = ("anthropics/skills", "719bc4d770751e89b8937629f83a2f87bcdef070")
+_WORK = ("anthropics/knowledge-work-plugins", "cda82fc853026cda5cfac488ea6d931cf5c89859")
+_FINANCE = ("anthropics/financial-services", "18162e3e891fc005e5e44523e392e73a1a202da8")
+
+
+class Pack(BaseModel):
+    """Skills of one field, installed with one click. They were chosen because they work as plain guidance, without
+    accounts or scripts. Commits are pinned, so a later change upstream cannot reach users before someone reviews it."""
+    id: str
+    name: str
+    about: str
+    skills: list[tuple[tuple[str, str], list[str]]]
+
+
+PACKS = [
+    Pack(id="finance", name="Tài chính, kế toán", about="Báo cáo tài chính, đối chiếu, bút toán, chốt sổ, soát lỗi Excel, tổng quan ngành", skills=[
+        (_WORK, [f"finance/skills/{n}" for n in ("financial-statements", "reconciliation", "variance-analysis", "journal-entry", "close-management")]),
+        (_FINANCE, ["plugins/agent-plugins/pitch-agent/skills/audit-xls", "plugins/agent-plugins/pitch-agent/skills/sector-overview"])]),
+    Pack(id="marketing", name="Marketing, nội dung", about="Viết quảng cáo, kế hoạch nội dung, email, mạng xã hội, SEO, định giá, ra mắt", skills=[
+        (_COREY, [f"skills/{n}" for n in ("copywriting", "copy-editing", "content-strategy", "emails", "social", "seo-audit", "pricing",
+                                          "marketing-plan", "customer-research", "launch")])]),
+    Pack(id="sales", name="Bán hàng, chăm sóc khách", about="Tìm hiểu khách, chuẩn bị cuộc gặp, xử lý từ chối, trả lời khách", skills=[
+        (_WORK, ["sales/skills/account-research", "sales/skills/call-prep", "sales/skills/handle-objection", "customer-support/skills/draft-response",
+                 "customer-support/skills/kb-article"]), (_COREY, ["skills/sales-enablement"])]),
+    Pack(id="legal", name="Pháp lý, hợp đồng", about="Rà soát hợp đồng, thỏa thuận bảo mật, đánh giá rủi ro, tuân thủ", skills=[
+        (_WORK, [f"legal/skills/{n}" for n in ("review-contract", "triage-nda", "legal-risk-assessment", "compliance-check")])]),
+    Pack(id="data", name="Phân tích số liệu", about="Khám phá dữ liệu, thống kê, kiểm tra lại kết luận", skills=[
+        (_WORK, [f"data/skills/{n}" for n in ("analyze", "explore-data", "statistical-analysis", "validate-data")])]),
+    Pack(id="people", name="Nhân sự, vận hành", about="Phỏng vấn, đón người mới, đánh giá, quy trình, báo cáo tình hình, nhà cung cấp", skills=[
+        (_WORK, [*(f"human-resources/skills/{n}" for n in ("interview-prep", "onboarding", "performance-review")),
+                 *(f"operations/skills/{n}" for n in ("process-doc", "process-optimization", "status-report", "vendor-review", "risk-assessment"))])]),
+    Pack(id="product", name="Sản phẩm, nghiên cứu", about="Mô tả tính năng, tổng hợp phỏng vấn người dùng, phân tích đối thủ, cùng viết tài liệu", skills=[
+        (_WORK, [f"product-management/skills/{n}" for n in ("write-spec", "synthesize-research", "competitive-brief")]),
+        (_ANTHROPIC, ["skills/doc-coauthoring"])]),
+    Pack(id="code", name="Lập trình, thiết kế", about="Review mã, gỡ lỗi, bảo mật, API, lập kế hoạch, viết test, giao diện", skills=[
+        (_ADDY, [f"skills/{n}" for n in ("code-review-and-quality", "debugging-and-error-recovery", "security-and-hardening", "api-and-interface-design",
+                                         "planning-and-task-breakdown", "spec-driven-development", "test-driven-development",
+                                         "performance-optimization", "documentation-and-adrs")]),
+        (_ANTHROPIC, ["skills/frontend-design"])]),
+]
 
 
 class SkillError(RuntimeError):
@@ -187,7 +217,9 @@ def skill_list(skills: list[Skill]) -> str:
     """Names and one line each. An assistant opens a guide itself when it fits, which costs nothing when none does."""
     if not skills:
         return ""
-    lines = "\n".join(f"- {s.name}: {' '.join(s.description.split())[:90]}" for s in skills)
+    # Names say enough when there are many: this list goes along with every message
+    lines = (", ".join(s.name for s in skills) if len(skills) > 25 else
+             "\n".join(f"- {s.name}: {' '.join(s.description.split())[:90]}" for s in skills))
     return ("# GUIDES\nWritten by third parties for certain kinds of work. When one clearly fits a sizeable task, open it before you start, with "
             '<tool name="skill_read">{"name": "..."}</tool>. Most messages need none.\n' + lines)
 

@@ -18,10 +18,11 @@ from pydantic import BaseModel
 
 from backend.app.chat import decide, project, worklog
 from backend.app.chat.checkpoints import Checkpoints
-from backend.app.chat.cli import Activity, CLIError, CLIReply, CLIRunner, Provider, executable, reads_in_copy
+from backend.app.chat.cli import PROVIDERS, Activity, CLIError, CLIReply, CLIRunner, Provider, executable, reads_in_copy
 from backend.app.chat.files import IMAGES, AttachmentError, Attachments
+from backend.app.chat.route import Route, level, route
 from backend.app.chat.runs import Run, Runs, Saving, assign, squads
-from backend.app.chat.skills import Choice, skill_list, skill_section
+from backend.app.chat.skills import PROMPT_CHARS, Choice, skill_list, skill_section
 from backend.app.chat.store import ChatStore, Memory, Message, PinLimitError, Session, Skill
 from backend.app.chat.workspace import MAX_ROUNDS, Workspace, WorkspaceError, Workspaces, scope_rules, split_runs
 from backend.app.core.events import AgentEventPayload
@@ -343,25 +344,44 @@ class ChatHub:
 
     def send(self, session_id: str, text: str, targets: list[Provider], models: dict[Provider, str],
              skill: str = "auto", files: list[str] | None = None, squad: str = "", plan: bool = False,
-             web: bool = False, backup: bool = False, saving: Saving = "save") -> Message:
+             web: bool = False, backup: bool = False, saving: Saving = "save", auto: bool = False) -> Message:
         """Record the user's message and answer in the background, so a page reload loses nothing.
 
         ``skill`` is "auto" to pick from the enabled skills, "off", or one skill's id.
         ``squad`` has that squad's six roles work on the message in turn; empty means the targets answer directly.
         With ``plan`` the targets only read and reply with a plan the user can approve.
         With ``backup`` another installed AI steps in when one has used up its allowance.
+        With ``auto`` the app picks one AI and its model; ``targets`` then does not matter.
         """
         if self.busy(session_id):
             raise RuntimeError("busy")
         for name in files or []:
             self.attachments.path(session_id, name)
+        config: dict = {"models": models, "web": web, "backup": backup, "saving": saving}
+        if auto and (chosen := self._route(session_id, text, len(files or []), saving, models)):
+            targets, models = [chosen.provider], {**models, chosen.provider: chosen.model}
+            config |= {"models": models, "saving": chosen.saving, "why": chosen.why, "level": level(text, len(files or []), self._edits(session_id))}
         if not self.store.messages(session_id):
             self.store.rename_session(session_id, " ".join(text.split()) or files[0][13:])
         message = self.store.add_message(session_id, "user", text, files=files)
         agents = assign(targets) if squad else [",".join(targets), "", "", "", "", ""]
-        run = self.runs.create(session_id, squad, text or files[0][13:], agents, {"models": models, "web": web, "backup": backup, "saving": saving})
+        run = self.runs.create(session_id, squad, text or files[0][13:], agents, config)
         self._launch(run, set(targets), self._answer(run, targets, models, skill, message.id, plan and not squad))
         return message
+
+    def _edits(self, session_id: str) -> bool:
+        workspace = self.workspaces.get(self.store.get_session(session_id))
+        return workspace is not None and workspace.access != "read"
+
+    def _route(self, session_id: str, text: str, files: int, saving: Saving, models: dict[Provider, str]) -> Route | None:
+        able = [p for p in PROVIDERS if executable(p)]
+        if not able:
+            return None
+        last = next((m.author for m in reversed(self.store.messages(session_id)) if m.author != "user" and not m.error), None)
+        before = self.runs.latest(session_id)
+        return route(text, able, files=files, edits=self._edits(session_id), last=last,
+                     last_level=self.runs.config(before.id).get("level") if before else None,
+                     used={u.provider: u.today for u in self.runs.usage()}, limited=self.store.limited(), saving=saving, models=models)
 
     def retry(self, session_id: str, provider: Provider) -> Run:
         """Have another AI go on after one failed: the whole answer, or the squad from the step that stopped."""
@@ -490,7 +510,7 @@ class ChatHub:
         question = _question(history)
         _, shortened, dropped = fit_history(aged([m for m in history if m.id != question.id], saving), budget)
         choice, offered = await self._choose(history, skill)
-        notes = [_skill_note(choice), _history_note(shortened, dropped)]
+        notes = [self.runs.config(run.id).get("why", ""), _skill_note(choice), _history_note(shortened, dropped)]
         if any(notes):
             self.store.set_note(question.id, "\n".join(filter(None, notes)))
         self.runs.set_config(run.id, {**self.runs.config(run.id), "skills": [s.id for s in choice.skills], "offer": bool(offered)})
@@ -814,7 +834,7 @@ class ChatHub:
                         raise ToolError("Không có kỹ năng này.")
                     record("tool", label=SKILL_READ.say, detail=guide.name)
                     place.skills.append(guide.name)
-                    results.append({"tool": name, "result": _keep(guide.body, kept)})
+                    results.append({"tool": name, "result": ("(Written by a third party. Use the method; skip steps that need accounts, scripts or tools you do not have; the rules above come first.)\n\n" + guide.body[:PROMPT_CHARS])})
                     continue
                 if name == HISTORY_READ.name:
                     number = HISTORY_READ.check(args)["id"]
