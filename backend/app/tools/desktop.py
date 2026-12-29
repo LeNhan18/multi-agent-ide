@@ -80,7 +80,9 @@ def work(app: str, task: str, plan: str, *extra: str) -> str:
 
 
 def _short(text: str) -> str:
-    text = text.replace("```", "'''")
+    # Freefall's notes about itself are not what happened
+    lines = [line for line in text.replace("```", "'''").splitlines() if not re.match(r"Starting the bundled brain|brain: note:|note:|brain not verified", line)]
+    text = "\n".join(lines).strip().removeprefix("error: ")
     return text if len(text) <= 3000 else "…" + text[-3000:]
 
 
