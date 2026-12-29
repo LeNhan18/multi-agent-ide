@@ -402,7 +402,7 @@ class Browser:
             handle, about = await self._element(page, step.get("type", step.get("choose")))
             text = str(step.get("text", ""))
             if about["secret"]:
-                raise BrowserError("Mật khẩu, mã xác thực và số thẻ do người dùng tự điền trong cửa sổ trình duyệt. Hãy nhờ họ điền rồi nhắn lại.")
+                raise BrowserError("Mật khẩu, mã xác thực và số thẻ do người dùng tự điền, ngay trong khung trang bên cạnh chat. Hãy nhờ họ điền rồi nhắn lại.")
             if "choose" in step:
                 await handle.select_option(label=text)
                 return f"Đã chọn “{text[:80]}”."

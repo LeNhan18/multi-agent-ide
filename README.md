@@ -133,6 +133,10 @@ Office files, the browser tool and FFmpeg need no setup. The browser tool uses t
 
 ![The agent network while a squad works](docs/images/mang-agent.png)
 
+**Watch an AI use a web page.** Turn on **Trình duyệt** (Browser) and ask. The page opens beside the chat, live, and you can press and type in it too.
+
+![The page an AI is using, live beside the chat](docs/images/trinh-duyet.png)
+
 **Start from a template.** `/samples` has ready-made tasks for finance, sales, marketing, economics, HR, law, teaching and programming.
 
 <img src="docs/images/mau-viec.png" alt="Task templates by field" width="560">

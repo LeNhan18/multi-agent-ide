@@ -27,12 +27,12 @@ function paint(p){
 async function watch(){
   const mine=++S.run;let bad=0;
   while(mine===S.run&&isOpen()){
-    if(document.hidden){await new Promise(r=>setTimeout(r,600));continue}
+    if(document.hidden||!$('site-body').clientWidth){await new Promise(r=>setTimeout(r,600));continue}
     const chat=S.chat;
     try{const p=await api(base()+'?after='+S.n);bad=0;
       if(mine!==S.run||chat!==S.chat)return;
       if(!p){open(false);return}
-      paint(p)}
+      paint(p);if(p.image)await new Promise(r=>setTimeout(r,90))} // about eight pictures a second are enough
     catch{if(++bad>4){if(mine===S.run)say('Mất kết nối tới trang. Đóng khung rồi mở lại.');return}await new Promise(r=>setTimeout(r,1000))}
   }
 }
