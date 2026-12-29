@@ -1386,3 +1386,60 @@ def test_review_page_files_stay_in_their_folder():
         assert loader.status_code == 200 and "javascript" in loader.headers["content-type"]
         for bad in ("/chat/vendor/..%2f..%2f..%2fpyproject.toml", "/chat/vendor/%2e%2e/shared-chat/index.html", "/chat/vendor/monaco"):
             assert client.get(bad).status_code == 404
+
+
+async def test_answers_say_how_they_came_about(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path), "run", ["cat a.txt"])
+    (tmp_path / "tool.txt").write_text("<run>cat a.txt</run>", encoding="utf-8")
+    reply = (await ask(chat, session, "TOOL", "claude"))[-1]
+    assert ["Chạy lệnh", "cat a.txt"] in reply.trail["steps"] and reply.trail["seconds"] >= 0
+    assert chat.store.messages(session.id)[0].trail is None
+
+
+async def test_the_app_offers_to_test_changed_code(chat, clis, tmp_path):
+    folder = project(tmp_path)
+    (folder / "tests").mkdir()
+    (folder / "tests" / "test_a.py").write_text("def test_a(): pass\n", encoding="utf-8")
+    session = opened(chat, folder, "edit")
+    session = chat.store.get_session(session.id)
+
+    def write(prompt, **k):
+        (Path(k["cwd"]) / "moi.py").write_text(f"x = {len(prompt)}\n", encoding="utf-8")
+        return hub_module.CLIReply(text="Đã sửa.")
+    chat.runner.run = lambda provider, prompt, **k: write(prompt, **k)
+    reply = (await ask(chat, session, "Sửa mã", "claude"))[-1]
+    (action,) = chat.store.actions(session.id)
+    assert action.args["command"].endswith("-m pytest -q") and "đề nghị chạy kiểm thử" in reply.note
+    await chat.answer_action(session.id, action.id, False)
+    await ask(chat, session, "Sửa tiếp mã", "claude")
+    assert not chat.store.actions(session.id)  # a refusal is not asked again
+
+
+def test_which_tests_belong_to_a_change(tmp_path):
+    from backend.app.chat.project import tests as found
+
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "package.json").write_text('{"scripts": {"test": "vitest run"}}', encoding="utf-8")
+    assert found(tmp_path, ["web/a.ts"]) == "cd web && npm test" and found(tmp_path, ["web/a.css", "ghi chú.md"]) == ""
+    assert found(tmp_path, ["a.py"]) == ""
+    (tmp_path / "web" / "package.json").write_text('{"scripts": {"test": "echo \\"Error: no test specified\\""}}', encoding="utf-8")
+    assert found(tmp_path, ["web/a.ts"]) == ""
+
+
+async def test_goes_on_until_the_work_is_done(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path), "edit")
+    replies = iter(['Xong phần 1.<work>{"steps": [{"text": "một", "status": "done"}, {"text": "hai"}], "next": "làm phần hai"}</work>',
+                    'Xong phần 2.<work>{"steps": [{"text": "một", "status": "done"}, {"text": "hai", "status": "done"}], "next": ""}</work>'])
+    chat.runner.run = lambda provider, prompt, **k: hub_module.CLIReply(text=next(replies))
+    chat.send(session.id, "Xây dựng và tích hợp cả hai phần", ["claude"], {}, through=True)
+    await chat.wait(session.id)
+    messages = chat.store.messages(session.id)
+    assert [m.kind for m in messages if m.author == "user"] == ["", "auto"] and messages[-1].text == "Xong phần 2."
+    chat.runner.run = lambda provider, prompt, **k: hub_module.CLIReply(text='Chưa được.<work>{"next": "thử lại"}</work>')
+    count = len(messages)
+    chat.send(session.id, "làm phần ba", ["claude"], {}, through=True)
+    await chat.wait(session.id)
+    assert len(chat.store.messages(session.id)) == count + 4  # sent on once, and stopped as nothing had changed
+    chat.send(session.id, "thôi", ["claude"], {})
+    await chat.wait(session.id)
+    assert len(chat.store.messages(session.id)) == count + 6

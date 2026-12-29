@@ -49,6 +49,7 @@ _ADDED = (
     ("messages", "note", "TEXT NOT NULL DEFAULT ''"),
     ("messages", "files", "TEXT NOT NULL DEFAULT '[]'"),
     ("messages", "kind", "TEXT NOT NULL DEFAULT ''"),
+    ("messages", "trail", "TEXT NOT NULL DEFAULT ''"),
     ("sessions", "workspace", "TEXT NOT NULL DEFAULT ''"),
     ("sessions", "draft", "TEXT NOT NULL DEFAULT ''"),
     ("memories", "pinned", "INTEGER NOT NULL DEFAULT 0"),
@@ -82,13 +83,14 @@ class Message(BaseModel):
     error: bool = False
     note: str = ""  # shown to the user under the message, never sent to an assistant
     files: list[str] = Field(default_factory=list)  # stored attachment names
-    kind: str = ""  # "plan" for a plan that waits for the user's go-ahead
+    kind: str = ""  # "plan" for a plan that waits for the user's go-ahead, "auto" for one the app sent to go on
+    trail: dict | None = None  # how the answer came about: seconds, tokens, steps [[what, detail]]
     created_at: str
 
-    @field_validator("files", mode="before")
+    @field_validator("files", "trail", mode="before")
     @classmethod
     def _parse(cls, value: object) -> object:
-        return json.loads(value) if isinstance(value, str) else value
+        return (json.loads(value) if value else None) if isinstance(value, str) else value
 
 
 class Memory(BaseModel):
@@ -237,14 +239,14 @@ class ChatStore:
 
     # ---------------------------------------------------------------- messages
     def add_message(self, session_id: str, author: Author, text: str, error: bool = False, note: str = "",
-                    files: list[str] | None = None, kind: str = "") -> Message:
+                    files: list[str] | None = None, kind: str = "", trail: dict | None = None) -> Message:
         now = _now()
         with self._db() as db:
-            cur = db.execute("INSERT INTO messages(session_id,author,text,error,note,files,kind,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                             (session_id, author, text, int(error), note, json.dumps(files or []), kind, now))
+            cur = db.execute("INSERT INTO messages(session_id,author,text,error,note,files,kind,trail,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                             (session_id, author, text, int(error), note, json.dumps(files or []), kind, json.dumps(trail, ensure_ascii=False) if trail else "", now))
             db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now, session_id))
         return Message(id=cur.lastrowid, session_id=session_id, author=author, text=text, error=error, note=note,
-                       files=files or [], kind=kind, created_at=now)
+                       files=files or [], kind=kind, trail=trail, created_at=now)
 
     def add_action(self, session_id: str, author: Author, tool: str, args: dict) -> bool:
         """False when the same request is waiting already."""
@@ -254,6 +256,11 @@ class ChatStore:
                              "SELECT 1 FROM actions WHERE session_id=? AND tool=? AND args=? AND status='waiting')",
                              (session_id, author, tool, packed, session_id, tool, packed))
             return cur.rowcount > 0
+
+    def was_refused(self, session_id: str, tool: str, args: dict) -> bool:
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM actions WHERE session_id=? AND tool=? AND args=? AND status='refused'",
+                              (session_id, tool, json.dumps(args, ensure_ascii=False, sort_keys=True))).fetchone() is not None
 
     def actions(self, session_id: str) -> list[Action]:
         with self._db() as db:

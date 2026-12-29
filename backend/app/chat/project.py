@@ -1,6 +1,7 @@
 """What a project tells its assistants: its own rules file, and the files the user points to with @."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -91,6 +92,35 @@ def runtime(root: Path) -> str:
     if not said:
         return ""
     return "The draft has no virtual environment of its own. For commands use, for example, \"path\" -m pytest:\n" + "\n".join(said[:4])
+
+
+CODE = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte"}
+
+
+def tests(root: Path, changed: list[str]) -> str:
+    """The command that tests the part of the project these files belong to. Empty when none is evident."""
+    kinds = {Path(f).suffix.lower() for f in changed} & CODE
+    tops = [f.split("/")[0] for f in changed if "/" in f and Path(f).suffix.lower() in CODE]
+    places = [root, *(root / t for t in dict.fromkeys(tops) if (root / t).is_dir())]
+    for folder in reversed(places) if len(set(tops)) == 1 else places:
+        step = "" if folder == root else f'cd "{folder.name}" && ' if " " in folder.name else f"cd {folder.name} && "
+        if ".py" in kinds:
+            try:
+                named = any((folder / f).is_file() for f in ("pytest.ini", "conftest.py")) or "[tool.pytest" in (folder / "pyproject.toml").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                named = False
+            if named or any(next((folder / d).glob("test_*.py"), None) for d in ("tests", "test")):
+                python = next((p for base in dict.fromkeys((folder, root)) for n in (".venv", "venv")
+                               if (p := base / n / ("Scripts/python.exe" if os.name == "nt" else "bin/python")).is_file()), None)
+                return f'{step}"{python}" -m pytest -q' if python else f"{step}{'python' if os.name == 'nt' else 'python3'} -m pytest -q"
+        if kinds - {".py"}:
+            try:
+                script = json.loads((folder / "package.json").read_text(encoding="utf-8")).get("scripts", {}).get("test", "")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if isinstance(script, str) and script and "no test specified" not in script and "--watch" not in script:
+                return f"{step}npm test"
+    return ""
 
 
 def pointed(root: Path, text: str, files: list[str]) -> tuple[str, list[str]]:

@@ -103,6 +103,7 @@ class SendRequest(BaseModel):
     squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
     auto: bool = False  # the app picks the AI and its model
     saving: Saving = "save"  # how much the message may cost
+    through: bool = False  # the app sends the AI on until its work log has no next step
     backup: bool = False  # another AI may step in when one has reached its limit
     web: bool = False  # the assistants may search the web
     browser: bool = False  # an assistant may use a browser window the user watches
@@ -177,6 +178,7 @@ class SessionView(BaseModel):
     draft: bool = False
     rewindable: list[int] = Field(default_factory=list)  # messages that can be taken back
     rules: str = ""  # the project's rules file, when it has one
+    doings: dict[Provider, dict] = Field(default_factory=dict)  # what each assistant has done so far in this answer
     actions: list[Action] = Field(default_factory=list)  # writes waiting for the user's yes
     work: Work = Field(default_factory=Work)  # goal, plan, decisions and what was done
     run: Run | None = None
@@ -290,6 +292,7 @@ async def read_session(since: int = 0, session: Session = Depends(known), chat: 
                        workspace=workspace, draft=bool(session.draft),
                        rewindable=[i for i in chat.checkpoints.ids(session.id) if i > session.summary_upto],
                        rules=project.rules_file(Path(workspace.path)) if workspace else "",
+                       doings={p: chat.runs.trail(run.id, p, chat.began(run, events, p)) for p in waiting} if events and not run.squad else {},
                        actions=chat.store.actions(session.id), work=chat.work.get(session.id), run=run, doing=events[-1] if events else None)
 
 
@@ -570,7 +573,7 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup, body.saving, body.auto, body.browser)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup, body.saving, body.auto, body.browser, body.through)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:

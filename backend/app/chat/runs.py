@@ -74,6 +74,9 @@ def assign(targets: list[Provider]) -> list[str]:
     return agents
 
 
+MAX_TRAIL = 60
+
+
 class Run(BaseModel):
     id: str
     session_id: str
@@ -197,6 +200,14 @@ class Runs:
             row = db.execute("SELECT * FROM runs WHERE session_id=? ORDER BY created_at DESC LIMIT 1",
                              (session_id,)).fetchone()
         return Run(**dict(row)) if row else None
+
+    def trail(self, run_id: str, provider: str, after: float, tokens: int = 0) -> dict:
+        """What one assistant did since ``after``, short enough to keep with its answer. Repeats are counted once."""
+        with self.store._db() as db:
+            rows = db.execute("SELECT label,detail FROM run_events WHERE run_id=? AND provider=? AND kind='tool' AND at>=? ORDER BY id",
+                              (run_id, provider, after)).fetchall()
+        steps = list(dict.fromkeys((r["label"], r["detail"][:200]) for r in rows))
+        return {"seconds": round(time.time() - after), "tokens": tokens, "steps": [list(s) for s in steps[-MAX_TRAIL:]], "more": max(len(steps) - MAX_TRAIL, 0)}
 
     def events(self, run_id: str, after: int = 0) -> list[RunEvent]:
         with self.store._db() as db:
