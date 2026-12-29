@@ -144,6 +144,11 @@ class CompleteRequest(BaseModel):
     json_schema: dict
 
 
+class ClarifyRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+    provider: Provider
+
+
 class ApplyRequest(BaseModel):
     choices: dict[str, Literal["mine", "draft"]] = Field(default_factory=dict, max_length=1000)
     only: list[str] | None = Field(default=None, min_length=1, max_length=5000)  # the rest stays in the draft
@@ -269,6 +274,14 @@ async def complete(body: CompleteRequest, request: Request, chat: ChatHub = Depe
         chat.runner.begin(group)
     # Models sometimes wrap the object in a code fence.
     return {"text": text[text.find("{"):text.rfind("}") + 1]}
+
+
+@router.post("/sessions/{session_id}/clarify")
+async def clarify(body: ClarifyRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> dict[str, str]:
+    try:
+        return {"text": await chat.clarify(session.id, body.provider, body.text)}
+    except CLIError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @router.get("/sessions")

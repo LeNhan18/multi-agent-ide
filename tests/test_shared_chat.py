@@ -1443,3 +1443,20 @@ async def test_goes_on_until_the_work_is_done(chat, clis, tmp_path):
     chat.send(session.id, "thôi", ["claude"], {})
     await chat.wait(session.id)
     assert len(chat.store.messages(session.id)) == count + 6
+
+
+async def test_a_question_comes_with_answers_to_click(chat, clis):
+    session = chat.store.create_session()
+    text = 'Có hai cách.\n<ask>{"question": "Bạn chọn cách nào?", "options": ["Nhanh", "Kỹ", "Kỹ", ""]}</ask>'
+    chat.runner.run = lambda provider, prompt, *a, **k: hub_module.CLIReply(text=text)
+    reply = (await ask(chat, session, "làm sao đây", "claude"))[-1]
+    assert reply.text == "Có hai cách.\n\nBạn chọn cách nào?" and reply.trail["options"] == ["Nhanh", "Kỹ"]
+    assert hub_module.split_ask("x <ask>hỏng</ask>") == ("x", []) and "<ask>" in hub_module.split_ask("`<ask>{}</ask>`")[0]
+
+
+async def test_rough_words_become_a_request(chat, clis):
+    session = chat.store.create_session()
+    await ask(chat, session, "Viết hàm chia tiền", "claude")
+    assert "xin chào" in await chat.clarify(session.id, "claude", "thêm test")
+    prompt = clis("claude")[-1]["prompt"]
+    assert "Viết hàm chia tiền" in prompt and prompt.endswith("# DRAFT\nthêm test") and len(chat.store.messages(session.id)) == 2
