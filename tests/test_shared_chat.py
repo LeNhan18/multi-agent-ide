@@ -21,6 +21,7 @@ from backend.app.chat.runs import squads
 from backend.app.chat.store import MAX_PINNED, ChatStore, PinLimitError
 from backend.app.graphs.office import build_office_graph
 from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder, find_projects
+from backend.app.tools.isolation import DraftError
 
 HEADERS = {"X-AI-Office": "1"}
 
@@ -1306,3 +1307,40 @@ async def test_the_app_picks_an_ai_and_says_why(chat, clis):
     assert chat.store.limited() == set()
     args = build_args("claude", "claude", "opus")
     assert args[args.index("--fallback-model") + 1] == "sonnet"
+
+
+async def test_review_one_file_and_correct_it(chat, clis, tmp_path):
+    folder = tmp_path / "duyet"
+    folder.mkdir()
+    (folder / "a.txt").write_bytes(b"mot\r\nhai\r\n")
+    (folder / "hinh.png").write_bytes(b"\x89PNG\0")
+    session = chat.store.create_session()
+    chat.workspaces.grant(str(folder))
+    chat.workspaces.set(session, Workspace(path=str(folder), access="edit"))
+    session = chat.store.get_session(session.id)
+    draft, _ = await chat.workspaces.open_draft(session)
+    session = chat.store.get_session(session.id)
+    (Path(draft.path) / "a.txt").write_bytes(b"mot\r\nHAI\r\nba\r\n")
+    (Path(draft.path) / "hinh.png").write_bytes(b"\x89PNG\0khac")
+    view = await chat.workspaces.view(session)
+    assert view.counts["a.txt"] == (2, 1)
+    file = await chat.workspaces.file(session, "a.txt")
+    assert file.before == "mot\r\nhai\r\n" and file.after.endswith("ba\r\n") and file.editable
+    assert not (await chat.workspaces.file(session, "hinh.png")).shown
+    saved = await chat.workspaces.save_file(session, "a.txt", "mot\r\nhai\r\nba\r\n", file.hash)
+    assert (await chat.workspaces.view(session)).counts["a.txt"] == (1, 0) and (folder / "a.txt").read_bytes() == b"mot\r\nhai\r\n"
+    with pytest.raises(WorkspaceError, match="vừa đổi"):
+        await chat.workspaces.save_file(session, "a.txt", "x", file.hash)
+    assert (await chat.workspaces.file(session, "a.txt")).hash == saved.hash
+    for bad in ("../a.txt", ".git/config", "/etc/passwd", ""):
+        with pytest.raises((WorkspaceError, DraftError)):
+            await chat.workspaces.file(session, bad)
+
+
+def test_review_page_files_stay_in_their_folder():
+    with TestClient(main.app) as client:
+        assert client.get("/chat/review.js").status_code == 200
+        loader = client.get("/chat/vendor/monaco/vs/loader.js")
+        assert loader.status_code == 200 and "javascript" in loader.headers["content-type"]
+        for bad in ("/chat/vendor/..%2f..%2f..%2fpyproject.toml", "/chat/vendor/%2e%2e/shared-chat/index.html", "/chat/vendor/monaco"):
+            assert client.get(bad).status_code == 404

@@ -168,6 +168,12 @@ node frontend/workflow-lab-server/tests/terminal.mjs
 
 Provider adapters are verified with mocked responses. Live provider calls and visual browser QA are not covered by these tests. On local runs, configure the process environment; the Site-specific environment-variable instructions in the shared UI apply only to hosted Sites.
 
+### Browser, media and the review page
+
+- `backend/app/tools/browser.py` drives the installed Edge or Chrome through Playwright, with a profile in `~/.ai-office/browser` and an event loop of its own. Pages go to the assistant as text with numbered elements. `risky()` decides what waits for the user; a waiting step is stored as a `browser_confirm` action and is pressed only while the page, the button and the filled-in values are still the same. `AI_OFFICE_BROWSER` names another program, `AI_OFFICE_BROWSER_HIDDEN=1` hides the window (used by the tests).
+- `backend/app/tools/media.py` builds FFmpeg commands from a fixed set of options. The program comes from `imageio-ffmpeg`.
+- `frontend/public/shared-chat/review.js` is the review page: Monaco's diff editor over `GET` and `PUT /api/chat/sessions/{id}/draft/file`. In the Workflow Lab the chat's frame fills the window meanwhile (`ai-office:full`).
+
 ### MCP tools for Word, Excel, PowerPoint, PDF, Notion and Outlook
 
 The Workflow Lab and hosted Site use the same Streamable HTTP MCP gateway. The selected agent determines the tools listed and allowed by the gateway. Calls start from the **Công cụ** tab under **Công cụ & nhật ký** and require confirmation of the exact arguments. The terminal keeps the call and result in the current tab. 
