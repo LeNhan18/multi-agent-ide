@@ -20,7 +20,7 @@
     p.style.cssText = 'max-width:48ch;margin:0 0 16px;line-height:1.55;white-space:pre-line'; p.textContent = text; row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
     const make = (name, main, run) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = name; if (main) b.className = 'primary'; b.onclick = () => { box.close(); run?.(); }; row.append(b); };
     make(label ? 'Để sau' : 'Đã hiểu', !label); if (label) make(label, true, act);
-    box.style.cssText = 'padding:20px 22px;border:1px solid var(--border);border-radius:12px'; box.append(p, row); box.onclose = () => box.remove(); document.body.append(box); box.showModal(); return box;
+    box.style.cssText = 'width:min(470px,calc(100vw - 32px));padding:20px 22px;border:1px solid var(--border);border-radius:12px'; box.append(p, row); box.onclose = () => box.remove(); document.body.append(box); box.showModal(); return box;
   };
   const LATER = 'Từ lần sau, run.bat tự mở AI Office trong cửa sổ này. Muốn bỏ hẳn thanh trên cùng thì bấm mũi tên ⌃ cạnh nút thu nhỏ.';
   const install = async () => {
