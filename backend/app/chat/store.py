@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 Author = Literal["user", "claude", "gpt", "gemini"]
 MAX_MEMORY_CHARS = 1000
-MAX_SKILLS = 80             # every enabled skill is listed when one is chosen
+MAX_SKILLS = 150            # the names of the enabled ones go along with every message
 MAX_PINNED = 30             # pinned entries go into every prompt, so their number is bounded
 
 _SCHEMA = """

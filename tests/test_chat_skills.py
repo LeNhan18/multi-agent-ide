@@ -50,6 +50,15 @@ def test_archive_reads_only_usable_skills():
         read_archive(archive({"a/SKILL.md": text("a")}, comment="?"), "o/r")
 
 
+def test_copies_for_other_programs_and_translations_are_left_out():
+    found = read_archive(archive({
+        "skills/copy/SKILL.md": text("copy"),
+        ".kiro/skills/copy/SKILL.md": text("copy", "Another wording"),
+        "docs/ja-JP/skills/copy/SKILL.md": text("copy", "Translated"),
+        ".agents/skills/only/SKILL.md": text("only")}), "o/r")
+    assert [s.path for s in found] == [".agents/skills/only", "skills/copy"]
+
+
 def test_frontmatter_forms():
     assert parse_skill("---\nname: a\ndescription: >-\n  two\n  lines\n---\nx")[1] == "two lines"
     assert parse_skill("---\r\nname: a\r\ndescription: Use when: always\r\n---\r\nx")[1] == "Use when: always"
@@ -121,7 +130,7 @@ async def test_manual_choice_off_and_short_messages_skip_the_extra_run(chat, cli
 
 def test_packs_are_pinned():
     ids = [p.id for p in PACKS]
-    assert len(ids) == len(set(ids)) and {"finance", "sales", "legal", "marketing", "people", "code"} <= set(ids)
+    assert len(ids) == len(set(ids)) and {"finance", "sales", "legal", "marketing", "people", "code", "stack", "ai", "supply", "founder"} <= set(ids)
     for (repo, commit), paths in (source for p in PACKS for source in p.skills):
         assert repo_name(repo) == repo and len(commit) == 40 and len(paths) == len(set(paths))
     assert sum(len(paths) for p in PACKS for _, paths in p.skills) <= MAX_SKILLS

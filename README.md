@@ -292,7 +292,7 @@ The Claude and Codex CLIs can use the same memory outside AI Office. See the [de
 
 A **skill** is a set of instructions for one kind of work, such as writing ads or reviewing code.
 
-- Type `/skills` and install a pack for your field with **Tải gói** (Get the pack): finance, marketing, sales, legal, data, people and operations, product, or programming. Or enter a public GitHub repository that has `SKILL.md` files.
+- Type `/skills` and install a pack for your field with **Tải gói** (Get the pack): finance, marketing, sales, legal, data, people and operations, product, programming, web and Python, building AI, supply chain, or startups. The last four come from [ECC](https://github.com/affaan-m/ecc) (MIT). Or enter a public GitHub repository that has `SKILL.md` files.
 - With **Tự chọn kỹ năng** (Choose skills automatically), the AI sees the names of your skills and opens one itself when it fits. Most messages cost nothing extra.
 - Choose **Không dùng kỹ năng** (No skills) to avoid that, or pick one skill by hand.
 

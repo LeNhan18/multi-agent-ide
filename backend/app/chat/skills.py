@@ -22,7 +22,7 @@ from backend.app.chat.store import Skill
 MAX_ARCHIVE = 80 * 1024 * 1024
 MAX_UNPACKED = 400 * 1024 * 1024
 MAX_SKILL_BYTES = 200_000
-MAX_SKILLS_PER_REPO = 300
+MAX_SKILLS_PER_REPO = 500
 PROMPT_CHARS = 30_000       # of one skill's text
 _REPO = re.compile(r"(?:https?://)?(?:www\.)?(?:github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:/.*)?", re.I)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -32,6 +32,7 @@ SOURCES = [
     {"repo": "anthropics/knowledge-work-plugins", "about": "Bộ của Anthropic theo phòng ban: tài chính, bán hàng, pháp lý, nhân sự"},
     {"repo": "anthropics/financial-services", "about": "Bộ của Anthropic cho ngành tài chính"},
     {"repo": "anthropics/skills", "about": "Bộ chính thức của Anthropic: tài liệu, thiết kế"},
+    {"repo": "affaan-m/ecc", "about": "ECC: hơn 300 kỹ năng lập trình, AI, vận hành. Nhiều cái cần công cụ riêng của họ"},
     {"repo": "openai/skills", "about": "Bộ chính thức của OpenAI cho Codex"},
     {"repo": "addyosmani/agent-skills", "about": "Quy trình phát triển phần mềm"},
     {"repo": "obra/superpowers", "about": "Lập kế hoạch, viết test, gỡ lỗi"},
@@ -42,6 +43,7 @@ _ADDY = ("addyosmani/agent-skills", "702dac3bb2282d8c88c003acb15070e21331cd08")
 _COREY = ("coreyhaines31/marketingskills", "52e78c716af775e50b80f72025413872aa0b09b5")
 _ANTHROPIC = ("anthropics/skills", "719bc4d770751e89b8937629f83a2f87bcdef070")
 _WORK = ("anthropics/knowledge-work-plugins", "cda82fc853026cda5cfac488ea6d931cf5c89859")
+_ECC = ("affaan-m/ecc", "b5aa19e15c8fd370319ea22f8d1104d42aa0af34")
 _FINANCE = ("anthropics/financial-services", "18162e3e891fc005e5e44523e392e73a1a202da8")
 
 
@@ -79,6 +81,19 @@ PACKS = [
                                          "planning-and-task-breakdown", "spec-driven-development", "test-driven-development",
                                          "performance-optimization", "documentation-and-adrs")]),
         (_ANTHROPIC, ["skills/frontend-design"])]),
+    Pack(id="stack", name="Công nghệ web, Python", about="Python, FastAPI, React, Next.js, Postgres, Redis, di chuyển dữ liệu, triển khai, xử lý lỗi", skills=[
+        (_ECC, [f"skills/{n}" for n in ("python-patterns", "python-testing", "fastapi-patterns", "backend-patterns", "frontend-patterns", "react-patterns",
+                                        "nextjs-turbopack", "postgres-patterns", "redis-patterns", "database-migrations", "deployment-patterns",
+                                        "error-handling", "e2e-testing")])]),
+    Pack(id="ai", name="Xây dựng AI, agent", about="Thiết kế và bảo mật agent, máy chủ MCP, giảm chi phí LLM, cache, đánh giá, độ trễ thấp, PyTorch", skills=[
+        (_ECC, [f"skills/{n}" for n in ("agent-harness-construction", "agent-architecture-audit", "agent-security-hardening", "mcp-server-patterns",
+                                        "cost-aware-llm-pipeline", "prompt-caching-strategy", "eval-harness", "iterative-retrieval",
+                                        "latency-critical-systems", "pytorch-patterns")])]),
+    Pack(id="supply", name="Kho, sản xuất, giao hàng", about="Dự báo và đặt hàng, lịch sản xuất, chất lượng, sự cố vận chuyển, hàng trả lại", skills=[
+        (_ECC, [f"skills/{n}" for n in ("inventory-demand-planning", "production-scheduling", "quality-nonconformance", "logistics-exception-management",
+                                        "returns-reverse-logistics")])]),
+    Pack(id="founder", name="Khởi nghiệp, gọi vốn", about="Tài liệu và thư cho nhà đầu tư, nghiên cứu thị trường, cân nhắc quyết định khó", skills=[
+        (_ECC, [f"skills/{n}" for n in ("investor-materials", "investor-outreach", "market-research", "council")])]),
 ]
 
 
@@ -150,6 +165,8 @@ def read_archive(raw: IO[bytes], repo: str, commit: str = "") -> list[Skill]:
                     scripted.add(path.split("/scripts/")[0])
                 if file != "SKILL.md" or not item.isfile() or item.size > MAX_SKILL_BYTES:
                     continue
+                if path.startswith("docs/") and "/skills/" in path:  # translations of the skills beside it
+                    continue
                 if len(found) >= MAX_SKILLS_PER_REPO:
                     raise SkillError("Kho này có quá nhiều skill.")
                 text = archive.extractfile(item).read().decode("utf-8", "replace")
@@ -162,7 +179,11 @@ def read_archive(raw: IO[bytes], repo: str, commit: str = "") -> list[Skill]:
     if not _COMMIT.fullmatch(commit):
         raise SkillError(f"Không xác định được phiên bản của {repo}.")
     skills = []
+    folders = {folder for folder, _ in found.values()}
     for folder, text in found.values():
+        name = folder.rpartition("/")[2]
+        if folder.startswith((".", "pi/")) and f"skills/{name}" in folders:  # the same skill, adapted to another program
+            continue
         if parsed := parse_skill(text):
             name, about, auto, body = parsed
             skills.append(Skill(id=f"{repo}:{folder}", repo=repo, path=folder, commit=commit, name=name,
