@@ -89,6 +89,8 @@ class Login(BaseModel):
 class CLIReply(BaseModel):
     text: str
     tokens: int = 0
+    read: int = 0    # input tokens
+    cached: int = 0  # of those, taken from the vendor's prompt (KV) cache
 
 
 def executable(provider: Provider) -> str | None:
@@ -213,14 +215,32 @@ def read_activity(provider: Provider, line: str) -> list[Activity]:
     return []
 
 
+_LIMIT = re.compile(r"(usage|rate|session|weekly|daily|hourly|request|token)[ -]?limit|limit (reached|exceeded)|hit your .{0,40}limit|out of .{0,20}usage|"
+                    r"quota|too many requests|resource.?exhausted|overloaded|\b(429|529)\b", re.I)
+
+
+def is_limit(message: str) -> bool:
+    """The vendor refuses for now: the plan's allowance is used up, or its servers are full."""
+    return bool(_LIMIT.search(message))
+
+
 def read_tokens(stdout: str) -> int:
     """Input and output tokens the CLI reports for the whole run, cache included. 0 when it does not say."""
+    return _usage(stdout)[0]
+
+
+def _usage(stdout: str) -> tuple[int, int, int]:
+    """(all tokens, input, input read from the prompt cache)."""
     event = next((e for e in reversed(_json_lines(stdout))
                   if e.get("type") in ("result", "turn.completed") or e.get("event") == "result"), {})
     body = event["result"] if isinstance(event.get("result"), dict) else event
     usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
     fields = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-    return sum(int(usage.get(f) or 0) for f in fields)
+    total = sum(int(usage.get(f) or 0) for f in fields)
+    # Claude counts cached input beside input_tokens; the others count it as a part of them.
+    beside = int(usage.get("cache_read_input_tokens") or 0)
+    inside = int(usage.get("cached_input_tokens") or 0)
+    return total, total - int(usage.get("output_tokens") or 0), beside or inside
 
 
 def parse_output(provider: Provider, stdout: str) -> str:
@@ -422,14 +442,17 @@ class CLIRunner:
                                           on_line=watch and (lambda line: [watch(a) for a in read_activity(provider, line)]))
         try:
             stdout = out.decode("utf-8", "replace")
-            return CLIReply(text=parse_output(provider, stdout), tokens=read_tokens(stdout))
+            tokens, read, cached = _usage(stdout)
+            return CLIReply(text=parse_output(provider, stdout), tokens=tokens, read=read, cached=cached)
         except CLIError as exc:
             detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {code}."
             if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
                 failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
                 failure.needs_login = True
                 raise failure from exc
-            raise CLIError(detail) from exc
+            failure = CLIError(detail)
+            failure.limit = is_limit(detail)
+            raise failure from exc
 
     def command(self, line: str, cwd: str | Path, group: str = "") -> tuple[int, str]:
         """Run one command line the user wrote in the workspace settings: (exit code, end of its output)."""

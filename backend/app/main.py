@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import logging
 import secrets
+import sqlite3
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
@@ -11,11 +13,12 @@ from backend.app.api.chat import page_router as chat_page_router
 from backend.app.api.chat import router as chat_router
 from backend.app.api.mcp import router as mcp_router
 from backend.app.api.orchestration import router as orchestration_router
+from backend.app.chat.backup import back_up, rescue
 from backend.app.chat.cli import CLIRunner
 from backend.app.chat.hub import ChatHub
 from backend.app.chat.skills import SkillCatalog
 from backend.app.chat.schedules import Schedules
-from backend.app.chat.store import ChatStore
+from backend.app.chat.store import ChatStore, default_db_path
 from backend.app.core.bus import EventBus
 
 DEFAULT_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080"
@@ -26,7 +29,13 @@ SESSION_TOKEN = os.environ.get("AI_OFFICE_SESSION_TOKEN") or secrets.token_urlsa
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.bus = EventBus()
-    store = ChatStore()
+    path = default_db_path()
+    rescue(path)
+    store = ChatStore(path)
+    try:
+        back_up(path)
+    except (OSError, sqlite3.Error):
+        logging.getLogger(__name__).exception("no backup today")
     loop = asyncio.get_running_loop()
     app.state.chat = ChatHub(store, CLIRunner(store.path.parent / "chat-workdir"),
                              publish=lambda event: loop.create_task(app.state.bus.publish(event)))

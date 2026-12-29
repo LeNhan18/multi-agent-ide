@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from backend.app.chat.store import default_db_path
 from backend.app.tools import notion, office, tables
+from backend.app.tools.library import Library
 
 Effect = Literal["read", "draft", "outside"]
 MAX_RESULT = 60_000
@@ -97,8 +99,21 @@ def _list(place: Place) -> str:
     return "\n".join(found) or "Không có tệp Word, Excel, CSV, PowerPoint hay PDF nào."
 
 
+def _search(place: Place, query: str) -> str:
+    bases = [b for b in (place.root, place.more) if b]
+    if not bases:
+        raise ToolError("Chưa mở dự án và chưa có tệp đính kèm.")
+    return library().search(bases, query)
+
+
+def library() -> Library:
+    return Library(default_db_path().with_name("library.db"))
+
+
 TOOLS = {t.name: t for t in (
     Tool("office_list", "office", "list the Word, Excel, CSV, PowerPoint and PDF files here", "Tìm tệp Office", {}, _list),
+    Tool("docs_search", "office", "search the text inside all documents here at once (Word, Excel, CSV, PowerPoint, PDF, Markdown, text). Use it first when you do not know "
+         "which file has the answer; name the file and heading you used", "Tra cứu trong tài liệu", {"query": ("string", "key words in the language of the documents")}, _search),
     Tool("word_read", "word", "read a .docx as Markdown", "Đọc Word", {"path": PATH}, lambda p, path: office.word_text(p.path(path))),
     Tool("word_write", "word", "create a .docx, or replace it completely, from Markdown (headings, lists, tables, bold, pictures of the project as ![caption](path.png))", "Viết Word",
          {"path": PATH, "text": ("string", "the whole document in Markdown")},

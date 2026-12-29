@@ -49,6 +49,7 @@ TOOL_PERMISSIONS: dict[str, Permission] = {
     "read_file_lines": Permission.READ,
     "docling_convert": Permission.READ,
     "office_list": Permission.READ,
+    "docs_search": Permission.READ,
     "excel_read": Permission.READ,
     "table_describe": Permission.READ,
     "table_query": Permission.READ,

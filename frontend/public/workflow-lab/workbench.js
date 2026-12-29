@@ -664,7 +664,7 @@ const openChat = guard(async (open = true) => {
  const off = by('wb-ai-off'); off.hidden = Boolean(state?.chat) && !window.officePreview;
  if (!off.hidden) { off.replaceChildren(el('p', {textContent: window.officePreview ? 'Bản xem thử không có chat thật. Khi chạy trên máy, chat với Claude, GPT và Gemini hiện ở đây, đọc và sửa được dự án đang mở.' : 'Chat chưa chạy. Mở run.bat rồi thử lại.'}), !window.officePreview && el('button', {type: 'button', className: 'line', textContent: 'Thử lại', onclick: () => openChat()})); return; }
  if (frame) return;
- frame = el('iframe', {title: 'Chat với AI', src: state.chatUrl + '#panel', allow: 'clipboard-write'}); by('wb-ai').append(frame);
+ frame = el('iframe', {title: 'Chat với AI', src: state.chatUrl + '#panel', allow: 'clipboard-write; microphone'}); by('wb-ai').append(frame);
 });
 function selection() {
  const model = active?.kind === 'file' ? code.getModel() : null; if (!model) return null;

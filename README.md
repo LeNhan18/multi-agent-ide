@@ -94,6 +94,14 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Have work repeat.** **Việc định kỳ** (Scheduled work) in the memory panel, or `/schedule`, sends a message on the days and time you choose, for example a news summary every weekday at 8:00. It runs only while AI Office is open. A time missed while it was closed is made up once.
 
+**Ask across all your documents.** With a project open, the AIs can search the text of every Word, Excel, PowerPoint, PDF, CSV, Markdown and text file in it at once, and name the file and section they used. Accents do not matter. The index stays on your computer in `~/.ai-office/library.db`.
+
+**See figures as charts.** When an answer compares numbers, the AI can draw a column, bar or line chart in the chat, with a table of the values. Every table has **Chép bảng** (Copy table), which pastes into Excel, and **Lưu CSV** (Save CSV).
+
+**Speak and listen.** The microphone under the text box types what you say, in browsers that offer it; the browser sends the sound to its maker's service. **Đọc** (Read aloud) under a reply uses the voices installed on your computer.
+
+**Keep going at a limit.** When one AI has used up its allowance, buttons under the error let another one take over, without asking again. Tick **Tự chuyển AI khi hết lượt** (Switch AI at a limit) in the memory panel to have that happen by itself, also for scheduled work. The other AI then receives the conversation.
+
 **Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.

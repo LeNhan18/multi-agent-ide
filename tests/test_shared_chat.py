@@ -46,6 +46,7 @@ with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
 if "SLOW" in ask: time.sleep(30)
+if "QUOTA" in ask and name == "claude": print(json.dumps({{"type": "result", "is_error": True, "result": "You've hit your usage limit"}})); sys.exit(1)
 if "EDIT" in ask and (name == "agy" or "acceptEdits" in sys.argv or "workspace-write" in sys.argv):
     with open("a.txt", "a") as f: f.write("sửa bởi " + name + "\\n")
 fail = "LOGOUT" in ask and name == "codex"
@@ -1052,3 +1053,43 @@ async def test_web_search_is_on_only_when_asked(chat, clis, tmp_path):
     await chat.wait(session.id)
     tools = clis("claude")[-1]["args"]
     assert "Read,Glob,Grep,WebSearch" in tools and "WebFetch" not in " ".join(tools)  # a page cannot ask for project files
+
+
+async def test_another_ai_steps_in_at_a_limit_only_when_allowed(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "QUOTA", ["claude"], {})
+    await chat.wait(session.id)
+    failed = chat.store.messages(session.id)[-1]
+    assert failed.error and failed.kind == "limit" and not clis("codex")
+    chat.retry(session.id, "gpt")  # the user's own choice, without asking the question again
+    await chat.wait(session.id)
+    messages = chat.store.messages(session.id)
+    assert messages[-1].author == "gpt" and not messages[-1].error and sum(m.author == "user" for m in messages) == 1
+    with pytest.raises(WorkspaceError):
+        chat.retry(chat.store.create_session().id, "gpt")
+    chat.send(session.id, "QUOTA nữa", ["claude"], {}, backup=True)
+    await chat.wait(session.id)
+    last = chat.store.messages(session.id)[-1]
+    assert last.author == "gpt" and not last.error and "Claude hết lượt nên GPT" in last.note
+
+
+async def test_squad_goes_on_with_another_ai_at_a_limit(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "QUOTA viết bài", ["claude"], {}, squad="general", backup=True)
+    await chat.wait(session.id)
+    run, last = chat.runs.latest(session.id), chat.store.messages(session.id)[-1]
+    assert run.status == "done" and run.agents[0] == "gpt" and "Claude hết lượt nên GPT làm thay" in last.note
+    chat.send(session.id, "QUOTA viết bài", ["claude"], {}, squad="general")
+    await chat.wait(session.id)
+    assert chat.store.messages(session.id)[-1].kind == "limit" and chat.runs.latest(session.id).status == "failed"
+    chat.retry(session.id, "gemini")
+    await chat.wait(session.id)
+    assert chat.runs.latest(session.id).status == "done"
+
+
+async def test_the_same_tool_call_is_not_repeated_for_ever(chat, clis, tmp_path):
+    from backend.app.tools.connectors import Place
+    session = chat.store.create_session()
+    kept, done, asked = [], {}, [("calculate", {"steps": "1+1"})]
+    results = [(await chat._use_tools(session, "gpt", asked, Place(), lambda *a, **k: None, kept, done))[0] for _ in range(3)]
+    assert "result" in results[0] and "result" in results[1] and "2 lần" in results[2]["error"]

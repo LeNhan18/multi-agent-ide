@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS run_events(
 CREATE INDEX IF NOT EXISTS run_events_run ON run_events(run_id, id);
 CREATE TABLE IF NOT EXISTS token_use(
   day TEXT NOT NULL, provider TEXT NOT NULL, tokens INTEGER NOT NULL, replies INTEGER NOT NULL, PRIMARY KEY(day, provider));
+CREATE TABLE IF NOT EXISTS cache_use(
+  day TEXT NOT NULL, provider TEXT NOT NULL, read INTEGER NOT NULL, cached INTEGER NOT NULL, PRIMARY KEY(day, provider));
 """
 
 
@@ -42,6 +44,7 @@ class Usage(BaseModel):
     today: int = 0
     week: int = 0
     replies: int = 0  # in the last 7 days
+    cache: int | None = None  # percent of the input taken from the prompt cache, in the last 7 days
 
 
 class Squad(BaseModel):
@@ -139,12 +142,26 @@ class Runs:
             db.execute("UPDATE runs SET status=? WHERE id=?", (status, run_id))
         self.add(run_id, "end", PRODUCER, status=status)
 
+    def count_cache(self, provider: str, read: int, cached: int) -> None:
+        if read <= 0:
+            return
+        with self.store._db() as db:
+            db.execute("INSERT INTO cache_use VALUES(?,?,?,?) ON CONFLICT(day,provider) DO UPDATE SET read=read+excluded.read, "
+                       "cached=cached+excluded.cached", (date.today().isoformat(), provider, read, cached))
+
+    def set_agents(self, run_id: str, agents: list[str]) -> None:
+        with self.store._db() as db:
+            db.execute("UPDATE runs SET agents=? WHERE id=?", (json.dumps(agents), run_id))
+
     def usage(self) -> list[Usage]:
         today = date.today()
         with self.store._db() as db:
             rows = db.execute("SELECT * FROM token_use WHERE day>?", ((today - timedelta(days=7)).isoformat(),)).fetchall()
+            cache = {r["provider"]: round(100 * r["c"] / r["r"]) for r in db.execute(
+                "SELECT provider, SUM(read) r, SUM(cached) c FROM cache_use WHERE day>? GROUP BY provider", ((today - timedelta(days=7)).isoformat(),))}
         return [Usage(provider=p, today=sum(r["tokens"] for r in rows if r["provider"] == p and r["day"] == today.isoformat()),
-                      week=sum(r["tokens"] for r in rows if r["provider"] == p), replies=sum(r["replies"] for r in rows if r["provider"] == p))
+                      week=sum(r["tokens"] for r in rows if r["provider"] == p), replies=sum(r["replies"] for r in rows if r["provider"] == p),
+                      cache=cache.get(p))
                 for p in ("claude", "gpt", "gemini")]
 
     def restart(self, run_id: str) -> None:

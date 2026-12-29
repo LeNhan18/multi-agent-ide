@@ -293,7 +293,7 @@ def local_environment(backend_port):
         for name in ("word", "excel", "powerpoint"):
             files[name][f"{name}_write"] = "write"
         files["word"]["word_edit"] = files["powerpoint"]["powerpoint_edit"] = files["excel"]["excel_chart"] = "write"
-        files["data"] = {"office_list": "read", "table_describe": "read", "table_query": "read", "calculate": "read"}
+        files["data"] = {"office_list": "read", "docs_search": "read", "table_describe": "read", "table_query": "read", "calculate": "read"}
         names = {"word": "Word", "excel": "Excel", "powerpoint": "PowerPoint", "pdf": "PDF", "data": "Phân tích số liệu", "notion": "Notion"}
         grants = {**files, "notion": {"notion_search": "read", "notion_read": "read", "notion_rows": "read",
                                       "notion_append": "write", "notion_create": "write"}}

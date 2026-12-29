@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from backend.app.chat import project
+from backend.app.chat import decide, project
 from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Provider, executable
 from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
 from backend.app.chat.hub import ChatHub
@@ -22,7 +22,7 @@ from backend.app.chat.schedules import LIMIT, Plan, Schedule, Schedules
 from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 from backend.app.chat.runs import Run, RunEvent, Squad, Usage, squads
 from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
-from backend.app.tools import notion
+from backend.app.tools import connectors, notion
 from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
 
@@ -63,6 +63,10 @@ class RewindView(BaseModel):
     note: str
 
 
+class RetryRequest(BaseModel):
+    provider: Provider
+
+
 class SwitchRequest(BaseModel):
     enabled: bool
 
@@ -77,6 +81,7 @@ class KeyRequest(BaseModel):
 
 class ConnectorView(BaseModel):
     notion: bool
+    jev: bool = False
     fixed: bool = False  # the key comes from an environment variable, so it cannot be removed here
     name: str = ""
 
@@ -89,6 +94,7 @@ class SendRequest(BaseModel):
     text: str = Field(default="", max_length=100_000)
     files: list[str] = Field(default_factory=list, max_length=MAX_PER_MESSAGE)
     squad: str = Field(default="", max_length=40)  # a squad id has its six roles work on the message
+    backup: bool = False  # another AI may step in when one has reached its limit
     web: bool = False  # the assistants may search the web
     plan: bool = False  # read only, and reply with a plan to approve
     targets: list[Provider] = Field(min_length=1, max_length=3)
@@ -241,13 +247,13 @@ async def create_session(chat: ChatHub = Depends(hub)) -> Session:
 
 
 @router.get("/sessions/{session_id}")
-async def read_session(session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> SessionView:
+async def read_session(since: int = 0, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> SessionView:
     # Read `waiting` first: a reply landing in between is then shown early, never missed.
     waiting = chat.waiting(session.id)
     run = chat.runs.latest(session.id)
     workspace = chat.workspaces.get(session)
     events = chat.runs.events(run.id) if run and run.status == "running" else []
-    return SessionView(session=session, messages=chat.store.messages(session.id), waiting=waiting, live=chat.live(session.id),
+    return SessionView(session=session, messages=chat.store.messages(session.id, max(since - 1, 0)), waiting=waiting, live=chat.live(session.id),
                        workspace=workspace, draft=bool(session.draft),
                        rewindable=[i for i in chat.checkpoints.ids(session.id) if i > session.summary_upto],
                        rules=project.rules_file(Path(workspace.path)) if workspace else "",
@@ -265,7 +271,7 @@ async def answer_action(action_id: int, body: AnswerRequest, session: Session = 
 # ------------------------------------------------------------------- connections
 @router.get("/connectors")
 async def list_connectors(chat: ChatHub = Depends(hub)) -> ConnectorView:
-    return ConnectorView(notion=bool(chat.keys.get("notion")), fixed=bool(os.environ.get("NOTION_API_KEY", "").strip()))
+    return ConnectorView(notion=bool(chat.keys.get("notion")), jev=bool(chat.keys.get("jev")), fixed=bool(os.environ.get("NOTION_API_KEY", "").strip()))
 
 
 @router.put("/connectors/notion")
@@ -277,7 +283,23 @@ async def connect_notion(body: KeyRequest, chat: ChatHub = Depends(hub)) -> Conn
         raise HTTPException(409, str(exc)) from exc
     except OSError as exc:
         raise HTTPException(500, "Không lưu được khóa trên máy này.") from exc
-    return ConnectorView(notion=True, name=name)
+    return ConnectorView(notion=True, jev=bool(chat.keys.get("jev")), name=name)
+
+
+@router.put("/connectors/jev", status_code=204)
+async def connect_jev(body: KeyRequest, chat: ChatHub = Depends(hub)) -> None:
+    try:
+        await decide.check(body.key.strip())
+        await asyncio.to_thread(chat.keys.set, "jev", body.key.strip())
+    except decide.DecideError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "Không lưu được khóa trên máy này.") from exc
+
+
+@router.delete("/connectors/jev", status_code=204)
+async def disconnect_jev(chat: ChatHub = Depends(hub)) -> None:
+    await asyncio.to_thread(chat.keys.set, "jev", "")
 
 
 @router.delete("/connectors/notion", status_code=204)
@@ -298,6 +320,7 @@ async def delete_session(session: Session = Depends(known), chat: ChatHub = Depe
     chat.store.delete_session(session.id)
     await asyncio.to_thread(chat.attachments.delete, session.id)
     await asyncio.to_thread(chat.checkpoints.delete, session.id)
+    await asyncio.to_thread(connectors.library().prune)  # text of its attachments
 
 
 @router.patch("/sessions/{session_id}")
@@ -376,6 +399,16 @@ async def read_run(run_id: str, after: int = 0, chat: ChatHub = Depends(hub)) ->
     if (run := chat.runs.get(run_id)) is None:
         raise HTTPException(404, "Không tìm thấy lượt làm việc.")
     return RunView(run=run, events=chat.runs.events(run_id, after))
+
+
+@router.post("/sessions/{session_id}/retry", status_code=202)
+async def retry(body: RetryRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Run:
+    try:
+        return chat.retry(session.id, body.provider)
+    except WorkspaceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except RuntimeError:
+        raise HTTPException(409, "AI đang làm việc.") from None
 
 
 @router.post("/sessions/{session_id}/resume", status_code=202)
@@ -465,7 +498,7 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:
