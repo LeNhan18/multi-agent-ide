@@ -207,7 +207,7 @@ def make_program():
             return
         made = LOCAL / "AI Office.exe"
         done = subprocess.run([compiler, "/nologo", "/target:winexe", "/optimize", "/codepage:65001", f"/out:{made}", f"/win32icon:{icon}",
-                               "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Core.dll", "/r:Microsoft.CSharp.dll", str(source)],
+                               "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Core.dll", str(source)],
                               capture_output=True, text=True, errors="replace")
         if done.returncode:
             print("Chưa tạo được AI Office.exe:", (done.stdout + done.stderr).strip()[-600:], flush=True)

@@ -76,12 +76,11 @@ static class Program
         {
             File.WriteAllText(made, "");
             if (File.Exists(link)) return;
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            dynamic shortcut = shell.CreateShortcut(link);
-            shortcut.TargetPath = Exe;
-            shortcut.WorkingDirectory = Folder;
-            shortcut.Description = "AI Office";
-            shortcut.Save();
+            var shortcut = (IShellLinkW)new ShellLink(); // the scripting way fails on folders with Vietnamese letters
+            shortcut.SetPath(Exe);
+            shortcut.SetWorkingDirectory(Folder);
+            shortcut.SetDescription("AI Office");
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)shortcut).Save(link, true);
         }
         catch (Exception) { }
     }
@@ -95,6 +94,33 @@ static class Program
                 if (value) key.SetValue("AI Office", "\"" + Exe + "\" --hidden"); else key.DeleteValue("AI Office", false);
         }
     }
+}
+
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+class ShellLink { }
+
+// Only the methods used here have their real shape; the others keep the order of the table.
+[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+interface IShellLinkW
+{
+    void GetPath();
+    void GetIDList();
+    void SetIDList();
+    void GetDescription();
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+    void GetWorkingDirectory();
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
+    void GetArguments();
+    void SetArguments();
+    void GetHotkey();
+    void SetHotkey();
+    void GetShowCmd();
+    void SetShowCmd();
+    void GetIconLocation();
+    void SetIconLocation();
+    void SetRelativePath();
+    void Resolve();
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
 }
 
 class Office : ApplicationContext
@@ -309,6 +335,7 @@ class Splash : Form
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
         BackColor = Color.White;
         ClientSize = new Size((int)(360 * s), (int)(112 * s));
         Image picture;
