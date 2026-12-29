@@ -23,7 +23,7 @@ from backend.app.chat.store import Action, Memory, Message, PinLimitError, Sessi
 from backend.app.chat.runs import Run, RunEvent, Saving, Squad, Usage, squads
 from backend.app.chat.workspace import ConflictError, DraftView, FileSides, Grant, Workspace, WorkspaceError, pick_folder
 from backend.app.chat.worklog import Work
-from backend.app.tools import connectors, notion
+from backend.app.tools import connectors, desktop, notion
 from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
 from backend.app.tools.office import OfficeError
@@ -82,6 +82,10 @@ class AnswerRequest(BaseModel):
     always: bool = False  # for a command: also from now on
 
 
+class FreefallRequest(BaseModel):
+    plan: Literal["", "chatgpt", "own"]
+
+
 class KeyRequest(BaseModel):
     key: str = Field(min_length=20, max_length=300, pattern=r"^\s*[\x21-\x7e]+\s*$")
 
@@ -89,6 +93,8 @@ class KeyRequest(BaseModel):
 class ConnectorView(BaseModel):
     notion: bool
     jev: bool = False
+    freefall: str = ""  # whose model it uses: "chatgpt", "own", or "" while off
+    freefall_installed: bool = False
     fixed: bool = False  # the key comes from an environment variable, so it cannot be removed here
     name: str = ""
 
@@ -325,7 +331,7 @@ async def answer_action(action_id: int, body: AnswerRequest, session: Session = 
 # ------------------------------------------------------------------- connections
 @router.get("/connectors")
 async def list_connectors(chat: ChatHub = Depends(hub)) -> ConnectorView:
-    return ConnectorView(notion=bool(chat.keys.get("notion")), jev=bool(chat.keys.get("jev")), fixed=bool(os.environ.get("NOTION_API_KEY", "").strip()))
+    return ConnectorView(notion=bool(chat.keys.get("notion")), jev=bool(chat.keys.get("jev")), freefall=chat.keys.get("freefall"), freefall_installed=bool(desktop.client()), fixed=bool(os.environ.get("NOTION_API_KEY", "").strip()))
 
 
 @router.put("/connectors/notion")
@@ -338,6 +344,22 @@ async def connect_notion(body: KeyRequest, chat: ChatHub = Depends(hub)) -> Conn
     except OSError as exc:
         raise HTTPException(500, "Không lưu được khóa trên máy này.") from exc
     return ConnectorView(notion=True, jev=bool(chat.keys.get("jev")), name=name)
+
+
+@router.put("/connectors/freefall", status_code=204)
+async def set_freefall(body: FreefallRequest, chat: ChatHub = Depends(hub)) -> None:
+    """Let the assistants ask for work inside one app of this computer, or stop it with an empty plan."""
+    if body.plan and not desktop.client():
+        raise HTTPException(409, "Chưa cài Freefall trên máy này.")
+    chat.keys.set("freefall", body.plan)
+
+
+@router.post("/connectors/freefall/consent", status_code=204)
+async def freefall_consent(chat: ChatHub = Depends(hub)) -> None:
+    try:
+        desktop.ask_consent(chat.keys.get("freefall"))
+    except (desktop.DesktopError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.put("/connectors/jev", status_code=204)

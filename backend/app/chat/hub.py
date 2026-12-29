@@ -42,7 +42,7 @@ from backend.app.graphs.office import (
     read_plan,
     without_verdict,
 )
-from backend.app.tools import connectors, notion
+from backend.app.tools import connectors, desktop, notion
 from backend.app.tools.browser import NeedsYes
 from backend.app.tools.connectors import BROWSER_CONFIRM, TOOLS, Keys, Place, ToolError
 from backend.app.tools.isolation import DraftError
@@ -1063,7 +1063,7 @@ class ChatHub:
         """What an assistant is offered: nothing about files without a project or attachments, no Notion without its key,
         and nothing for kinds of files that are not there: every tool described costs tokens in every message."""
         writes = workspace is not None and workspace.access != "read"
-        return [t for t in TOOLS.values() if (self.keys.get("notion") if t.service == "notion" else browser and t.name != BROWSER_CONFIRM if t.service == "browser" else
+        return [t for t in TOOLS.values() if (self.keys.get("notion") if t.service == "notion" else browser and t.name != BROWSER_CONFIRM if t.service == "browser" else self.keys.get("freefall") and desktop.client() if t.service == "desktop" else
                                               writes if t.effect == "draft" else workspace or files or t.name in ("calculate", "file_make"))
                 and (kinds is None or not (needs := connectors.needs(t.name)) or needs & kinds)]
 
@@ -1103,8 +1103,10 @@ class ChatHub:
                 if tool is None or name == BROWSER_CONFIRM:
                     raise ToolError(f"Không có công cụ {name}.")
                 values = tool.check(args)
-                detail = str(next((values[k] for k in ("path", "page", "query", "parent", "table", "url") if k in values), ""))[:300]
+                detail = str(next((values[k] for k in ("path", "page", "query", "parent", "table", "url", "task") if k in values), ""))[:300]
                 if tool.effect == "outside":
+                    if tool.service == "desktop" and not self.keys.get("freefall"):
+                        raise ToolError("Chưa bật Freefall.")
                     if tool.service == "notion" and not self.keys.get("notion"):
                         raise ToolError("Chưa kết nối Notion.")
                     record("tool", label="Xin phép: " + tool.say, detail=detail)
@@ -1275,7 +1277,7 @@ class ChatHub:
             return await self._run_allowed(session_id, action, always)
         say = "chạy `" + str(action.args.get("command")) + "`" if action.tool == RUN_CONFIRM else TOOLS[action.tool].say if action.tool in TOOLS else action.tool
         if not allow:
-            self.store.add_message(session_id, action.author, f"Bạn không cho phép: {say}. " + ("Chưa chạy gì." if action.tool == RUN_CONFIRM else "Chưa bấm gì." if action.tool == BROWSER_CONFIRM else "Chưa ghi gì."))
+            self.store.add_message(session_id, action.author, f"Bạn không cho phép: {say}. " + ("Chưa chạy gì." if action.tool == RUN_CONFIRM else "Chưa bấm gì." if action.tool in (BROWSER_CONFIRM, "computer_use") else "Chưa ghi gì."))
             return
         try:
             result = await connectors.call(action.tool, action.args, Place(), self.keys.get(TOOLS[action.tool].service))
@@ -1284,7 +1286,8 @@ class ChatHub:
                 self.store.move_action(session_id, action_id, "running", "waiting")
                 raise ToolError(str(exc)) from exc
             self.store.move_action(session_id, action_id, "running", "unknown")
-            self.store.add_message(session_id, action.author, f"{exc} Không chắc đã ghi hay chưa. Hãy mở Notion kiểm tra trước khi nhờ làm lại.", error=True)
+            where = "trong ứng dụng đó" if action.tool == "computer_use" else "trong Notion"
+            self.store.add_message(session_id, action.author, f"{exc} Không chắc đã làm tới đâu. Hãy kiểm tra {where} trước khi nhờ làm lại.", error=True)
             return
         self.store.move_action(session_id, action_id, "running", "done")
         self.store.add_message(session_id, action.author, result)

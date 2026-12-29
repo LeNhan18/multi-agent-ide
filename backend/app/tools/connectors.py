@@ -18,7 +18,7 @@ from typing import Literal
 
 from backend.app.chat.files import MAX_FILE_BYTES
 from backend.app.chat.store import default_db_path
-from backend.app.tools import browser, media, notion, office, paper, tables
+from backend.app.tools import browser, desktop, media, notion, office, paper, tables
 from backend.app.tools.library import KINDS, Library
 
 Effect = Literal["read", "draft", "outside"]
@@ -202,6 +202,10 @@ TOOLS = {t.name: t for t in (
     Tool("browser_read", "browser", "read the open page again, or on from a character", "Đọc trang", {"from": ("integer", "character")},
          lambda p, **a: _window(p).read(p.browser, a.get("from", 0)), ("from",)),
     Tool("browser_shot", "browser", "attach a picture of the page to your reply, when the user asks for one", "Chụp trang", {}, _shot),
+    Tool("computer_use", "desktop", "have Freefall click and type inside one open app of the user's computer. It cannot send, delete, pay or log in. Use it only for "
+         "what no other tool here does", "Làm việc trong ứng dụng", {"app": ("string", "the app's program name, such as notepad, CalculatorApp or EXCEL"),
+                                                                      "task": ("string", "one clear task in English, with the exact texts to type")},
+         lambda p, app, task: desktop.work(app, task, Keys(default_db_path().with_name("keys")).get("freefall")), effect="outside"),
     Tool(BROWSER_CONFIRM, "browser", "", "Bấm trên trang web", {"chat": ("string", ""), "request": ("object", "")},
          lambda p, chat, request: browser.shared(default_db_path().with_name("browser")).confirm(chat, request), effect="outside"),
     Tool("file_make", "chat", "make a file the user downloads right here in the chat. Use it when they ask for the answer as a file, such as Word, PDF, Excel or "
@@ -288,8 +292,10 @@ async def call(name: str, args: object, place: Place, token: str = "") -> str:
     else:
         try:
             result = await asyncio.to_thread(tool.run, place, **values)
-        except (office.OfficeError, browser.BrowserError, media.MediaError) as exc:
-            raise ToolError(str(exc)) from exc
+        except (office.OfficeError, browser.BrowserError, media.MediaError, desktop.DesktopError) as exc:
+            error = ToolError(str(exc))
+            error.sure = getattr(exc, "sure", True)
+            raise error from exc
         except OSError as exc:
             raise ToolError(f"Không đọc hoặc ghi được tệp ({exc.strerror or 'lỗi hệ thống'}).") from exc
     return result if len(result) <= MAX_RESULT else result[:MAX_RESULT] + "\n(đã cắt bớt)"
