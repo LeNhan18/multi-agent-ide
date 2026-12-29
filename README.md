@@ -66,7 +66,16 @@ Open **Chat chung** (Shared chat), pick the AI you signed in to, type *"Hello"* 
 
 ### Next time
 
-Open `run.bat` again. It starts directly, and if AI Office is already running it only opens its window. The first time, it also offers **Cài đặt** (Install), which gives AI Office a window of its own with a matching title bar.
+Double-click **AI Office** on the desktop, or `AI Office.exe` in the project folder. `run.bat` makes both the first time it runs. There is no black window any more:
+
+- AI Office runs beside the clock. Closing its window leaves it running, so work that is going on or scheduled continues.
+- Click its icon there to open the window again. Right-click for **Khởi động cùng Windows** (Start with Windows), **Xem nhật ký** (See the log) and **Tắt AI Office** (Quit).
+- If you installed AI Office from Edge or Chrome, that icon works too. When nothing is running it shows **Khởi động AI Office** (Start AI Office), and the page opens by itself a few seconds later.
+- When an update needs new libraries, it opens the setup window by itself.
+
+`AI Office.exe` is built on your computer from `launcher/AIOffice.cs`, with the compiler that is part of Windows. Keep it in the project folder. To open it from elsewhere, make a shortcut. `run.bat` still works, for example to see what goes wrong.
+
+The first time, AI Office also offers **Cài đặt** (Install), which gives it a window of its own with a matching title bar.
 
 ### If the automatic setup fails
 
@@ -344,9 +353,9 @@ $env:WORKFLOW_LAB_PORT = "8090"
 
 ## Update and uninstall
 
-**Update:** press Ctrl+C in the `run.bat` window, run `git pull` (or download the ZIP again), then open `run.bat`. New libraries are installed by themselves. Your conversations and memory are kept.
+**Update:** quit AI Office (right-click its icon beside the clock, or press Ctrl+C in the `run.bat` window), run `git pull` or download the ZIP again, then open `run.bat` once. New libraries are installed by themselves. Your conversations and memory are kept.
 
-**Uninstall:** stop AI Office, then delete the project folder. Delete `C:\Users\<you>\.ai-office\` as well if you no longer need your conversations. Python, Node.js, Git and the AI CLIs stay installed; remove them in Windows settings if you do not use them elsewhere.
+**Uninstall:** turn off **Khởi động cùng Windows** if you turned it on, quit AI Office, then delete the project folder and the desktop shortcut. Delete `C:\Users\<you>\.ai-office\` as well if you no longer need your conversations. Python, Node.js, Git and the AI CLIs stay installed; remove them in Windows settings if you do not use them elsewhere.
 
 ## For developers
 
@@ -374,6 +383,7 @@ GitHub Actions runs the Python and Node tests on Ubuntu and Windows, and starts 
 | Path | Contents |
 | --- | --- |
 | `run.bat` | Setup and launcher |
+| `launcher/` | Source of `AI Office.exe` |
 | `backend/app/chat/` | Shared chat: CLIs, memory, skills, projects, run log |
 | `backend/app/graphs/office.py` | The six-role workflow (LangGraph) |
 | `backend/app/tools/isolation.py` | Drafts: create, compare, apply |

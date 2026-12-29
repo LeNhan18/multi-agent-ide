@@ -133,3 +133,34 @@ def test_offers_to_install_once(launcher, monkeypatch, tmp_path):
     launcher["open_window"](url)
     launcher["open_window"](url)
     assert opened == [url + "?install=1"] and [c[1] for c in started] == [f"--app={url}#accounts", f"--app={url}"]
+
+
+def test_hidden_start_never_asks_and_wants_the_setup_window_without_node(launcher, monkeypatch):
+    monkeypatch.setenv("AI_OFFICE_HIDDEN", "1")
+    monkeypatch.setitem(launcher, "already_running", lambda *a: False)
+    monkeypatch.setitem(launcher, "available_port", lambda port: None)
+    monkeypatch.setitem(launcher, "refresh_path", lambda: None)
+    monkeypatch.setitem(launcher, "node_ready", lambda: False)
+    assert launcher["main"]() == 3 and launcher["calls"] == []
+
+
+def test_opening_again_only_opens_the_window(launcher, monkeypatch):
+    opened = []
+    monkeypatch.setitem(launcher, "open_window", opened.append)
+    monkeypatch.setitem(launcher, "already_running", lambda *a: True)
+    monkeypatch.setenv("AI_OFFICE_OPEN_ONLY", "1")
+    monkeypatch.setenv("AI_OFFICE_PAGE", "#accounts")
+    monkeypatch.delenv("AI_OFFICE_NO_BROWSER", raising=False)
+    assert launcher["main"]() == 0 and opened == ["http://127.0.0.1:8080/workflow-lab/#accounts"]
+    monkeypatch.setitem(launcher, "already_running", lambda *a: False)
+    assert launcher["main"]() == 1  # it does not start a second one
+
+
+def test_closing_the_input_stops_like_ctrl_c(launcher, monkeypatch):
+    import signal
+    sent = []
+    monkeypatch.setattr(launcher["os"], "read", lambda *a: b"")
+    monkeypatch.setattr(launcher["os"], "kill", lambda *a: sent.append(a))
+    monkeypatch.setattr(signal, "raise_signal", sent.append)
+    launcher["stop_with_parent"]()
+    assert len(sent) == 1
