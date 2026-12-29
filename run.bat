@@ -224,11 +224,31 @@ def default_browser():
     return command[1:].split('"', 1)[0] if command.startswith('"') else command.split(" ", 1)[0]
 
 
+def installed_app(url):
+    """Shortcut of AI Office when the user installed it from the browser, which lets it drop the title bar."""
+    menu = os.getenv("APPDATA")
+    if os.name != "nt" or not menu or ":8080/" not in url:  # the installed app always opens the usual port
+        return None
+    try:
+        for link in (Path(menu) / "Microsoft" / "Windows" / "Start Menu" / "Programs").rglob("AI Office*.lnk"):
+            if "--app-id".encode("utf-16-le") in link.read_bytes():  # made by a browser, not by hand
+                return link
+    except OSError:
+        pass
+    return None
+
+
 def open_window(url):
     """Open AI Office in its own window, without tabs or an address bar.
 
     It must be the user's default browser: the page keeps its tasks and settings in that browser.
     """
+    if os.getenv("AI_OFFICE_WINDOW") != "tab" and (link := installed_app(url)):
+        try:
+            os.startfile(link)
+            return
+        except OSError:
+            pass
     browser = default_browser()
     if browser and Path(browser).name.lower() in APP_WINDOW and os.getenv("AI_OFFICE_WINDOW") != "tab":
         try:

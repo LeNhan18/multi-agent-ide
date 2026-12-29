@@ -25,6 +25,7 @@ from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspac
 from backend.app.tools import connectors, notion
 from backend.app.tools.connectors import ToolError
 from backend.app.tools.isolation import DraftError
+from backend.app.tools.office import OfficeError
 
 PAGE = Path(__file__).resolve().parents[3] / "frontend" / "public" / "shared-chat" / "index.html"
 TEMPLATES = Path(project.__file__).with_name("templates.json")
@@ -366,6 +367,19 @@ async def upload(name: str, request: Request, session: Session = Depends(known),
         return {"file": await asyncio.to_thread(chat.attachments.save, session.id, name, bytes(data))}
     except AttachmentError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/file")
+async def message_file(message_id: int, kind: Literal["docx", "pdf"], session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> Response:
+    """One reply as a Word or PDF file."""
+    message = next((m for m in chat.store.messages(session.id, message_id - 1) if m.id == message_id), None)
+    if message is None:
+        raise HTTPException(404, "Tin nhắn này không còn nữa.")
+    try:
+        data = await asyncio.to_thread(connectors.file_bytes, f".{kind}", message.text, title=session.title)
+    except OfficeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(data, media_type="application/octet-stream", headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/sessions/{session_id}/files/{name}")

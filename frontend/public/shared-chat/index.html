@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chat chung</title>
+<meta name="theme-color" content="#f6f7f7" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#12171c" media="(prefers-color-scheme:dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='ltn' gradientUnits='userSpaceOnUse' x1='20' y1='14' x2='55' y2='50'%3E%3Cstop stop-color='%2319e3b1'/%3E%3Cstop offset='1' stop-color='%231c8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='%230b1220'/%3E%3Cpath fill='%23ffffff' d='M9 14h7.500v29H26.500v7H9z'/%3E%3Cpath fill='url%28%23ltn%29' d='M20 14h19l8.500 17V14H55v36h-7.500L37.500 30.500V50H30V21H20z'/%3E%3C/svg%3E">
 <style>
 /* One column of talk; each assistant keeps one colour on its name, its picker and its edge. */
@@ -129,6 +130,7 @@ form#send>:is(#doing,#review){border:1px solid var(--line);border-radius:10px;ba
 #fields button{padding:4px 12px;border-radius:99px;font-size:14px}#fields button[aria-pressed=true]{background:var(--me);border-color:var(--action);font-weight:600}
 #tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}#tasks button{text-align:left;padding:11px 13px;display:grid;gap:3px;align-content:start}#tasks button:hover{border-color:var(--action)}#tasks strong{font-size:15px}
 #fill,#company-fields,#plans-form{display:grid;gap:12px}#fill label,#company-fields label,#plans-form label{display:grid;gap:4px;font-weight:600;font-size:14px}#plan-time{width:auto!important;justify-self:start}:is(#fill,#company-fields,#plans-form) :is(input,textarea){font-weight:400;border:1px solid var(--line);border-radius:7px;padding:8px 11px;background:var(--bg);min-height:0;width:100%}
+.given{display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:10px;background:var(--panel);text-align:left;max-width:100%}.given:hover{border-color:var(--action)}.given span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}.given .kind{font-size:11px;font-weight:700;background:var(--me);border-radius:6px;padding:7px 6px;min-width:42px;text-align:center}
 label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check small{display:block}label.check input{margin-top:4px}
 /* Charts */
 .chart{margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px;white-space:normal}.chart figcaption{display:grid;gap:4px;margin-bottom:8px}.stage{position:relative}.stage svg{display:block;max-width:100%;height:auto}
@@ -149,8 +151,7 @@ label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check sm
 #hide{display:none}.panel #hide{display:inline-grid}
 @media print{:root{--bg:#fff;--panel:#fff;--fg:#111;--muted:#555;--line:#ccc;--me:#eef4f1;color-scheme:light}@page{margin:18mm}
 html,html body,html main{display:block!important;height:auto!important;background:#fff;overflow:visible!important}#left,#right,#bar,#send,dialog,.acts,.go-plan,.start{display:none!important}
-html #log{overflow:visible!important;padding:0!important;height:auto!important}.msg pre{white-space:pre-wrap}:is(tr,pre,blockquote){break-inside:avoid}:is(h1,h2,h3,h4){break-after:avoid}
-html.one #log>:not(.sheet){display:none!important}html.one .sheet{margin:0!important}html.one .sheet>:is(b,.mascot,details){display:none!important}}
+html #log{overflow:visible!important;padding:0!important;height:auto!important}.msg pre{white-space:pre-wrap}:is(tr,pre,blockquote){break-inside:avoid}:is(h1,h2,h3,h4){break-after:avoid}}
 </style>
 </head>
 <body>
@@ -381,6 +382,16 @@ function thumb(session,name){ // needs our header, so it cannot be a plain image
   if(!shown.has(key))shown.set(key,fetch('/api/chat/sessions/'+session+'/files/'+encodeURIComponent(name),{headers:{'X-AI-Office':'1'}}).then(r=>r.ok?r.blob():Promise.reject()).then(b=>URL.createObjectURL(b)));
   shown.get(key).then(u=>{img.src=u}).catch(()=>img.remove());return img;
 }
+// Files need our header, so they are fetched and then handed to the browser to save
+const fetchFile=guard(async(path,name,button)=>{
+  const say=button?.textContent;if(button){button.disabled=true;if(say)button.textContent='Đang tạo…'}
+  try{const r=await fetch('/api/chat'+path,{headers:{'X-AI-Office':'1'}});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:'Không tải được tệp ('+r.status+').')}
+    const url=URL.createObjectURL(await r.blob()),a=el('a',{href:url,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);$('status').textContent='Đã tải '+name+'.'}
+  finally{if(button){button.disabled=false;if(say)button.textContent=say}}});
+const fileName=(m,kind)=>((/^#{1,3}\s+(.+)$/m.exec(m.text)?.[1]||$('now').textContent||'tra-loi').replace(/[*_`]/g,'').replace(/[\\/:*?"<>|]/g,' ').trim().slice(0,60)||'tra-loi')+'.'+kind;
+const download=(m,kind,label)=>el('button',{type:'button',textContent:label,onclick:e=>fetchFile('/sessions/'+current+'/messages/'+m.id+'/file?kind='+kind,fileName(m,kind),e.target)});
+const given=(session,name)=>el('button',{type:'button',className:'given',title:'Tải '+name.slice(13),onclick:()=>fetchFile('/sessions/'+session+'/files/'+encodeURIComponent(name),name.slice(13))},
+  el('span',{className:'kind',textContent:(name.split('.').at(-1)||'tệp').slice(0,4).toUpperCase()}),el('span',{textContent:name.slice(13)}),el('small',{textContent:'Tải về'}));
 const chip=(session,name,...more)=>el('div',{className:'chip',title:name.slice(13)},...(isImage(name)?[thumb(session,name)]:[]),el('span',{textContent:name.slice(13)}),...more);
 async function copy(text,button,label='Chép'){
   try{await navigator.clipboard.writeText(text)}catch{const t=el('textarea',{value:text});document.body.append(t);t.select();document.execCommand('copy');t.remove()}
@@ -391,9 +402,8 @@ let rewindable=new Set();
 function backButton(m){const b=el('button',{type:'button',textContent:'Quay lại trước tin này',title:'Bỏ tin này và mọi thứ sau nó, đưa bản nháp về như trước đó'});let armed=false;
   b.onclick=guard(async()=>{if(!armed){armed=true;b.textContent='Bỏ từ tin này trở đi?';setTimeout(()=>{armed=false;b.textContent='Quay lại trước tin này'},3500);return}
     const r=await api('/sessions/'+current+'/messages/'+m.id+'/rewind','POST');drawn='';$('text').value=r.text;pending=[...r.files];drawPending();await refresh();$('status').textContent=r.note||'Đã quay lại. Sửa tin nhắn rồi gửi lại nếu muốn.';$('text').focus()});return b}
-// Printing is how a browser makes a PDF: one reply as a clean page, or the whole conversation
-const print1=msg=>{const title=document.title;document.title=($('now').textContent||'AI Office').slice(0,80);if(msg){document.documentElement.classList.add('one');msg.classList.add('sheet')}
-  addEventListener('afterprint',()=>{document.title=title;document.documentElement.classList.remove('one');msg?.classList.remove('sheet')},{once:true});window.print()};
+// The browser prints the whole conversation, or saves it as a PDF
+const printAll=()=>{const title=document.title;document.title=($('now').textContent||'AI Office').slice(0,80);addEventListener('afterprint',()=>{document.title=title},{once:true});window.print()};
 // Read aloud with the voices of the computer
 function speak(text,button){
   const on=button.textContent==='Dừng đọc';speechSynthesis.cancel();document.querySelectorAll('.acts button').forEach(b=>{if(b.textContent==='Dừng đọc')b.textContent='Đọc'});if(on)return;
@@ -403,7 +413,7 @@ function speak(text,button){
   pieces.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang=vi?'vi-VN':'en-US';if(voice)u.voice=voice;if(i===pieces.length-1)u.onend=()=>{button.textContent='Đọc'};speechSynthesis.speak(u)});
 }
 const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textContent:'Chép',onclick:e=>copy(m.text,e.target)}),
-  ...(m.author!=='user'&&!m.error?[el('button',{type:'button',textContent:'In, lưu PDF',onclick:e=>print1(e.target.closest('.msg'))}),...(window.speechSynthesis?[el('button',{type:'button',textContent:'Đọc',title:'Đọc thành tiếng',onclick:e=>speak(m.text,e.target)})]:[])]:[]),
+  ...(m.author!=='user'&&!m.error?[download(m,'docx','Tải Word'),download(m,'pdf','Tải PDF'),...(window.speechSynthesis?[el('button',{type:'button',textContent:'Đọc',title:'Đọc thành tiếng',onclick:e=>speak(m.text,e.target)})]:[])]:[]),
   ...(rewindable.has(m.id)&&!busy?[backButton(m)]:[]),
   ...(m.author==='user'&&m.text?[el('button',{type:'button',textContent:'Lưu làm mẫu',onclick:()=>saveSample(m)})]:[]),
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
@@ -451,7 +461,7 @@ function draw(view){
   workspace=view.workspace;$('review').hidden=!view.draft||busy;$('folder-name').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
   if(key===drawn){const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;drawLive(view);if(end&&busy)log.scrollTop=log.scrollHeight;return}drawn=key;rewindable=new Set(view.rewindable);
   const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
-  log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...(m.author==='user'?[el('div',{className:'say'},...body(m.text,false))]:body(m.text,!m.error)),...(m.files.length?[el('div',{className:'files'},...m.files.map(f=>chip(view.session.id,f)))]:[]),...(m.note?[el('small',{textContent:m.note})]:[]),actions(m))));
+  log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...(m.author==='user'?[el('div',{className:'say'},...body(m.text,false))]:body(m.text,!m.error)),...(m.files.length?[el('div',{className:'files'},...m.files.map(f=>m.author==='user'?chip(view.session.id,f):given(view.session.id,f)))]:[]),...(m.note?[el('small',{textContent:m.note})]:[]),actions(m))));
   const plans=[];for(const m of [...view.messages].reverse()){if(m.author==='user')break;if(m.kind==='plan'&&!m.error)plans.unshift(m)}
   if(plans.length&&!busy)log.append(el('div',{className:'go-plan'},...plans.map(m=>el('button',{type:'button',className:'primary',textContent:plans.length>1?'Làm theo kế hoạch của '+NAMES[m.author]:'Làm theo kế hoạch này',onclick:()=>followPlan(m)})),el('small',{textContent:'Muốn đổi kế hoạch thì cứ nhắn tiếp.'})));
   const answers=[];for(const m of [...view.messages].reverse()){if(m.author==='user')break;if(!m.error)answers.unshift(m)}
@@ -739,7 +749,7 @@ $('company-form').onsubmit=e=>{e.preventDefault();(async()=>{const parts=[...$('
     if(company)await api('/memories/'+company.id,'PATCH',{text});else{const all=await api('/memories','POST',{text}),made=all.find(m=>m.text.startsWith(MARK));if(made)await api('/memories/'+made.id,'PATCH',{pinned:true})}}
     $('company').close();await listMemories();$('status').textContent='Đã lưu hồ sơ doanh nghiệp.'}catch(err){$('company-status').textContent=err.message}})()};
 // Office files and Notion
-const FILES=[['Word','Đọc, viết và sửa .docx, giữ nguyên định dạng khi sửa'],['Excel','Đọc, ghi ô và công thức, thêm hàng, vẽ biểu đồ, tạo tệp .xlsx'],['PowerPoint','Đọc, sửa chữ, tạo bài có bảng và biểu đồ'],['PDF','Đọc chữ, không đọc được bản quét ảnh'],['Tra cứu tài liệu','Tìm nội dung trong mọi tệp Word, Excel, PDF, PowerPoint, văn bản của dự án cùng lúc'],['Phân tích số liệu','Truy vấn Excel và CSV, tính tổng, tỷ lệ, NPV, IRR, khoản vay chính xác, xuất bảng và biểu đồ']];
+const FILES=[['Word','Đọc, viết và sửa .docx, giữ nguyên định dạng khi sửa'],['Excel','Đọc, ghi ô và công thức, thêm hàng, vẽ biểu đồ, tạo tệp .xlsx'],['PowerPoint','Đọc, sửa chữ, tạo bài có bảng và biểu đồ'],['PDF','Đọc chữ, không đọc được bản quét ảnh'],['Trả tệp trong chat','Nhắn “xuất file Word” hoặc PDF, Excel, PowerPoint. Tệp hiện ngay dưới câu trả lời, không cần mở dự án'],['Tra cứu tài liệu','Tìm nội dung trong mọi tệp Word, Excel, PDF, PowerPoint, văn bản của dự án cùng lúc'],['Phân tích số liệu','Truy vấn Excel và CSV, tính tổng, tỷ lệ, NPV, IRR, khoản vay chính xác, xuất bảng và biểu đồ']];
 $('tool-list').replaceChildren(...FILES.map(([name,about])=>el('li',{},el('div',{className:'grow'},el('strong',{textContent:name}),el('p',{className:'hint',textContent:about})),el('span',{className:'state',textContent:'Có sẵn'}))));
 function showNotion(c){$('jev-state').textContent=c.jev?'Đã kết nối':'Chưa kết nối';$('jev-state').classList.toggle('off',!c.jev);$('jev-form').hidden=c.jev;$('jev-off').hidden=!c.jev;$('notion-state').textContent=c.notion?'Đã kết nối':'Chưa kết nối';$('notion-state').classList.toggle('off',!c.notion);$('notion-form').hidden=c.notion;$('notion-off').hidden=!c.notion||c.fixed}
 const toolGuard=fn=>async(...a)=>{$('tools-status').textContent='';try{return await fn(...a)}catch(e){$('tools-status').textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message}};
@@ -778,7 +788,7 @@ const setSquad=id=>{$('squad').value=id;keep('squad',id);$('status').textContent
 // name: [description, action]. A command with a list in LISTS opens that list instead.
 const COMMANDS={model:['Chọn model cho Claude, GPT, Gemini'],project:['Chọn dự án trong thư mục đã cấp quyền'],folder:['Cấp hoặc gỡ quyền thư mục trên máy',()=>showPlace()],
   plan:['Chỉ lập kế hoạch, bạn duyệt rồi mới làm',()=>setSquad('plan')],rules:['Viết hoặc cập nhật AGENTS.md, quy tắc dự án cho các AI',()=>writeRules()],
-  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],schedule:['Giao việc lặp lại theo ngày và giờ',()=>showPlans()],samples:['Mẫu việc cho tài chính, bán hàng, marketing, nhân sự…',()=>showGallery()],web:['Bật hoặc tắt tìm trên web',()=>$('web').click()],company:['Hồ sơ doanh nghiệp cho mọi AI',()=>$('company-open').click()],pdf:['In cả cuộc trò chuyện hoặc lưu PDF',()=>print1()],export:['Lưu cuộc trò chuyện thành tệp Markdown',()=>exportChat()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
+  permission:['Đổi quyền trong dự án'],team:['Trả lời trực tiếp hoặc giao cả đội'],file:['Đính kèm tệp, ảnh',()=>$('attach').click()],skills:['Cài và quản lý kỹ năng',()=>$('skills').showModal()],tools:['Word, Excel, PowerPoint, PDF và Notion',()=>showTools()],schedule:['Giao việc lặp lại theo ngày và giờ',()=>showPlans()],samples:['Mẫu việc cho tài chính, bán hàng, marketing, nhân sự…',()=>showGallery()],web:['Bật hoặc tắt tìm trên web',()=>$('web').click()],company:['Hồ sơ doanh nghiệp cho mọi AI',()=>$('company-open').click()],pdf:['In cả cuộc trò chuyện hoặc lưu PDF',()=>printAll()],export:['Lưu cuộc trò chuyện thành tệp Markdown',()=>exportChat()],new:['Cuộc trò chuyện mới',()=>$('new').click()]};
 const LISTS={
   model:{load:()=>loadModels(),rows:add=>{for(const p of Object.keys(NAMES))if($('pick-'+p)&&!$('pick-'+p).disabled)for(const c of [{id:'',name:'Mặc định của CLI'},...(catalog[p]||[])])add(NAMES[p],c.name,(models[p]||'')===c.id?'đang dùng':c.id!==c.name?c.id:'',()=>useModel(p,c.id),p)}},
   project:{load:()=>loadProjects(),rows:add=>{for(const g of grants)for(const p of g.projects)add(g.path,p.name,workspace&&same(workspace.path,p.path)?'đang mở':p.git?'Git':'',guard(()=>{const {access,commands}=remembered(p.path);return openProject(p.path,access,access==='run'?commands:[])}));
@@ -896,7 +906,7 @@ addEventListener('keydown',e=>{
 // Only the Workflow Lab may frame this page (see FRAME_POLICY), so the parent is always that page.
 addEventListener('message',guard(async e=>{
   if(!inOffice||e.source!==window.parent||!e.data)return;const {type,path,text}=e.data;
-  if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{}}
+  if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{};$('bar').style.paddingRight=e.data.inset?Math.min(400,+e.data.inset||0)+8+'px':''}
   if(type==='ai-office:insert'&&typeof text==='string'){const box=$('text');box.value=(box.value.trim()?box.value.replace(/\s*$/,'\n\n'):'')+text.slice(0,60000)+'\n';ready();box.focus();box.setSelectionRange(box.value.length,box.value.length);box.scrollTop=0}
   if(type==='ai-office:project'&&typeof path==='string'){
     if(workspace&&same(workspace.path,path))return;

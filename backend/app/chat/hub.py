@@ -139,6 +139,7 @@ class Reply(BaseModel):
     text: str
     tokens: int = 0
     notes: list[str] = []
+    files: list[str] = []  # made for the user to download
 
     @classmethod
     def of(cls, reply: CLIReply) -> Reply:
@@ -460,7 +461,7 @@ class ChatHub:
 
     async def _team(self, run: Run, models: dict[Provider, str], skills: list[Skill], resume: bool = False) -> str:
         """Run the squad's workflow. Each role is one CLI run; the graph is checkpointed after every step."""
-        squad, notes = squads()[run.squad], []
+        squad, notes, made = squads()[run.squad], [], []
 
         async def ask(role: int, task: str, instructions: str) -> str:
             provider: Provider = run.agents[role]
@@ -489,6 +490,8 @@ class ChatHub:
                                       TEAM.format(role=squad.roles[role], squad=squad.name, instructions=instructions),
                                       web=bool(self.runs.config(run.id).get("web")))
             notes.extend(reply.notes)
+            if reply.files:  # a later version replaces the one that was sent back
+                made[:] = reply.files
             text = reply.text or "Đã sửa tệp trong bản nháp."
             # The plan has its own event; its raw JSON is not for reading.
             shown = read_plan(text, run.request).scope if role == INTAKE else without_verdict(text)
@@ -534,7 +537,7 @@ class ChatHub:
         notes.insert(0, f"Đội {squad.name}: trả lại {state.get('rejections', 0)} lần."
                      + (" Cần bạn quyết định." if asked else ""))
         author = run.agents[INTAKE if not state.get("work") else PRODUCER if not state.get("approved") else DELIVERY]
-        self.store.add_message(run.session_id, author, state["answer"], note="\n".join(dict.fromkeys(filter(None, notes))))
+        self.store.add_message(run.session_id, author, state["answer"], note="\n".join(dict.fromkeys(filter(None, notes))), files=made)
         return state["outcome"]
 
     async def _choose(self, session_id: str, provider: Provider, model: str | None, history: list[Message],
@@ -569,8 +572,9 @@ class ChatHub:
         record("start", label="Trả lời", detail=run.request)
         try:
             reply = await self._reply(session, provider, model, history, skills, workspace, record, PLAN if plan else "", repair=True, web=bool(self.runs.config(run.id).get("web")))
-            text = reply.text or ("Đã xong." if workspace else "Đã cập nhật bộ nhớ.")
-            self.store.add_message(session.id, provider, text, note="\n".join(filter(None, [stand_in, *reply.notes])), kind="plan" if plan else "")
+            text = reply.text or ("Tệp của bạn đây." if reply.files else "Đã xong." if workspace else "Đã cập nhật bộ nhớ.")
+            self.store.add_message(session.id, provider, text, note="\n".join(filter(None, [stand_in, *reply.notes])), kind="plan" if plan else "",
+                                   files=reply.files)
             record("done", detail=text, tokens=reply.tokens)
             return True
         except _FAILURES as exc:
@@ -634,7 +638,7 @@ class ChatHub:
         text, edits = split_memories(reply.text)
         remembered = self._remember(edits, provider, selected[0])
         lost = f"Không thấy trong dự án: {', '.join(missing)}." if missing else ""
-        return Reply(text=text, tokens=reply.tokens, notes=[n for n in [*reply.notes, remembered, lost] if n])
+        return Reply(text=text, tokens=reply.tokens, notes=[n for n in [*reply.notes, remembered, lost] if n], files=reply.files)
 
     async def _read(self, session: Session, provider: Provider, call: Call, prompt: str, workspace: Workspace) -> CLIReply:
         draft = self.workspaces.draft(session)
@@ -706,7 +710,7 @@ class ChatHub:
         """What an assistant is offered: nothing about files without a project or attachments, no Notion without its key."""
         writes = workspace is not None and workspace.access != "read"
         return [t for t in TOOLS.values() if (self.keys.get("notion") if t.service == "notion" else
-                                              writes if t.effect == "draft" else workspace or files or t.name == "calculate")]
+                                              writes if t.effect == "draft" else workspace or files or t.name in ("calculate", "file_make"))]
 
     async def _use_tools(self, session: Session, provider: Provider, asked: list[tuple[str, object]], place: Place, record: Record,
                          kept: list[str], done: dict[str, int]) -> list[dict]:
@@ -750,6 +754,7 @@ class ChatHub:
                       record: Record, run: Callable[[list[str]], Awaitable[list[dict]]] | None = None) -> Reply:
         """Ask again with the results for as long as the reply asks for tools or commands."""
         tokens, kept, done = 0, [], {}
+        place.save = functools.partial(self.attachments.save, session.id)
         for left in range(MAX_ROUNDS, -1, -1):
             reply = await once(prompt)
             tokens += reply.tokens
@@ -765,7 +770,7 @@ class ChatHub:
                        + json.dumps(results, ensure_ascii=False)
                        + "\n\nContinue. Your next reply replaces the one above, so make it complete."
                        + ("" if left > 1 else " No more tools or commands can be used for this message."))
-        return Reply(text=text or "Mình chưa làm xong trong số lần dùng công cụ cho phép. Bạn nhắn “tiếp tục” để làm tiếp.", tokens=tokens, notes=[])
+        return Reply(text=text or "Mình chưa làm xong trong số lần dùng công cụ cho phép. Bạn nhắn “tiếp tục” để làm tiếp.", tokens=tokens, notes=[], files=place.made)
 
     async def _work(self, session: Session, provider: Provider, call: Call, prompt: str, workspace: Workspace, files: Path | None,
                     record: Record, repair: bool) -> Reply:
@@ -816,7 +821,7 @@ class ChatHub:
             notes.append("Bị .gitignore bỏ qua nên sẽ không vào commit: " + ", ".join(change.ignored[:10]) + ".")
         if change:
             notes.append(f"Bản nháp có {len(change.files)} tệp thay đổi, chờ bạn duyệt.")
-        return Reply(text=reply.text, tokens=reply.tokens, notes=notes)
+        return Reply(text=reply.text, tokens=reply.tokens, notes=notes, files=reply.files)
 
     async def answer_action(self, session_id: str, action_id: int, allow: bool) -> None:
         """Do or drop a write the user was asked about. ToolError when it failed and can be tried again."""

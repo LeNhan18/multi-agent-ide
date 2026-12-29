@@ -1119,6 +1119,10 @@ def test_newer_api_paths(clis, monkeypatch):
         assert view["messages"][-1]["author"] == "gpt"
         last = view["messages"][-1]["id"]
         assert [m["id"] for m in client.get(path, params={"since": last}).json()["messages"]] == [last]
+        assert client.get(f"{path}/messages/{last}/file", params={"kind": "pdf"}).content[:4] == b"%PDF"
+        assert client.get(f"{path}/messages/{last}/file", params={"kind": "docx"}).content[:2] == b"PK"
+        assert client.get(f"{path}/messages/{last}/file", params={"kind": "exe"}).status_code == 422
+        assert client.get(f"{path}/messages/999999/file", params={"kind": "pdf"}).status_code == 404
         assert client.post(path + "/retry", json={"provider": "gemini"}).status_code == 202  # the error is still in this exchange
         settle()
         assert send(text="QUOTA", backup=True)["messages"][-1]["author"] == "gpt"
@@ -1141,3 +1145,28 @@ def test_newer_api_paths(clis, monkeypatch):
         assert client.get("/api/chat/connectors").json()["jev"]
         assert client.delete("/api/chat/connectors/jev").status_code == 204 and not client.get("/api/chat/connectors").json()["jev"]
         assert client.delete(path).status_code == 204
+
+
+async def test_the_chat_gives_files_without_a_project(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    call = json.dumps({"name": "../bao gia.docx", "text": "# Báo giá\nMười triệu"}, ensure_ascii=False)
+    (tmp_path / "tool.txt").write_text(f'<tool name="file_make">{call}</tool>', encoding="utf-8")
+    chat.send(session.id, "TOOL xuất Word", ["claude"], {})
+    await chat.wait(session.id)
+    reply = chat.store.messages(session.id)[-1]
+    assert not reply.error and [f[13:] for f in reply.files] == ["bao gia.docx"]
+    assert chat.attachments.path(session.id, reply.files[0]).read_bytes()[:2] == b"PK"
+    assert "file_make" in clis("claude")[0]["prompt"]
+
+
+async def test_a_file_needs_the_right_content(chat, clis):
+    from backend.app.tools.connectors import Place, ToolError, call
+    with pytest.raises(ToolError):
+        await call("file_make", {"name": "a.docx", "text": "x"}, Place())
+    place = Place(save=lambda name, data: name)
+    for wrong in ({"name": "a.exe", "text": "x"}, {"name": "a.xlsx", "text": "x"}, {"name": "a.pdf"}):
+        with pytest.raises(ToolError):
+            await call("file_make", wrong, place)
+    await call("file_make", {"name": "a.xlsx", "rows": [["Tên", "Giá"], ["Trà", 20000]]}, place)
+    await call("file_make", {"name": "a.pptx", "slides": [{"title": "Một", "bullets": ["hai"]}]}, place)
+    assert place.made == ["a.xlsx", "a.pptx"]
