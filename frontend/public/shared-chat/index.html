@@ -175,6 +175,17 @@ label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check sm
 .tick{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.grid{stroke:var(--line)}.base,.cross{stroke:var(--muted)}.line{fill:none;stroke-width:2;stroke-linejoin:round}.dot{stroke:var(--panel);stroke-width:2}
 .s0{--k:var(--s0)}.s1{--k:var(--s1)}.s2{--k:var(--s2)}.s3{--k:var(--s3)}.bar,.dot{fill:var(--k)}.line{stroke:var(--k)}.key{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--k);margin-right:6px}.keys{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
 .tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(10,18,40,.16);padding:6px 10px;font-size:13px;white-space:nowrap;z-index:2}.chart details{margin-top:8px;font-size:14px}.chart summary{cursor:pointer;color:var(--muted);font-size:13px}
+/* The page an AI has open, beside the talk */
+body.site{grid-template-columns:220px minmax(330px,1fr) minmax(0,1.35fr)}body.site #right{display:none}@media(max-width:1250px){body.site{grid-template-columns:minmax(330px,1fr) minmax(0,1.45fr)}body.site #left{display:none}}
+body.site .ico.named{padding:0;width:32px;justify-content:center}body.site .ico.named span{display:none}
+#site{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;height:100vh;height:100dvh;border-left:1px solid var(--line);background:var(--panel)}
+#site>header{display:flex;align-items:center;gap:4px;padding:8px;border-bottom:1px solid var(--line);min-width:0}#site-go{flex:1;min-width:60px}#site-url{border-radius:99px;padding:5px 14px;font-size:13px}#site>header>button:not(.ico){font-size:13px;padding:4px 11px;white-space:nowrap}
+#site-body{position:relative;overflow:auto;background:var(--bg);padding:10px;display:grid;align-content:start}#site-stage{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff;box-shadow:0 6px 24px rgba(10,18,40,.12);cursor:pointer}#site-stage:has(#site-img:not([src])){visibility:hidden}#site-stage.typing{outline:2px solid var(--action);outline-offset:2px}
+#site-img{display:block;width:100%;height:auto;user-select:none}#site-keys{position:absolute;left:0;top:0;width:1px;height:1px;min-height:0;padding:0;border:0;opacity:0;resize:none;pointer-events:none}#site-wait{position:absolute;inset:0;margin:0;display:grid;place-items:center;color:var(--muted);font-size:14px}
+#site-dot{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid #e5484d;background:rgba(229,72,77,.22);pointer-events:none;opacity:0}#site-dot.hit{animation:press 1.600s ease-out}@keyframes press{0%{opacity:0;transform:scale(2)}15%{opacity:1;transform:scale(1)}70%{opacity:1}to{opacity:0}}
+#site>footer{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 12px;border-top:1px solid var(--line);font-size:13px;min-width:0}#site-title{font-weight:600;max-width:36%;flex:none}#site-doing{color:var(--muted);flex:1;min-width:0}#site>footer>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#site-note:not(:empty){color:var(--bad);white-space:normal!important;max-width:45%}#site>footer button{font-size:13px;padding:3px 10px;white-space:nowrap}
+.beat{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}#site.working .beat{background:var(--gpt);animation:beat 1s infinite alternate}@media(prefers-reduced-motion:reduce){#site.working .beat,#site-dot.hit{animation-duration:1.600s;animation-iteration-count:1}}
+@media(max-width:900px){body.site{display:block}body.site #site{position:fixed;inset:0;z-index:7;border:0}}.slim body.site{display:block}.slim body.site #site{position:fixed;inset:0;z-index:7;border:0}#site-host{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Messages */
 .msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:14px 14px 4px 14px;padding:9px 14px;max-width:88%;white-space:pre-wrap}
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}.md div:is(:hover,:focus-within)>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
@@ -214,6 +225,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
     <div id="tray" aria-label="Việc đang chờ bạn">
       <div id="asks"></div>
       <div id="review" class="wait" hidden title="AI đã sửa trong bản nháp, chưa đụng vào thư mục của bạn."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3.500H6.500a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-9l-6-6h-2M12 9v6M9 12h6M9 17.500h6"/></svg><b id="review-sum">Có thay đổi chờ duyệt</b><span id="review-files"></span><button type="button" class="primary" id="review-open">Duyệt</button></div>
+      <div id="site-row" class="wait" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500A2 2 0 0 1 6 4.500h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 9h16"/></svg><b>Trang đang mở</b><span class="grow" id="site-host"></span><button type="button" id="site-open">Xem</button></div>
       <div id="onward" class="wait" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.500l5.500 5.500-5.500 5.500"/></svg><b id="onward-sum">Tiếp theo</b><span class="grow" id="onward-text"></span><button type="button" id="onward-go">Làm tiếp</button></div>
     </div>
     <div id="slash" role="listbox" aria-label="Chọn model hoặc lệnh" hidden></div>
@@ -241,6 +253,11 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
     <div class="under"><button type="button" id="folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 7.500a2 2 0 0 1 2-2h3.600a2 2 0 0 1 1.500.7l1.100 1.300h6.800a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><span id="folder-name">Chọn dự án</span></button><div id="status" role="status"></div></div>
   </form>
 </main>
+<section id="site" aria-label="Trang AI đang mở" hidden>
+  <header><button type="button" class="ico" id="site-back" title="Trang trước" aria-label="Trang trước"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 6l-6 6 6 6"/></svg></button><button type="button" class="ico" id="site-reload" title="Tải lại trang" aria-label="Tải lại trang"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.200-5.100M19 4.500V8.500h-4"/></svg></button><form id="site-go"><input type="text" id="site-url" aria-label="Địa chỉ trang" spellcheck="false" autocomplete="off"></form><button type="button" id="site-window" title="Hiện trình duyệt thật, ví dụ để chọn tệp">Mở cửa sổ riêng</button><button type="button" class="ico" id="site-hide" title="Ẩn khung này" aria-label="Ẩn khung này"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div id="site-body"><div id="site-stage"><img id="site-img" alt="Hình trực tiếp của trang AI đang mở" draggable="false"><i id="site-dot" hidden></i><textarea id="site-keys" aria-label="Gõ vào trang" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></div><p id="site-wait">Đang mở trang…</p></div>
+  <footer><i class="beat"></i><span id="site-title"></span><span id="site-doing"></span><span id="site-note" role="status"></span><button type="button" id="site-end">Đóng trang</button></footer>
+</section>
 <aside id="right">
   <div class="row" style="padding:0"><h2 class="grow">Bảng điều khiển</h2><button type="button" class="toggle" id="close">Đóng</button></div>
   <details class="sec" data-sec="work" open><summary>Sổ công việc</summary><div id="work"></div></details>
@@ -578,7 +595,7 @@ function drawWork(view){
 }
 $('onward-go').onclick=()=>{$('text').value='Làm tiếp: '+$('onward-text').title;ready();$('send').requestSubmit()};
 function draw(view){
-  drawAsks(view);
+  drawAsks(view);window.drawSite?.(view);
   const key=JSON.stringify([view.session.id,view.rewindable,view.waiting.length>0||view.run?.status==='running',view.messages.length?'':[view.workspace?.path,view.workspace?.access,view.rules],view.messages.map(m=>[m.id,m.note]),view.waiting]);
   busy=view.waiting.length>0||view.run?.status==='running';drawDoing(view);drawWork(view);ready();$('now').textContent=view.session.title;
   workspace=view.workspace;$('review').hidden=!view.draft||busy;if(view.draft&&!busy)sumUp(view);$('folder-name').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
@@ -1041,5 +1058,6 @@ addEventListener('message',guard(async e=>{
   }
 }));
 </script>
+<script src="/chat/site.js"></script>
 </body>
 </html>

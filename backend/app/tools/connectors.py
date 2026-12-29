@@ -158,10 +158,14 @@ def file_bytes(kind: str, text: str, rows: list | None = None, slides: list | No
         return path.read_bytes()
 
 
+def window() -> browser.Browser:
+    return browser.shared(default_db_path().with_name("browser"))
+
+
 def _window(place: Place) -> browser.Browser:
     if not place.browser:
         raise ToolError("Người dùng chưa bật Trình duyệt cho tin này.")
-    return browser.shared(default_db_path().with_name("browser"))
+    return window()
 
 
 def _shot(place: Place) -> str:
@@ -207,7 +211,7 @@ TOOLS = {t.name: t for t in (
                                                                       "task": ("string", "one clear task in English, with the exact texts to type")},
          lambda p, app, task: desktop.work(app, task, Keys(default_db_path().with_name("keys")).get("freefall")), effect="outside"),
     Tool(BROWSER_CONFIRM, "browser", "", "Bấm trên trang web", {"chat": ("string", ""), "request": ("object", "")},
-         lambda p, chat, request: browser.shared(default_db_path().with_name("browser")).confirm(chat, request), effect="outside"),
+         lambda p, chat, request: window().confirm(chat, request), effect="outside"),
     Tool("file_make", "chat", "make a file the user downloads right here in the chat. Use it when they ask for the answer as a file, such as Word, PDF, Excel or "
          "PowerPoint. When they want a file inside the open project, use the write tools instead", "Tạo tệp",
          {"name": ("string", "file name ending in .docx, .pdf, .xlsx, .pptx, .csv, .md, .txt or .html"),
