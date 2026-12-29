@@ -480,15 +480,16 @@ function startPage(rules){
 }
 // Writes to outside services wait here for the user's yes
 const ASKS={notion_append:['thêm nội dung vào một trang Notion','page'],notion_create:['tạo một trang mới trong Notion','parent']};
+const runAsk=a=>['chạy lệnh này trong bản nháp',a.command+'\n\nLệnh chạy bằng quyền của bạn trên máy này. Chỉ cho phép khi bạn hiểu nó làm gì.'];
 const pressAsk=r=>['bấm '+(r.press==='nút'?'nút':r.press+' ở')+' “'+(r.label||'không tên')+'” trên '+r.site,'Trang: '+r.page+(r.filled?.length?'\n\n'+r.filled.join('\n'):'')];
 function drawAsks(view){
   const list=view.actions||[],key=JSON.stringify(list);if($('asks').dataset.key===key)return;$('asks').dataset.key=key;
   $('asks').replaceChildren(...list.map(a=>{
-    const press=a.tool==='browser_confirm'&&pressAsk(a.args.request),[what,where]=press||ASKS[a.tool]||[a.tool],body=el('pre',{tabIndex:0,textContent:press?press[1]:[a.args.title&&'Tiêu đề: '+a.args.title,a.args.text||JSON.stringify(a.args,null,2)].filter(Boolean).join('\n\n')}),status=el('small',{});
-    const answer=allow=>async()=>{const all=[...card.querySelectorAll('button')];all.forEach(b=>{b.disabled=true});status.textContent=allow?(press?'Đang bấm…':'Đang ghi…'):'';
-      try{await api('/sessions/'+view.session.id+'/actions/'+a.id,'POST',{allow});await refresh();if(press&&allow&&!busy&&!$('text').value.trim()){setBrowser(true);$('text').value='Mình đã cho phép bấm “'+(a.args.request.label||'nút đó')+'”. Xem kết quả trên trang rồi làm tiếp phần còn lại.';ready();$('send').requestSubmit()}}catch(e){status.textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message;all.forEach(b=>{b.disabled=false})}};
+    const cmd=a.tool==='run_confirm',press=cmd?runAsk(a.args):a.tool==='browser_confirm'&&pressAsk(a.args.request),[what,where]=press||ASKS[a.tool]||[a.tool],body=el('pre',{tabIndex:0,textContent:press?press[1]:[a.args.title&&'Tiêu đề: '+a.args.title,a.args.text||JSON.stringify(a.args,null,2)].filter(Boolean).join('\n\n')}),status=el('small',{});
+    const answer=(allow,always=false)=>async()=>{const all=[...card.querySelectorAll('button')];all.forEach(b=>{b.disabled=true});status.textContent=allow?(cmd?'Đang chạy, có thể mất vài phút…':press?'Đang bấm…':'Đang ghi…'):'';
+      try{await api('/sessions/'+view.session.id+'/actions/'+a.id,'POST',{allow,always});await refresh();if(always&&workspace)keep('places',{...saved('places'),[workspace.path.toLowerCase()]:{...remembered(workspace.path),access:workspace.access,commands:workspace.commands}});if(press&&allow&&!$('asks').children.length&&!busy&&!$('text').value.trim()){if(!cmd)setBrowser(true);$('text').value=cmd?'Đã chạy lệnh. Đọc kết quả ở trên: có lỗi thì sửa trong bản nháp rồi chạy lại, ổn thì tóm tắt kết quả kiểm thử.':'Mình đã cho phép bấm “'+(a.args.request.label||'nút đó')+'”. Xem kết quả trên trang rồi làm tiếp phần còn lại.';ready();$('send').requestSubmit()}}catch(e){status.textContent=e instanceof TypeError?'Mất kết nối tới backend.':e.message;all.forEach(b=>{b.disabled=false})}};
     const card=el('div',{className:'ask-card'},el('div',{},el('strong',{textContent:NAMES[a.author]}),' muốn '+what+(!press&&a.args[where]?': '+a.args[where]:'')),body,
-      el('div',{className:'row'},el('button',{type:'button',className:'primary',textContent:'Cho phép',onclick:answer(true)}),el('button',{type:'button',textContent:'Không',onclick:answer(false)}),status));return card}));
+      el('div',{className:'row'},el('button',{type:'button',className:'primary',textContent:cmd?'Chạy':'Cho phép',onclick:answer(true)}),...(cmd?[el('button',{type:'button',textContent:'Chạy và luôn cho phép lệnh này',onclick:answer(true,true)})]:[]),el('button',{type:'button',textContent:'Không',onclick:answer(false)}),status));return card}));
 }
 // The work log: what the AIs read in every message. The user can tick, remove and add
 function drawWork(view){

@@ -504,13 +504,55 @@ async def test_read_access_never_changes_the_folder(chat, clis, tmp_path):
 async def test_only_listed_commands_run_and_their_output_returns(chat, clis, tmp_path):
     session = opened(chat, project(tmp_path), "run", ["cat a.txt"])
     reply = (await ask(chat, session, "RUN", "claude"))[-1]
-    first, second = clis("claude")
-    assert "- cat a.txt" in first["prompt"] and "<run>" not in reply.text
-    assert '"exit_code": 0, "output": "gốc"' in second["prompt"] and "not on the user's list" in second["prompt"]
+    (first,) = clis("claude")
+    assert "- cat a.txt" in first["prompt"] and "<run>" not in reply.text and "cho phép chạy `rm -rf x`" in reply.text
     assert reply.note == "Đã chạy `cat a.txt`: thành công."
     assert not chat.store.get_session(session.id).draft
-    session = opened(chat, tmp_path / "du an", "edit", ["cat a.txt"])
-    assert not (await ask(chat, session, "RUN", "claude"))[-1].note
+    assert [a.args["command"] for a in chat.store.actions(session.id)] == ["rm -rf x"]  # waits, was not run
+
+
+async def test_a_proposed_command_runs_once_the_user_allows_it(chat, clis, tmp_path):
+    from backend.app.tools.connectors import ToolError
+
+    folder = project(tmp_path)
+    session = opened(chat, folder, "edit")
+    await ask(chat, session, "RUN", "claude")
+    assert "do not say that you cannot run it" in clis("claude")[-1]["prompt"]
+    cat, rm = chat.store.actions(session.id)
+    await chat.answer_action(session.id, rm.id, False)
+    assert "Chưa chạy gì" in chat.store.messages(session.id)[-1].text
+    await chat.answer_action(session.id, cat.id, True, always=True)
+    last = chat.store.messages(session.id)[-1]
+    assert last.author == "claude" and "thành công" in last.text and "gốc" in last.text
+    kept = chat.workspaces.get(chat.store.get_session(session.id))
+    assert kept.access == "run" and kept.commands == ["cat a.txt"] and not chat.store.get_session(session.id).draft
+    with pytest.raises(ToolError):
+        await chat.answer_action(session.id, cat.id, True)
+    session = opened(chat, folder, "read")
+    await ask(chat, session, "RUN", "claude")
+    assert not chat.store.actions(session.id) and "<run>command</run>" not in clis("claude")[-1]["prompt"]
+
+
+async def test_short_messages_keep_the_task_and_its_depth(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path), "edit")
+    task = "Xây dựng và tích hợp VAD, STT, LLM cho robot. " + "Yêu cầu chi tiết. " * 120 + "HẾT YÊU CẦU"
+    await ask(chat, session, task, "gpt")
+    for text in ("được chưa", "ổn không", "kiểm thử đi"):
+        await ask(chat, session, text, "gpt")
+    last = clis("codex")[-1]
+    assert task in last["prompt"] and "orders you to test" in last["prompt"]
+    assert "high" in " ".join(last["args"])
+    assert chat.runs.config(chat.runs.latest(session.id).id)["level"] == "hard"
+
+
+def test_the_projects_own_python_is_named(tmp_path):
+    from backend.app.chat import project as files
+
+    python = tmp_path / "server" / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    assert files.runtime(tmp_path) == ""
+    python.parent.mkdir(parents=True)
+    python.touch()
+    assert str(python) in files.runtime(tmp_path) and "of server" in files.runtime(tmp_path)
 
 
 def test_command_timeout_and_secrets(chat, tmp_path, monkeypatch):

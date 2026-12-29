@@ -79,6 +79,7 @@ class SwitchRequest(BaseModel):
 
 class AnswerRequest(BaseModel):
     allow: bool
+    always: bool = False  # for a command: also from now on
 
 
 class KeyRequest(BaseModel):
@@ -295,7 +296,7 @@ async def read_session(since: int = 0, session: Session = Depends(known), chat: 
 @router.post("/sessions/{session_id}/actions/{action_id}", status_code=204)
 async def answer_action(action_id: int, body: AnswerRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> None:
     try:
-        await chat.answer_action(session.id, action_id, body.allow)
+        await chat.answer_action(session.id, action_id, body.allow, body.always)
     except ToolError as exc:
         raise HTTPException(409, str(exc)) from exc
 

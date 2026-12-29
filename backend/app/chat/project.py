@@ -80,6 +80,19 @@ def list_files(root: Path) -> list[str]:
     return found[:MAX_LISTED]
 
 
+def runtime(root: Path) -> str:
+    """Where the project keeps its libraries, which a draft does not hold. Empty when there are none."""
+    said = []
+    for folder in [root, *sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))[:60]]:
+        for name in (".venv", "venv"):
+            python = folder / name / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            if python.is_file():
+                said.append(f'Python with the libraries of {folder.relative_to(root).as_posix() if folder != root else "the project"}: "{python}"')
+    if not said:
+        return ""
+    return "The draft has no virtual environment of its own. For commands use, for example, \"path\" -m pytest:\n" + "\n".join(said[:4])
+
+
 def pointed(root: Path, text: str, files: list[str]) -> tuple[str, list[str]]:
     """Contents of the files named with @ in a message, and the names that match nothing."""
     parts, missing, left, seen = [], [], MAX_POINTED, set()

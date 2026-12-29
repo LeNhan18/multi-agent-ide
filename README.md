@@ -173,7 +173,7 @@ At first the AIs see no files except the ones you attach. Access has two steps: 
 | **Sửa tệp** (Edit files) | Edit a draft that waits for your review |
 | **Sửa tệp và chạy lệnh** (Edit and run commands) | The same, and ask to run commands from a list you write, such as `pytest -q` |
 
-AI Office runs a command only when it matches a line of your list exactly.
+With permission to edit, an AI that needs another command, for example to test its work, asks for it. The chat shows the exact command, and **Chạy** (Run) runs it in the draft and lets the AI go on with the output. **Chạy và luôn cho phép lệnh này** (Run and always allow this command) adds it to your list. Commands run with your own rights on this computer, so allow only what you understand. Nothing runs that is neither on the list nor allowed by you.
 
 The third permission has a second list, **Lệnh tự kiểm tra** (Check commands). AI Office runs these by itself after an AI or a squad changes files. If one fails, the AI sees the output and must fix its work, at most twice for a direct reply.
 
