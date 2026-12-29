@@ -137,3 +137,58 @@ async def test_notion_pages_read_as_text(monkeypatch):
     assert all(len(r["text"]["content"]) <= 2000 for r in blocks[-1]["paragraph"]["rich_text"]) and json.dumps(blocks)
     with pytest.raises(notion.NotionError):
         notion.to_blocks("\n")
+
+
+# ------------------------------------------------------------------- files made in the chat
+REPLY = """# Báo giá
+
+Kính gửi **Sao Mai**, xem [trang này](https://example.com/?a=1&b=2) & mã `B<1>`.
+
+1. Một
+2. Hai
+
+Tiếp theo:
+
+1. Lại từ đầu
+
+| Mục | Tiền |
+| --- | --- |
+| Gói | 10.000.000 đ |
+| thiếu ô |
+
+```chart
+{"type": "line", "title": "Lãi", "labels": ["Q1", "Q2", "Q3"], "series": {"2026": [5, null, -2]}}
+```
+
+```chart
+{hỏng}
+```
+""" + "```\n" + "dòng mã rất dài " * 40 + "\n" + "x\n" * 120 + "```\n"
+
+
+def test_a_reply_becomes_word_and_pdf(tmp_path):
+    from docx import Document
+    from pypdf import PdfReader
+
+    from backend.app.tools.connectors import file_bytes
+
+    (tmp_path / "a.docx").write_bytes(file_bytes(".docx", REPLY))
+    document = Document(str(tmp_path / "a.docx"))
+    text = "\n".join(p.text for p in document.paragraphs)
+    assert "trang này (https://example.com/?a=1&b=2) & mã B<1>" in text and "{hỏng}" in text
+    assert len(document.inline_shapes) == 1 and document.tables[0].cell(1, 1).text == "10.000.000 đ"
+    numbers = [p._p.pPr.numPr.numId.val for p in document.paragraphs if p.style.name == "List Number"]
+    assert numbers[0] == numbers[1] != numbers[2]  # the second list starts at 1 again
+    (tmp_path / "a.pdf").write_bytes(file_bytes(".pdf", REPLY, title="Báo giá"))
+    pages = PdfReader(str(tmp_path / "a.pdf"))
+    assert "Kính gửi Sao Mai" in pages.pages[0].extract_text().replace("\n", " ") and len(pages.pages) > 1
+    assert file_bytes(".pdf", "")[:4] == b"%PDF"
+
+
+@pytest.mark.parametrize("values", [[0, 0], [5], [-3, -9], [1e12, 2.5], [None, 4]])
+@pytest.mark.parametrize("kind", ["column", "bar", "line"])
+def test_every_chart_can_be_drawn(kind, values):
+    from backend.app.tools.paper import draw_chart, read_chart
+
+    chart = read_chart(json.dumps({"type": kind, "labels": ["nhãn rất dài " * 5] * len(values), "series": {"a": values, "b": values}}))
+    assert draw_chart(chart)[:4] == b"\x89PNG"

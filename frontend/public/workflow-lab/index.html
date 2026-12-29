@@ -1,4 +1,4 @@
-<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Office · Multi-Agent IDE</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='ltn' gradientUnits='userSpaceOnUse' x1='20' y1='14' x2='55' y2='50'%3E%3Cstop stop-color='%2319e3b1'/%3E%3Cstop offset='1' stop-color='%231c8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='%230b1220'/%3E%3Cpath fill='%23ffffff' d='M9 14h7.500v29H26.500v7H9z'/%3E%3Cpath fill='url%28%23ltn%29' d='M20 14h19l8.500 17V14H55v36h-7.500L37.500 30.500V50H30V21H20z'/%3E%3C/svg%3E">
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Office · Multi-Agent IDE</title><meta name="theme-color" content="#ffffff"><link rel="manifest" href="./manifest.json"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='ltn' gradientUnits='userSpaceOnUse' x1='20' y1='14' x2='55' y2='50'%3E%3Cstop stop-color='%2319e3b1'/%3E%3Cstop offset='1' stop-color='%231c8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='%230b1220'/%3E%3Cpath fill='%23ffffff' d='M9 14h7.500v29H26.500v7H9z'/%3E%3Cpath fill='url%28%23ltn%29' d='M20 14h19l8.500 17V14H55v36h-7.500L37.500 30.500V50H30V21H20z'/%3E%3C/svg%3E">
 <style>
 :root{
   --bg-app:#f6f7f7;
@@ -64,7 +64,7 @@ textarea{resize:vertical}
 .ide-nav button:hover:not([aria-pressed=true]):not(:disabled){background:var(--bg-subtle);border-color:transparent}
 .ide-nav button[aria-pressed=true]{background:var(--brand-tint);color:var(--brand-primary);font-weight:650}
 .nav-foot{margin-top:auto;padding:12px 10px 4px;font-size:13px;color:var(--text-muted)}
-.nav-foot #notify{padding:8px 0;margin-bottom:4px}.ide-nav .news{position:relative}.ide-nav .news::after{content:'';position:absolute;right:10px;top:10px;width:8px;height:8px;border-radius:50%;background:#d0682f}
+.nav-foot #install{padding:8px 0}.nav-foot #notify{padding:8px 0;margin-bottom:4px}.ide-nav .news{position:relative}.ide-nav .news::after{content:'';position:absolute;right:10px;top:10px;width:8px;height:8px;border-radius:50%;background:#d0682f}
 .nav-foot span{display:flex;align-items:center;gap:8px}
 .nav-foot i{width:8px;height:8px;border-radius:50%;background:#9aa7a0}
 .nav-foot .on i{background:#1f9d62}
@@ -418,14 +418,14 @@ form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 <button type="button" data-ide="network" data-icon="network" aria-pressed="false">Mạng agent</button>
 <div class="nav-group">Hệ thống</div>
 <button type="button" data-ide="settings" data-icon="key" aria-pressed="false">Kết nối</button>
-<div class="nav-foot"><button type="button" id="notify" data-icon="bell" title="Báo khi AI làm xong" hidden>Báo khi AI làm xong</button><span id="nav-backend"><i></i><b>Đang kiểm tra…</b></span></div>
+<div class="nav-foot"><button type="button" id="install" data-icon="screen" title="Cài thành ứng dụng để bỏ thanh tiêu đề trên cùng" hidden>Bỏ thanh trên cùng</button><button type="button" id="notify" data-icon="bell" title="Báo khi AI làm xong" hidden>Báo khi AI làm xong</button><span id="nav-backend"><i></i><b>Đang kiểm tra…</b></span></div>
 </nav>
 <button type="button" id="nav-shade" aria-label="Đóng menu"></button>
 <div>
 <header class="page-head"><button type="button" id="nav-toggle" data-icon="menu" aria-label="Mở menu"></button><div><h1 id="page-title">Tổng quan</h1><p id="page-note"></p></div><button type="button" class="primary" id="new" data-icon="plus">Công việc mới</button></header>
 <main class="ide-main">
 <section data-pane="overview" id="overview"></section>
-<section data-pane="chat" id="chat-pane" hidden><iframe id="chat-frame" title="Chat chung" allow="clipboard-write" hidden></iframe><div id="chat-offline"><div id="chat-mascots"></div><h2>Chat chung chưa chạy</h2><p class="muted">Mở run.bat để bật backend, rồi thử lại. Cần cài và đăng nhập ít nhất một CLI: claude, codex hoặc agy.</p><button type="button" id="chat-retry">Thử lại</button></div></section>
+<section data-pane="chat" id="chat-pane" hidden><iframe id="chat-frame" title="Chat chung" allow="clipboard-write; microphone" hidden></iframe><div id="chat-offline"><div id="chat-mascots"></div><h2>Chat chung chưa chạy</h2><p class="muted">Mở run.bat để bật backend, rồi thử lại. Cần cài và đăng nhập ít nhất một CLI: claude, codex hoặc agy.</p><button type="button" id="chat-retry">Thử lại</button></div></section>
 <section data-pane="editor" id="ide-editor" hidden></section>
 <section data-pane="agents" hidden><div class="agent-page"><div id="agents"></div><div class="agent-cards">
 <section class="panel"><h2>Model &amp; kết nối</h2><div id="agent-model-config"></div></section>
@@ -672,5 +672,5 @@ $('file').onchange=async()=>{
  catch{$('notice').textContent='Tệp JSON không hợp lệ. Hãy chọn bản xuất từ AI Office.';}
 };
 render();
-</script><script src="./icons.js" defer></script><script src="./squads.js" defer></script><script src="./policies.js" defer></script><script src="./agents.js" defer></script><script src="./network.js?v=2" defer></script><script src="./agent-terminal.js" defer></script><script src="./api-settings.js?v=3" defer></script><script src="./agent-models.js?v=3" defer></script><script src="./mcp-settings.js" defer></script><script src="./ide.js?v=8" defer></script><script src="./workbench.js" defer></script><script src="./handoffs.js" defer></script><script src="./chatgpt-accounts.js" defer></script><script src="./mascots.js" defer></script><script src="./overview.js" defer></script></html>
+</script><script src="./icons.js" defer></script><script src="./window.js" defer></script><script src="./squads.js" defer></script><script src="./policies.js" defer></script><script src="./agents.js" defer></script><script src="./network.js?v=2" defer></script><script src="./agent-terminal.js" defer></script><script src="./api-settings.js?v=3" defer></script><script src="./agent-models.js?v=3" defer></script><script src="./mcp-settings.js" defer></script><script src="./ide.js?v=8" defer></script><script src="./workbench.js" defer></script><script src="./handoffs.js" defer></script><script src="./chatgpt-accounts.js" defer></script><script src="./mascots.js" defer></script><script src="./overview.js" defer></script></html>
 

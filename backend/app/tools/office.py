@@ -97,6 +97,8 @@ def word_text(path: Path) -> str:
 
 
 def _inline(paragraph, text: str) -> None:
+    text = re.sub(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)", lambda m: m[1] if m[1] == m[2] else f"{m[1]} ({m[2]})", text)
+    text = re.sub(r"`([^`\n]+)`", r"\1", text)
     for part in re.split(r"(\*\*[^*\n]+\*\*|\*[^*\n]+\*)", text):
         bold, italic = part.startswith("**") and len(part) > 4, not part.startswith("**") and part.startswith("*") and len(part) > 2
         run = paragraph.add_run(part[2:-2] if bold else part[1:-1] if italic else part)
@@ -124,32 +126,70 @@ def _picture(document, file: Path | None, name: str, caption: str) -> None:
         document.add_paragraph(caption, style="Caption").alignment = WD_ALIGN_PARAGRAPH.CENTER
 
 
+def _new_count(document, style: str, start: int) -> int:
+    """A numbering of its own that looks like the style's."""
+    numbering = document.part.numbering_part.element
+    used = document.styles[style].element.pPr.numPr.numId.val
+    made = numbering.add_num(numbering.num_having_numId(used).abstractNumId.val)
+    made.add_lvlOverride(ilvl=0).add_startOverride(start)
+    return made.numId
+
+
 def word_write(path: Path, text: str, picture: Callable[[str], Path] | None = None) -> str:
     """A new document from Markdown: headings, lists, tables, bold, italic and pictures from the project."""
     from docx import Document
+    from docx.enum.text import WD_BREAK
+    from docx.shared import Inches, Pt, RGBColor
 
-    document, lines, at = Document(), text.splitlines(), 0
-    while at < len(lines):
-        line, at = lines[at], at + 1
-        if line.lstrip().startswith("|") and at < len(lines) and re.fullmatch(r"\s*\|?[\s:|-]*-[\s:|-]*", lines[at]):
-            rows, at = [_cells(line)], at + 1
-            while at < len(lines) and lines[at].lstrip().startswith("|"):
-                rows.append(_cells(lines[at]))
-                at += 1
-            table = document.add_table(rows=0, cols=len(rows[0]))
-            table.style = "Table Grid"
-            for n, row in enumerate(rows):
-                for cell, value in zip(table.add_row().cells, row):
-                    _inline(cell.paragraphs[0], f"**{value}**" if n == 0 and value and "*" not in value else value)
-            document.add_paragraph()
-        elif m := re.match(r"(#{1,6})\s+(.*)", line):
-            document.add_heading(m[2], 0 if len(m[1]) == 1 and not document.paragraphs else min(len(m[1]), 9))
-        elif m := re.match(r"\s*(?:[-*•]|(\d+)[.)])\s+(.*)", line):
-            _inline(document.add_paragraph(style="List Number" if m[1] else "List Bullet"), m[2])
-        elif m := re.fullmatch(r"\s*!\[([^\]]*)\]\(<?([^)>]+)>?\)\s*", line):
-            _picture(document, picture(m[2]) if picture else None, m[2], m[1])
-        elif line.strip():
-            _inline(document.add_paragraph(), line)
+    from backend.app.tools.paper import blocks, chart_rows, draw_chart, read_chart
+
+    document = Document()
+    document.styles["Normal"].font.name, document.styles["Normal"].font.size = "Calibri", Pt(11)
+    for style in ("Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4"):
+        document.styles[style].font.color.rgb = RGBColor.from_string(INK)
+
+    counts: dict[int, int] = {}
+
+    def grid(rows: list[list[str]]) -> None:
+        table = document.add_table(rows=0, cols=len(rows[0]))
+        table.style = "Table Grid"
+        for n, row in enumerate(rows):
+            for cell, value in zip(table.add_row().cells, row):
+                _inline(cell.paragraphs[0], f"**{value}**" if n == 0 and value and "*" not in value else value)
+        document.add_paragraph()
+
+    for block in blocks(text):
+        kind = block[0]
+        if kind == "title":
+            document.add_heading(re.sub(r"[*`]", "", block[2]), 0 if block[1] == 1 and not document.paragraphs else block[1])
+        elif kind == "item":
+            style = ("List Number" if block[1] else "List Bullet") + (f" {block[2] + 1}" if 0 < block[2] < 3 else "")
+            item = document.add_paragraph(style=style)
+            _inline(item, block[3])
+            if block[1]:  # a list that starts at 1 again is a new list, not more of the last one
+                if block[1] == 1 or block[2] not in counts:
+                    counts[block[2]] = _new_count(document, style, block[1])
+                item._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val = counts[block[2]]
+        elif kind == "table":
+            grid(block[1])
+        elif kind == "code" and block[1] == "chart" and (chart := read_chart(block[2])):
+            try:
+                document.add_picture(io.BytesIO(draw_chart(chart)), width=Inches(6))
+            except OfficeError:  # no usable font on this computer
+                grid(chart_rows(chart))
+        elif kind == "code":
+            paragraph = document.add_paragraph()
+            for n, line in enumerate(block[2].splitlines()):
+                run = paragraph.add_run(line)
+                run.font.name, run.font.size = "Consolas", Pt(9.5)
+                if n < block[2].count("\n"):
+                    run.add_break(WD_BREAK.LINE)
+        elif kind == "text":
+            for line in block[1].splitlines():
+                if m := re.fullmatch(r"\s*!\[([^\]]*)\]\(<?([^)>]+)>?\)\s*", line):
+                    _picture(document, picture(m[2]) if picture else None, m[2], m[1])
+                else:
+                    _inline(document.add_paragraph(), line)
     _save(path, document.save)
     return f"Đã viết {path.name}."
 

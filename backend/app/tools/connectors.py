@@ -9,13 +9,16 @@ import asyncio
 import json
 import os
 import re
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from backend.app.tools import notion, office, tables
+from backend.app.chat.store import default_db_path
+from backend.app.tools import notion, office, paper, tables
+from backend.app.tools.library import KINDS, Library
 
 Effect = Literal["read", "draft", "outside"]
 MAX_RESULT = 60_000
@@ -32,6 +35,9 @@ class Place:
     root: Path | None = None
     more: Path | None = None
     write: bool = False
+    save: Callable[[str, bytes], str] | None = field(default=None, repr=False)  # keeps a file for the user to download
+    made: list[str] = field(default_factory=list)
+    log: list[dict] = field(default_factory=list, repr=False)  # results worth remembering in the work log
 
     def path(self, value: str, write: bool = False) -> Path:
         if write and not (self.root and self.write):
@@ -97,8 +103,67 @@ def _list(place: Place) -> str:
     return "\n".join(found) or "Không có tệp Word, Excel, CSV, PowerPoint hay PDF nào."
 
 
+def _search(place: Place, query: str) -> str:
+    bases = [b for b in (place.root, place.more) if b]
+    if not bases:
+        raise ToolError("Chưa mở dự án và chưa có tệp đính kèm.")
+    return library().search(bases, query)
+
+
+def needs(name: str) -> set[str]:
+    """Kinds of files without which a tool is of no use. Empty when it always is."""
+    return {"office_list": KINDS, "docs_search": KINDS, "word_read": office.WORD, "word_edit": office.WORD, "excel_read": office.EXCEL,
+            "excel_chart": office.EXCEL, "table_describe": office.EXCEL | tables.CSV, "table_query": office.EXCEL | tables.CSV,
+            "table_export": office.EXCEL | tables.CSV, "powerpoint_read": office.SLIDES, "powerpoint_edit": office.SLIDES,
+            "pdf_read": office.PDF}.get(name, set())
+
+
+def library() -> Library:
+    return Library(default_db_path().with_name("library.db"))
+
+
+def _make(place: Place, name: str, text: str = "", rows: list | None = None, slides: list | None = None) -> str:
+    if place.save is None:
+        raise ToolError("Ở đây không gửi tệp cho người dùng được.")
+    if len(place.made) >= 5:
+        raise ToolError("Mỗi câu trả lời chỉ kèm được 5 tệp.")
+    name = Path(name.replace("\\", "/")).name
+    kind = Path(name).suffix.lower()
+    needs = {".docx": text, ".pdf": text, ".md": text, ".txt": text, ".csv": text, ".html": text, ".xlsx": rows, ".pptx": slides}
+    if kind not in needs:
+        raise ToolError("Chỉ tạo được .docx, .pdf, .xlsx, .pptx, .csv, .md, .txt và .html.")
+    if not needs[kind]:
+        raise ToolError(f"Tệp {kind} cần tham số {'rows' if kind == '.xlsx' else 'slides' if kind == '.pptx' else 'text'}.")
+    place.made.append(place.save(name, file_bytes(kind, text, rows, slides, Path(name).stem)))
+    return f"The user can now download {name} under your reply. Do not repeat its content there; say in a line or two what it holds."
+
+
+def file_bytes(kind: str, text: str, rows: list | None = None, slides: list | None = None, title: str = "") -> bytes:
+    if kind == ".pdf":
+        return paper.pdf(text, title)
+    if kind not in (".docx", ".xlsx", ".pptx"):
+        return text.encode("utf-8-sig" if kind == ".csv" else "utf-8")  # Excel needs the mark to read Vietnamese
+    with tempfile.TemporaryDirectory(prefix="ai-office-", ignore_cleanup_errors=True) as folder:
+        path = Path(folder) / f"tep{kind}"
+        if kind == ".docx":
+            office.word_write(path, text)
+        elif kind == ".xlsx":
+            office.excel_write(path, None, None, rows)
+        else:
+            office.slides_write(path, slides)
+        return path.read_bytes()
+
+
 TOOLS = {t.name: t for t in (
+    Tool("file_make", "chat", "make a file the user downloads right here in the chat. Use it when they ask for the answer as a file, such as Word, PDF, Excel or "
+         "PowerPoint. When they want a file inside the open project, use the write tools instead", "Tạo tệp",
+         {"name": ("string", "file name ending in .docx, .pdf, .xlsx, .pptx, .csv, .md, .txt or .html"),
+          "text": ("string", "the whole content; Markdown for .docx and .pdf, where chart code blocks become pictures"),
+          "rows": ("array", "for .xlsx, header row first; text starting with = is a formula"), "slides": ("array", "for .pptx, as in powerpoint_write or "
+                   '[{"title": "...", "bullets": ["..."], "notes": "..."}]')}, _make, ("text", "rows", "slides")),
     Tool("office_list", "office", "list the Word, Excel, CSV, PowerPoint and PDF files here", "Tìm tệp Office", {}, _list),
+    Tool("docs_search", "office", "search the text inside all documents here at once (Word, Excel, CSV, PowerPoint, PDF, Markdown, text). Use it first when you do not know "
+         "which file has the answer; name the file and heading you used", "Tra cứu trong tài liệu", {"query": ("string", "key words in the language of the documents")}, _search),
     Tool("word_read", "word", "read a .docx as Markdown", "Đọc Word", {"path": PATH}, lambda p, path: office.word_text(p.path(path))),
     Tool("word_write", "word", "create a .docx, or replace it completely, from Markdown (headings, lists, tables, bold, pictures of the project as ![caption](path.png))", "Viết Word",
          {"path": PATH, "text": ("string", "the whole document in Markdown")},

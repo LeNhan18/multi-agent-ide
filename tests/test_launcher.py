@@ -106,3 +106,16 @@ def test_opens_a_window_of_its_own_in_the_default_browser(launcher, monkeypatch,
     launcher["default_browser"] = lambda: browser
     launcher["open_window"]("http://x/")
     assert (started, opened) == (([[browser, "--app=http://x/"]], []) if window else ([], ["http://x/"]))
+
+
+def test_prefers_the_installed_app(launcher, monkeypatch, tmp_path):
+    menu = tmp_path / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Ứng dụng Chrome"
+    menu.mkdir(parents=True)
+    (menu / "AI Office cua toi.lnk").write_bytes("C:/x/run.bat".encode("utf-16-le"))  # made by hand: starting it would loop
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(launcher["os"], "name", "nt")
+    launcher["Path"] = type(tmp_path)
+    assert launcher["installed_app"]("http://127.0.0.1:8080/workflow-lab/") is None
+    (menu / "AI Office.lnk").write_bytes("msedge_proxy.exe --app-id=abc".encode("utf-16-le"))
+    assert launcher["installed_app"]("http://127.0.0.1:8080/workflow-lab/").name == "AI Office.lnk"
+    assert launcher["installed_app"]("http://127.0.0.1:9000/workflow-lab/") is None

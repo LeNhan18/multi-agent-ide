@@ -94,13 +94,27 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Have work repeat.** **Việc định kỳ** (Scheduled work) in the memory panel, or `/schedule`, sends a message on the days and time you choose, for example a news summary every weekday at 8:00. It runs only while AI Office is open. A time missed while it was closed is made up once.
 
+**Ask across all your documents.** With a project open, the AIs can search the text of every Word, Excel, PowerPoint, PDF, CSV, Markdown and text file in it at once, and name the file and section they used. Accents do not matter. The index stays on your computer in `~/.ai-office/library.db`.
+
+**See figures as charts.** When an answer compares numbers, the AI can draw a column, bar or line chart in the chat, with a table of the values. Every table has **Chép bảng** (Copy table), which pastes into Excel, and **Lưu CSV** (Save CSV).
+
+**Speak and listen.** The microphone under the text box types what you say, in browsers that offer it; the browser sends the sound to its maker's service. **Đọc** (Read aloud) under a reply uses the voices installed on your computer.
+
+**Keep going at a limit.** When one AI has used up its allowance, buttons under the error let another one take over, without asking again. Tick **Tự chuyển AI khi hết lượt** (Switch AI at a limit) in the memory panel to have that happen by itself, also for scheduled work. The other AI then receives the conversation.
+
+**Drop the title bar.** The window icon at the bottom left installs AI Office as an app from Edge or Chrome. In the new window, click the small arrow beside the minimise button once to hide the title bar. `run.bat` then opens that app.
+
+**Pick up where the work stopped.** For work of several steps the AIs keep a **Sổ công việc** (Work log) beside the chat: the goal, the plan and its progress, your rules, decisions with their reasons, files made, recent tool results and the next action. Every AI reads it in every message, so you can switch AI or come back days later. You can tick steps, add rules and remove entries. **Làm tiếp** (Go on) above the text box starts the next action.
+
+**Spend fewer tokens.** **Mức chi token** (Token level) in the side panel is set to **Tiết kiệm nhất** (Thriftiest): short thinking, less old history, and squads that skip one run. Choose **Cân bằng** (Balanced) or **Kỹ nhất** (Deepest) for hard work. Sending a message to one AI instead of three costs a third.
+
 **Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
 
 **Compare answers.** When several AIs answered, click one under **So sánh và chốt một câu trả lời** (Compare and settle) and it weighs the answers and gives one.
 
-**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. **In, lưu PDF** (Print, save as PDF) under a reply prints just that reply as a clean page, and `/pdf` prints the whole conversation. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
+**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. **Tải Word** and **Tải PDF** under a reply download just that reply, charts and tables included, and `/pdf` prints the whole conversation. You can also ask for a file, for example “write the quotation and give me a Word file”: Word, PDF, Excel, PowerPoint, CSV, Markdown, text and HTML files then appear under the reply, without a project being open. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
 
 **Notifications.** Click **Báo khi AI làm xong** (Tell me when the AIs finish) at the bottom of the menu to be told when a reply is ready while you are in another window.
 

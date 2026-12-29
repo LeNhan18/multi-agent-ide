@@ -159,7 +159,7 @@ function helpPython() {
  monaco.editor.onDidCreateModel(m => setTimeout(() => { if (!m.isDisposed()) watch(m); })); monaco.editor.getModels().forEach(watch);
 }
 function applyPrefs() {
- wb.classList.toggle('dark', prefs.dark); document.body.classList.toggle('wb-dark', prefs.dark); if (chatReady) post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT});
+ wb.classList.toggle('dark', prefs.dark); document.body.classList.toggle('wb-dark', prefs.dark); if (chatReady) post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT, inset: window.windowInset?.() || 0});
  for (const k of ['side', 'ai', 'panel']) wb.style.setProperty('--' + k, prefs[k] + 'px');
  if (!monaco) return;
  monaco.editor.setTheme(prefs.dark ? 'office-dark' : 'office');
@@ -280,7 +280,7 @@ function drawTabs() {
   const node = el('div', {className: 'wb-tab' + (dirty ? ' dirty' : '') + (doc?.gone ? ' gone' : ''), role: 'tab', tabIndex: tab === active ? 0 : -1, title: tab.path + (doc?.gone ? ' · đã bị xóa trên máy' : dirty ? ' · chưa lưu' : ''), aria: {selected: tab === active},
    onclick: () => guard(show)(tab), onauxclick: e => { if (e.button === 1) { e.preventDefault(); close(tab); } }, oncontextmenu: e => menu(e, [['Đóng', () => close(tab), 'Alt+W'], ['Đóng các tab khác', () => closeAll(tabs.filter(t => t !== tab))], ['Đóng tất cả', () => closeAll([...tabs])], '-', ['Chép đường dẫn', () => copy(tab.path)], tab.kind !== 'file' && docs.has(tab.path) && ['Mở tệp', () => openFile(tab.path)]]),
    onkeydown: e => { const n = tabs.indexOf(tab) + ({ArrowRight: 1, ArrowLeft: -1}[e.key] ?? 0); if (e.key.startsWith('Arrow') && tabs[n]) guard(show)(tabs[n]).then(() => by('wb-tabs').children[n]?.focus()); if (e.key === 'Delete') close(tab); }},
-   kind(tab.path), el('span', {className: 'name', textContent: name}), icon('close', 'Đóng ' + base(tab.path), e => { e.stopPropagation(); close(tab); }, {className: 'wb-icon x', tabIndex: -1}));
+   kind(tab.path), el('span', {className: 'name', textContent: name}), tabs.some(t => t !== tab && t.path !== tab.path && base(t.path) === base(tab.path)) && dir(tab.path) ? el('small', {textContent: dir(tab.path).split('/').at(-1)}) : '', icon('close', 'Đóng ' + base(tab.path), e => { e.stopPropagation(); close(tab); }, {className: 'wb-icon x', tabIndex: -1}));
   return node;
  }));
  by('wb-tabs').querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -656,7 +656,7 @@ function togglePanel() { const p = by('wb-panel'); if (p.hidden || panelView !==
 // The shared chat page opens beside the code and gets this project and any code sent to it.
 let frame = null, chatReady = false, waiting = [];
 const post = data => { if (chatReady) frame.contentWindow.postMessage(data, new URL(frame.src).origin); else waiting.push(data); };
-addEventListener('message', e => { if (!frame || e.source !== frame.contentWindow || e.origin !== new URL(frame.src).origin ) return; if (e.data?.type === 'ai-office:key') { if (e.data.id === 'escape') { if (active) code?.focus(); else by('wb').querySelector('button').focus(); } else if (Object.hasOwn(COMMANDS, e.data.id)) { window.focus(); run(e.data.id); } return; } if (e.data === 'ai-office:close') { openChat(false); by('wb-chat').focus(); return; } if (e.data !== 'ai-office:ready') return; chatReady = true; by('wb-ai').querySelector('.wb-head').hidden = true;  post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT}); if (root) post({type: 'ai-office:project', path: root.path}); for (const d of waiting.splice(0)) post(d); });
+addEventListener('message', e => { if (!frame || e.source !== frame.contentWindow || e.origin !== new URL(frame.src).origin ) return; if (e.data?.type === 'ai-office:key') { if (e.data.id === 'escape') { if (active) code?.focus(); else by('wb').querySelector('button').focus(); } else if (Object.hasOwn(COMMANDS, e.data.id)) { window.focus(); run(e.data.id); } return; } if (e.data === 'ai-office:close') { openChat(false); by('wb-chat').focus(); return; } if (e.data !== 'ai-office:ready') return; chatReady = true; by('wb-ai').querySelector('.wb-head').hidden = true;  post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT, inset: window.windowInset?.() || 0}); if (root) post({type: 'ai-office:project', path: root.path}); for (const d of waiting.splice(0)) post(d); });
 const openChat = guard(async (open = true) => {
  by('wb-ai').hidden = !open; prefs.aiOpen = open; keep(); by('wb-chat').setAttribute('aria-pressed', open);
  if (!open || frame) return;
@@ -664,7 +664,7 @@ const openChat = guard(async (open = true) => {
  const off = by('wb-ai-off'); off.hidden = Boolean(state?.chat) && !window.officePreview;
  if (!off.hidden) { off.replaceChildren(el('p', {textContent: window.officePreview ? 'Bản xem thử không có chat thật. Khi chạy trên máy, chat với Claude, GPT và Gemini hiện ở đây, đọc và sửa được dự án đang mở.' : 'Chat chưa chạy. Mở run.bat rồi thử lại.'}), !window.officePreview && el('button', {type: 'button', className: 'line', textContent: 'Thử lại', onclick: () => openChat()})); return; }
  if (frame) return;
- frame = el('iframe', {title: 'Chat với AI', src: state.chatUrl + '#panel', allow: 'clipboard-write'}); by('wb-ai').append(frame);
+ frame = el('iframe', {title: 'Chat với AI', src: state.chatUrl + '#panel', allow: 'clipboard-write; microphone'}); by('wb-ai').append(frame);
 });
 function selection() {
  const model = active?.kind === 'file' ? code.getModel() : null; if (!model) return null;
@@ -888,6 +888,8 @@ function side(view) {
  for (const b of wb.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === view); drawGit();
 }
 for (const b of wb.querySelectorAll('[data-view]')) b.onclick = () => { side(b.getAttribute('aria-pressed') === 'true' ? false : b.dataset.view); if (b.dataset.view === 'search') by('wb-query').focus(); };
+navigator.windowControlsOverlay?.addEventListener('geometrychange', () => { if (chatReady) post({type: 'ai-office:theme', dark: prefs.dark, keys: SHORT, inset: window.windowInset?.() || 0}); });
+by('wb-tabs').addEventListener('wheel', e => { if (!e.deltaX) { by('wb-tabs').scrollLeft += e.deltaY; e.preventDefault(); } }, {passive: false});
 by('wb-term').onclick = () => run('terminal'); by('wb-theme').onclick = () => run('theme'); by('wb-chat').onclick = () => openChat(by('wb-ai').hidden);
 by('wb-ai').querySelector('.wb-head').append(icon('close', 'Đóng chat', () => openChat(false)));
 by('st-branch').onclick = () => run('branch'); by('st-place').onclick = () => run('line'); by('st-lang').onclick = () => run('language');

@@ -46,6 +46,7 @@ with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
 if "SLOW" in ask: time.sleep(30)
+if "QUOTA" in ask and name == "claude": print(json.dumps({{"type": "result", "is_error": True, "result": "You've hit your usage limit"}})); sys.exit(1)
 if "EDIT" in ask and (name == "agy" or "acceptEdits" in sys.argv or "workspace-write" in sys.argv):
     with open("a.txt", "a") as f: f.write("sửa bởi " + name + "\\n")
 fail = "LOGOUT" in ask and name == "codex"
@@ -299,10 +300,10 @@ def test_large_memory_keeps_pinned_newest_and_matching(chat):
     store.add_memory("Luôn trả lời ngắn gọn", "user", pinned=True)
     store.add_memory("Khách hàng chính là Sao Mai", "user")
     for n in range(60):
-        store.add_memory(f"Ghi chú số {n}", "user")
+        store.add_memory(f"Ghi chú số {n} {'x' * 120}", "user")
     prompt = _prompt(store, "Viết email cho khách")
     assert "pinned] Luôn trả lời ngắn gọn" in prompt and "Sao Mai" in prompt and "Ghi chú số 59" in prompt
-    assert "Ghi chú số 5\n" not in prompt and "(50 more entries" in prompt
+    assert "Ghi chú số 5 x" not in prompt and "(50 more entries" in prompt
 
 
 def test_pins_are_bounded(chat):
@@ -322,7 +323,7 @@ async def test_long_document_is_shortened_and_the_user_is_told(chat, clis):
     messages = await ask(chat, session, "Điều khoản phạt?", "gpt", "gemini")
     prompt = clis("codex")[-1]["prompt"]
     assert "ĐẦU" in prompt and "CUỐI" in prompt and "characters left out here" in prompt
-    assert "Tên dự án là Sao Mai" in prompt and 50_000 < len(prompt) < 70_000
+    assert "Tên dự án là Sao Mai" in prompt and 20_000 < len(prompt) < 32_000
     question = next(m for m in messages if m.text == "Điều khoản phạt?")
     assert "1 tin dài" in question.note and question.note not in prompt
     assert all(not m.note for m in messages if m.id != question.id)
@@ -598,7 +599,7 @@ def trail(chat, session):
 
 
 async def squad(chat, session, text, *targets, name="engineering"):
-    chat.send(session.id, text, list(targets), {}, squad=name)
+    chat.send(session.id, text, list(targets), {}, squad=name, saving="balanced")
     await chat.wait(session.id)
     return chat.store.messages(session.id)
 
@@ -1052,3 +1053,178 @@ async def test_web_search_is_on_only_when_asked(chat, clis, tmp_path):
     await chat.wait(session.id)
     tools = clis("claude")[-1]["args"]
     assert "Read,Glob,Grep,WebSearch" in tools and "WebFetch" not in " ".join(tools)  # a page cannot ask for project files
+
+
+async def test_another_ai_steps_in_at_a_limit_only_when_allowed(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "QUOTA", ["claude"], {})
+    await chat.wait(session.id)
+    failed = chat.store.messages(session.id)[-1]
+    assert failed.error and failed.kind == "limit" and not clis("codex")
+    chat.retry(session.id, "gpt")  # the user's own choice, without asking the question again
+    await chat.wait(session.id)
+    messages = chat.store.messages(session.id)
+    assert messages[-1].author == "gpt" and not messages[-1].error and sum(m.author == "user" for m in messages) == 1
+    with pytest.raises(WorkspaceError):
+        chat.retry(chat.store.create_session().id, "gpt")
+    chat.send(session.id, "QUOTA nữa", ["claude"], {}, backup=True)
+    await chat.wait(session.id)
+    last = chat.store.messages(session.id)[-1]
+    assert last.author == "gpt" and not last.error and "Claude hết lượt nên GPT" in last.note
+
+
+async def test_squad_goes_on_with_another_ai_at_a_limit(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "QUOTA viết bài", ["claude"], {}, squad="general", backup=True)
+    await chat.wait(session.id)
+    run, last = chat.runs.latest(session.id), chat.store.messages(session.id)[-1]
+    assert run.status == "done" and run.agents[0] == "gpt" and "Claude hết lượt nên GPT làm thay" in last.note
+    chat.send(session.id, "QUOTA viết bài", ["claude"], {}, squad="general")
+    await chat.wait(session.id)
+    assert chat.store.messages(session.id)[-1].kind == "limit" and chat.runs.latest(session.id).status == "failed"
+    chat.retry(session.id, "gemini")
+    await chat.wait(session.id)
+    assert chat.runs.latest(session.id).status == "done"
+
+
+async def test_the_same_tool_call_is_not_repeated_for_ever(chat, clis, tmp_path):
+    from backend.app.tools.connectors import Place
+    session = chat.store.create_session()
+    kept, done, asked = [], {}, [("calculate", {"steps": "1+1"})]
+    results = [(await chat._use_tools(session, "gpt", asked, Place(), lambda *a, **k: None, kept, done))[0] for _ in range(3)]
+    assert "result" in results[0] and "result" in results[1] and "2 lần" in results[2]["error"]
+
+
+def test_newer_api_paths(clis, monkeypatch):
+    from backend.app.chat import decide
+
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        path = f"/api/chat/sessions/{client.post('/api/chat/sessions').json()['id']}"
+
+        def send(**body):
+            assert client.post(path + "/messages", json={"targets": ["claude"], **body}).status_code == 202
+            return settle()
+
+        def settle():
+            for _ in range(200):
+                view = client.get(path).json()
+                if view["run"]["status"] != "running":
+                    return view
+                time.sleep(0.05)
+            raise AssertionError("still running")
+
+        assert send(text="QUOTA")["messages"][-1]["kind"] == "limit"
+        assert client.post(path + "/retry", json={"provider": "gpt"}).status_code == 202
+        view = settle()
+        assert view["messages"][-1]["author"] == "gpt"
+        last = view["messages"][-1]["id"]
+        assert [m["id"] for m in client.get(path, params={"since": last}).json()["messages"]] == [last]
+        assert client.get(f"{path}/messages/{last}/file", params={"kind": "pdf"}).content[:4] == b"%PDF"
+        assert client.get(f"{path}/messages/{last}/file", params={"kind": "docx"}).content[:2] == b"PK"
+        assert client.get(f"{path}/messages/{last}/file", params={"kind": "exe"}).status_code == 422
+        assert client.get(f"{path}/messages/999999/file", params={"kind": "pdf"}).status_code == 404
+        assert client.post(path + "/retry", json={"provider": "gemini"}).status_code == 202  # the error is still in this exchange
+        settle()
+        assert send(text="QUOTA", backup=True)["messages"][-1]["author"] == "gpt"
+        assert {u["provider"]: u["cache"] for u in client.get("/api/chat/usage").json()}["gemini"] is None
+        assert len(client.get("/api/chat/templates").json()["fields"]) >= 8
+
+        assert client.put(path + "/work", json={"goal": "Mở quán", "constraints": ["Không vay"]}).status_code == 204
+        assert client.get(path).json()["work"]["constraints"] == ["Không vay"]
+        assert client.put(path + "/work", json={"steps": [{"text": "x", "status": "sai"}]}).status_code == 422
+        plan = {"text": "Tin tuần", "targets": ["claude"], "days": [0], "time": "08:00", "web": True, "backup": True}
+        made = client.post(path + "/schedules", json=plan).json()[0]
+        assert made["plan"]["backup"] and client.post(path + "/schedules", json={**plan, "days": []}).status_code == 422
+        assert not client.patch(f"/api/chat/schedules/{made['id']}", json={"enabled": False}).json()[0]["enabled"]
+        assert client.delete(f"/api/chat/schedules/{made['id']}").json() == []
+
+        async def check(key):
+            if key != "good-" * 5:
+                raise decide.DecideError("Jev không nhận khóa này.")
+        monkeypatch.setattr(decide, "check", check)
+        assert client.put("/api/chat/connectors/jev", json={"key": "bad-" * 6}).status_code == 409
+        assert not client.get("/api/chat/connectors").json()["jev"]
+        assert client.put("/api/chat/connectors/jev", json={"key": "good-" * 5}).status_code == 204
+        assert client.get("/api/chat/connectors").json()["jev"]
+        assert client.delete("/api/chat/connectors/jev").status_code == 204 and not client.get("/api/chat/connectors").json()["jev"]
+        assert client.delete(path).status_code == 204
+
+
+async def test_the_chat_gives_files_without_a_project(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    call = json.dumps({"name": "../bao gia.docx", "text": "# Báo giá\nMười triệu"}, ensure_ascii=False)
+    (tmp_path / "tool.txt").write_text(f'<tool name="file_make">{call}</tool>', encoding="utf-8")
+    chat.send(session.id, "TOOL xuất Word", ["claude"], {})
+    await chat.wait(session.id)
+    reply = chat.store.messages(session.id)[-1]
+    assert not reply.error and [f[13:] for f in reply.files] == ["bao gia.docx"]
+    assert chat.attachments.path(session.id, reply.files[0]).read_bytes()[:2] == b"PK"
+    assert "file_make" in clis("claude")[0]["prompt"]
+
+
+async def test_a_file_needs_the_right_content(chat, clis):
+    from backend.app.tools.connectors import Place, ToolError, call
+    with pytest.raises(ToolError):
+        await call("file_make", {"name": "a.docx", "text": "x"}, Place())
+    place = Place(save=lambda name, data: name)
+    for wrong in ({"name": "a.exe", "text": "x"}, {"name": "a.xlsx", "text": "x"}, {"name": "a.pdf"}):
+        with pytest.raises(ToolError):
+            await call("file_make", wrong, place)
+    await call("file_make", {"name": "a.xlsx", "rows": [["Tên", "Giá"], ["Trà", 20000]]}, place)
+    await call("file_make", {"name": "a.pptx", "slides": [{"title": "Một", "bullets": ["hai"]}]}, place)
+    assert place.made == ["a.xlsx", "a.pptx"]
+
+
+async def test_the_next_ai_reads_the_work_log(chat, clis, tmp_path):
+    session = chat.store.create_session()
+    log = json.dumps({"goal": "Mở quán", "steps": [{"text": "Tìm chỗ", "status": "done"}], "next": "Gọi chủ nhà"}, ensure_ascii=False)
+    chat.send(session.id, f"ECHO Xong bước một. <work>{log}</work>", ["claude"], {})
+    await chat.wait(session.id)
+    messages = chat.store.messages(session.id)
+    assert messages[-1].text == "Xong bước một." and chat.work.get(session.id).next == "Gọi chủ nhà"
+    chat.send(session.id, "Làm tiếp", ["gpt"], {})
+    await chat.wait(session.id)
+    prompt = clis("codex")[-1]["prompt"]
+    assert "Next action: Gọi chủ nhà" in prompt and "[done] Tìm chỗ" in prompt
+    (tmp_path / "tool.txt").write_text('<tool name="calculate">{"steps": "2*21"}</tool>', encoding="utf-8")
+    chat.send(session.id, "TOOL tính", ["claude"], {})
+    await chat.wait(session.id)
+    assert chat.work.get(session.id).results[-1].tool == "calculate" and "42" in chat.work.get(session.id).results[-1].result
+    await chat.rewind(session.id, messages[0].id)
+    assert chat.work.get(session.id).empty
+
+
+async def test_levels_of_saving(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path, git=True))
+    for level, effort in (("save", "medium"), ("balanced", None), ("deep", "high")):
+        for name in ("claude", "gpt"):
+            chat.send(session.id, "chào", [name], {}, saving=level)
+            await chat.wait(session.id)
+        claude, gpt = clis("claude")[-1]["args"], clis("codex")[-1]["args"]
+        assert (claude[claude.index("--effort") + 1] if "--effort" in claude else None) == effort
+        assert (f'model_reasoning_effort="{effort}"' in gpt) == (effort is not None)
+    plain = chat.store.create_session()
+    chat.send(plain.id, "chào", ["claude"], {"claude": "haiku"})
+    await chat.wait(plain.id)
+    assert "--effort" not in clis("claude")[-1]["args"]
+
+
+async def test_saving_sends_approved_work_without_another_run(chat, clis):
+    session = chat.store.create_session()
+    chat.send(session.id, "Viết bài", ["claude"], {}, squad="general")
+    await chat.wait(session.id)
+    assert len(clis("claude")) == 4 and chat.store.messages(session.id)[-1].text.startswith("bản 1")
+    assert chat.runs.latest(session.id).status == "done"
+    history = [c["prompt"] for c in clis("claude")]
+    assert "# WORK LOG" in history[2] and "# WORK LOG" not in history[1]
+
+
+async def test_only_tools_for_files_that_are_there_are_described(chat, clis, tmp_path):
+    folder = project(tmp_path, git=True)
+    session = opened(chat, folder)
+    await ask(chat, session, "chào", "claude")
+    assert "word_write" in clis("claude")[-1]["prompt"] and "pdf_read" not in clis("claude")[-1]["prompt"]
+    (folder / "a.pdf").write_bytes(b"%PDF")
+    await ask(chat, session, "chào", "claude")
+    prompt = clis("claude")[-1]["prompt"]
+    assert "pdf_read" in prompt and "docs_search" in prompt and "excel_chart" not in prompt

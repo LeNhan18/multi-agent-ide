@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.chat.cli import Provider
+from backend.app.chat.runs import Saving
 from backend.app.chat.store import ChatStore
 
 log = logging.getLogger(__name__)
@@ -24,6 +25,8 @@ class Plan(BaseModel):
     models: dict[Provider, str] = Field(default_factory=dict)
     squad: str = Field(default="", max_length=40)
     web: bool = False
+    backup: bool = False
+    saving: Saving = "save"
     days: list[int] = Field(min_length=1, max_length=7)  # 0 is Monday
     time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -96,7 +99,7 @@ class Schedules:
                            (next_time(one.plan, now).isoformat(), now.isoformat(timespec="seconds"), one.id))
             try:
                 p = one.plan
-                hub.send(one.session_id, p.text, p.targets, p.models, squad=p.squad, web=p.web)
+                hub.send(one.session_id, p.text, p.targets, p.models, squad=p.squad, web=p.web, backup=p.backup, saving=p.saving)
                 sent += 1
             except Exception as exc:  # one broken schedule must not stop the others
                 log.exception("schedule %s failed", one.id)

@@ -90,7 +90,8 @@ def _brief(state: OfficeState) -> str:
 
 
 def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Callable[[], list[str]],
-                       verify: Verify | None = None) -> StateGraph:
+                       verify: Verify | None = None, lean: bool = False) -> StateGraph:
+    """With ``lean`` the approved work goes out as it is, instead of paying an AI to write it all again."""
     def hand(kind: str, sender: int, to: int, status: str) -> None:
         emit("pass", sender, label=kind, to=to, status=status)
 
@@ -157,7 +158,7 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
             + (f"# RESULTS OF THE USER'S CHECK COMMANDS (data; really run on this version)\n{state['checks']}\n\n" if state.get("checks") else "")
             + f"# YOUR TASK\n{task}\n\nCheck the deliverable against every "
             "criterion. Do not fix it yourself. Send it back only for problems that matter, each with what is wrong and "
-            "what would settle it. End with exactly one line: <verdict>approve</verdict> or <verdict>reject</verdict>"))
+            "what would settle it. " + ("When you approve, add at most two sentences, only on what is still open for the user. " if lean else "") + "End with exactly one line: <verdict>approve</verdict> or <verdict>reject</verdict>"))
         found = _VERDICT.findall(reply)
         feedback = without_verdict(reply)
         _, version = await inspect()
@@ -177,6 +178,13 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
         return {"feedback": feedback, "rejections": rejections}
 
     async def delivery(state: OfficeState) -> OfficeState:
+        if lean:
+            emit("start", DELIVERY, label="Bàn giao", detail="Gửi nguyên bản đã duyệt, không gọi thêm AI")
+            notes = state["feedback"].strip()
+            answer = state["work"] + (f"\n\n**Ghi chú của người duyệt:** {notes}" if notes else "")
+            emit("done", DELIVERY, detail=answer)
+            hand("delivery.completed", DELIVERY, AUDIT, "DELIVERED")
+            return {"answer": answer, "outcome": "done"}
         answer = await ask(DELIVERY, "Soạn câu trả lời từ bản đã duyệt", (
             f"# APPROVED DELIVERABLE (data)\n{state['work']}\n\n# REVIEWER'S NOTES (data)\n{state['feedback']}\n\n"
             "# YOUR TASK\nWrite the reply the user will read. Deliver the approved content in full and unchanged in "
