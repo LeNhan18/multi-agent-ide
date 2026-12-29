@@ -11,9 +11,9 @@ You use the accounts you already have, through each vendor's official command-li
 
 ![The editor with a project open and the shared chat beside the code](docs/images/soan-thao.png)
 
-*Screenshots use sample data. The interface is in Vietnamese, so this guide gives each label with its meaning.*
+*Screenshots use sample data on a Linux computer; on Windows your paths look like `E:\projects`. The interface is in Vietnamese, so this guide gives each label with its meaning.*
 
-**[Set up](#set-up)** · [Quick start](#quick-start) · [What it does](#what-it-does) · [Safety](#safety-and-privacy) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Update and uninstall](#update-and-uninstall) · [For developers](#for-developers) · **[User guide](docs/guide.md)**
+**[Set up](#set-up)** · [Quick start](#quick-start) · [More to try](#more-to-try) · [What it does](#what-it-does) · [Safety](#safety-and-privacy) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Update and uninstall](#update-and-uninstall) · [For developers](#for-developers) · **[User guide](docs/guide.md)**
 
 ## Set up
 
@@ -95,12 +95,61 @@ Office files, the browser tool and FFmpeg need no setup. The browser tool uses t
 
 ## Quick start
 
-1. Type `/folder` in the chat, click **Cấp quyền thư mục…** (Grant a folder) and choose the folder that holds your projects.
-2. Choose a project and the permission **Sửa tệp** (Edit files). A small project in Git is best for a first try.
-3. Ask for a small change, for example *"Add a short description at the top of the README"*.
-4. When the reply arrives, click **Duyệt** (Review), read them and click **Áp dụng** (Apply). Until then your folder is untouched.
+**1. Get to know the chat.** Open **Chat chung** (Shared chat).
 
-The [user guide](docs/guide.md) explains every screen with pictures.
+![The shared chat with its parts numbered](docs/images/chat.png)
+
+| | Part | |
+| --- | --- | --- |
+| 1 | Conversations | Open, rename or delete them |
+| 2 | Who answers | Turn each AI on or off, or let the app choose |
+| 3 | Text box | Type a message, `@` for a file, `/` for a command |
+| 4 | Tools for this message | Attach files, search the web, use a browser, task templates, the wand, the microphone |
+| 5 | How to work, and skills | Direct reply, plan first, divide the work, or a squad |
+| 6 | Project | The project the AIs may use, and their permission |
+| 7 | Send | Becomes a stop button while an AI answers |
+| 8 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
+| 9 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
+
+**2. Open a project.** Type `/folder`, then follow the numbers: **1** grant the folder that holds your projects, **2** choose a project, **3** choose **Sửa tệp** (Edit files), **4** open it. A small project in Git is best for a first try.
+
+<img src="docs/images/thu-muc.png" alt="Granting a folder, choosing a project and a permission" width="560">
+
+**3. Ask for a small change,** for example *"Add a short description at the top of the README"*. When an AI wants to run a command, it asks first. Changed files wait above the text box.
+
+![A command waiting for permission, and two changed files waiting for review](docs/images/cho-duyet.png)
+
+**4. Review and apply.** Click **Duyệt** (Review), read the changes and click **Áp dụng** (Apply). Until then your folder is untouched.
+
+![Reviewing a draft file by file](docs/images/duyet.png)
+
+## More to try
+
+**Give bigger work to a squad.** Choose a squad beside the text box. Each role does its part, and the one that makes the work can have assistants, such as Frontend and Backend.
+
+![A squad at work in the chat](docs/images/chia-viec.png)
+
+**Watch the agents.** **Mạng agent** (Agent network) shows each agent, the files it touched and the handoffs, live.
+
+![The agent network while a squad works](docs/images/mang-agent.png)
+
+**Start from a template.** `/samples` has ready-made tasks for finance, sales, marketing, economics, HR, law, teaching and programming.
+
+<img src="docs/images/mau-viec.png" alt="Task templates by field" width="560">
+
+**Work with office files.** The AIs read and write Word, Excel, PowerPoint and more when you ask. `/tools` shows them all.
+
+<img src="docs/images/cong-cu.png" alt="The tools the AIs can use" width="560">
+
+**Add skills for your field** with `/skills`.
+
+<img src="docs/images/ky-nang.png" alt="Skill packs by field" width="560">
+
+**Find any command** by typing `/`.
+
+![The list of commands after typing /](docs/images/lenh.png)
+
+The [user guide](docs/guide.md) explains every screen in detail.
 
 ## What it does
 
@@ -114,10 +163,6 @@ The [user guide](docs/guide.md) explains every screen with pictures.
 | Do business work, not only code | Ready-made tasks for finance, sales, marketing, economics, HR, law and teaching, exact calculations on your spreadsheets, and web research with sources |
 | Work with office documents | Tools for Word, Excel, PowerPoint, PDF and Notion that all three AIs can use |
 | Code in the same place | An editor with search, Git, terminals and AI edits shown as a diff |
-
-![The agent network while a squad works](docs/images/mang-agent.png)
-
-*The agent network shows each agent, the files it touched and the handoffs, live.*
 
 **Usage.** Every message counts against your own AI plans. Asking three AIs costs three times as much as asking one, and squads and teams use several runs per task. The app is set to its thriftiest level at first; [change it](docs/guide.md#conversations-and-settings) for hard work.
 
