@@ -284,9 +284,9 @@ Click an agent to read its task, its steps and its result. Drag the timeline to 
 
 - Add an entry yourself, or say *"remember that…"*. The reply lists every entry an AI added, changed or removed.
 - **Pin** what must always apply, such as how you like answers. Up to 30 entries can be pinned.
-- With more than 40 entries, each message sends the pinned ones, the newest ones and those that match your question.
+- While the entries are short in all (under 6,000 characters), every message carries them all. Above that it carries the pinned ones, the 10 newest and those that match your question.
 
-Do not store passwords or keys in it.
+Do not store passwords or keys in it. The README explains [the five parts of the memory and where each is stored](../README.md#memory).
 
 The Claude and Codex CLIs can use the same memory outside AI Office. See the [developer guide](developer.md#shared-chat).
 
@@ -296,7 +296,7 @@ A **skill** is a set of instructions for one kind of work, such as writing ads o
 
 <img src="images/ky-nang.png" alt="Skill packs by field" width="560">
 
-- Type `/skills` and install a pack for your field with **Tải gói** (Get the pack): finance, marketing, sales, legal, data, people and operations, product, programming, web and Python, building AI, supply chain, or startups. The last four come from [ECC](https://github.com/affaan-m/ecc) (MIT). Or enter a public GitHub repository that has `SKILL.md` files.
+- Type `/skills` and install a pack for your field with **Tải gói** (Get the pack): finance, marketing, sales, legal, data, people and operations, product, programming, web and Python, building AI, supply chain, or startups. The last four come from [ECC](https://github.com/affaan-m/ecc) (MIT). The README [lists every skill](../README.md#skills). Or enter a public GitHub repository that has `SKILL.md` files.
 - With **Tự chọn kỹ năng** (Choose skills automatically), the AI sees the names of your skills and opens one itself when it fits. Most messages cost nothing extra.
 - Choose **Không dùng kỹ năng** (No skills) to avoid that, or pick one skill by hand.
 
