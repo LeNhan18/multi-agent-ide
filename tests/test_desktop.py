@@ -38,6 +38,16 @@ def test_one_app_and_never_a_yes_in_the_users_name(freefall):
             desktop.work(app, "x", "own")
 
 
+def test_the_consent_window_shares_one_app_and_leaves_the_answer_to_the_user(monkeypatch):
+    opened = []
+    monkeypatch.setattr(desktop, "client", lambda: "freefall")
+    monkeypatch.setattr(desktop.sys, "platform", "win32")
+    monkeypatch.setattr(desktop.subprocess, "CREATE_NEW_CONSOLE", 16, raising=False)
+    monkeypatch.setattr(desktop.subprocess, "Popen", lambda command, **k: opened.append(command))
+    desktop.ask_consent("chatgpt")
+    assert opened[0][opened[0].index("--private") + 1] == "notepad" and "--yes" not in opened[0]  # without it the whole screen goes out
+
+
 @pytest.mark.parametrize(("code", "err", "says", "sure"), [
     (1, "error: no screen sent: this run needs an answer (no terminal). Run it in a terminal, or add --yes", "Mở cửa sổ đồng ý", True),
     (3, "error: another Freefall", "đang mở sẵn", True), (1, "error: missing_key: OPENROUTER_API_KEY", "chưa có model", True),

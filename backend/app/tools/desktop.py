@@ -48,7 +48,9 @@ def ask_consent(plan: str) -> None:
     """Open Freefall in a window where the user reads who receives the screen and answers. Nothing is clicked there."""
     if not (program := client()):
         raise DesktopError("Chưa cài Freefall.")
-    command = [program, "--mode", "dry-run", "--text", "say hello"]
+    # A run shows its app to the model as soon as the user accepts, and the whole screen when none is named. So name one:
+    # Freefall opens Notepad itself when it is closed.
+    command = [program, "--mode", "background", "--private", "notepad", "--seconds", "60", "--text", "say hello"]
     if sys.platform == "win32":
         # cmd /k keeps the window open, so the answer or an error can be read
         subprocess.Popen(["cmd", "/k", *command], env=_environment(plan), creationflags=subprocess.CREATE_NEW_CONSOLE)

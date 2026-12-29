@@ -13,7 +13,7 @@ You use the accounts you already have, through each vendor's official command-li
 
 *Screenshots use sample data on a Linux computer; on Windows your paths look like `E:\projects`. The interface is in Vietnamese, so this guide gives each label with its meaning.*
 
-**[Set up](#set-up)** · [Quick start](#quick-start) · [More to try](#more-to-try) · [Skills](#skills) · [Memory](#memory) · [What it does](#what-it-does) · [Safety](#safety-and-privacy) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Update and uninstall](#update-and-uninstall) · [For developers](#for-developers) · **[User guide](docs/guide.md)**
+**[Set up](#set-up)** · [Quick start](#quick-start) · [More to try](#more-to-try) · [Freefall](#freefall-let-an-ai-use-a-desktop-app) · [Skills](#skills) · [Memory](#memory) · [What it does](#what-it-does) · [Safety](#safety-and-privacy) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Update and uninstall](#update-and-uninstall) · [For developers](#for-developers) · **[User guide](docs/guide.md)**
 
 ## Set up
 
@@ -89,7 +89,7 @@ None of these is needed to start.
 | --- | --- |
 | **Notion** | [Paste a Notion key](docs/guide.md#word-excel-powerpoint-pdf-and-notion) |
 | **Skills** for your field | Type `/skills` in the chat and choose a [pack](#skills) |
-| **Freefall**, to let an AI click and type in a desktop app (preview) | [Install and turn it on](docs/guide.md#web-browser-apps-and-media) |
+| **Freefall**, to let an AI click and type in a desktop app (preview) | [Set it up and use it](#freefall-let-an-ai-use-a-desktop-app) |
 
 Office files, the browser tool and FFmpeg need no setup. The browser tool uses the Edge or Chrome you already have.
 
@@ -146,6 +146,37 @@ Office files, the browser tool and FFmpeg need no setup. The browser tool uses t
 ![The list of commands after typing /](docs/images/lenh.png)
 
 The [user guide](docs/guide.md) explains every screen in detail.
+
+## Freefall: let an AI use a desktop app
+
+[Freefall](https://github.com/walidboulanouar/freefall) is a separate open source program that sees one app on your computer and clicks and types in it. Use it for what the other tools cannot do. For Word, Excel and PowerPoint files, just ask in the chat: that is faster, costs fewer tokens and does not need Freefall. **Its Windows version is a preview.**
+
+**Set it up once**
+
+1. Download `Freefall-windows-x64.msi` from the [official releases](https://github.com/walidboulanouar/freefall/releases/latest) and install it. It is not signed, so Windows warns you.
+2. In the chat, type `/tools`, scroll to **Freefall** and choose a model. **Dùng gói ChatGPT qua Codex** (Use the ChatGPT plan) needs no key, only that GPT is signed in under **Kết nối**. Click **Bật** (Turn on).
+3. Click **Mở cửa sổ đồng ý** (Open the consent window). A command window names who receives the pictures. Press Enter to accept, or type `n` and Enter to refuse. Freefall then says hello once, seeing only Notepad. Close the window when it is done.
+
+**Use it**
+
+1. Open the app you want used. Notepad, Calculator, Settings and File Explorer open by themselves.
+2. Ask in the chat, naming the app and what to do:
+   - *"Use Freefall to type 'Hello' in Notepad"*
+   - *"Use Freefall in Calculator to work out 125 × 48"*
+3. A card shows the app and the task. Click **Cho phép** (Allow), or **Không** (No).
+4. Wait for the result in the chat; a task may take up to 10 minutes. It works in the background without moving your mouse. **Press Esc twice to stop it.**
+
+**What to know**
+
+| | |
+| --- | --- |
+| **It sees** | Only the windows of the app on the card. Those pictures go to the model you chose, so close private content in that app first |
+| **It refuses** | Steps that send, delete, pay or sign in |
+| **It cannot** | Use shortcuts such as Ctrl+C, or work across several apps in one task |
+| **App not found** | Use the name of its program: in Task Manager, right-click the app → **Go to details**, for example `EXCEL.EXE` |
+| **"chưa được bạn đồng ý" (no consent yet)** | Do step 3 of the setup again, also after changing the model |
+| **"đang mở sẵn" (already open)** | Close the other Freefall window and try again |
+| **Turn it off** | `/tools` → **Freefall** → **Tắt** |
 
 ## Skills
 
