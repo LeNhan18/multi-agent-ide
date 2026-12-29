@@ -1132,12 +1132,12 @@ def test_newer_api_paths(clis, monkeypatch):
         assert client.delete(f"/api/chat/schedules/{made['id']}").json() == []
 
         async def check(key):
-            if key != "tốt":
+            if key != "good-" * 5:
                 raise decide.DecideError("Jev không nhận khóa này.")
         monkeypatch.setattr(decide, "check", check)
-        assert client.put("/api/chat/connectors/jev", json={"key": "xấu"}).status_code == 409
+        assert client.put("/api/chat/connectors/jev", json={"key": "bad-" * 6}).status_code == 409
         assert not client.get("/api/chat/connectors").json()["jev"]
-        assert client.put("/api/chat/connectors/jev", json={"key": "tốt"}).status_code == 204
+        assert client.put("/api/chat/connectors/jev", json={"key": "good-" * 5}).status_code == 204
         assert client.get("/api/chat/connectors").json()["jev"]
         assert client.delete("/api/chat/connectors/jev").status_code == 204 and not client.get("/api/chat/connectors").json()["jev"]
         assert client.delete(path).status_code == 204
