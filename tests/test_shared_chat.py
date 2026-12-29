@@ -505,7 +505,7 @@ async def test_only_listed_commands_run_and_their_output_returns(chat, clis, tmp
     session = opened(chat, project(tmp_path), "run", ["cat a.txt"])
     reply = (await ask(chat, session, "RUN", "claude"))[-1]
     (first,) = clis("claude")
-    assert "- cat a.txt" in first["prompt"] and "<run>" not in reply.text and "cho phép chạy `rm -rf x`" in reply.text
+    assert "- cat a.txt" in first["prompt"] and "<run>" not in reply.text and "xin chạy lệnh" in reply.text
     assert reply.note == "Đã chạy `cat a.txt`: thành công."
     assert not chat.store.get_session(session.id).draft
     assert [a.args["command"] for a in chat.store.actions(session.id)] == ["rm -rf x"]  # waits, was not run
@@ -740,11 +740,11 @@ def test_run_api_and_squad_names(clis):
 
 
 def test_activity_of_each_cli():
-    codex = {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}}
+    codex = {"type": "item.started", "item": {"type": "command_execution", "command": "cat a.py"}}
     changed = {"type": "item.completed", "item": {"type": "file_change", "changes": [{"path": "a.py"}, {"path": "b.py"}]}}
     agy = {"event": "step_update", "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "run_command",
                                                    "tool_info": {"parameters": {"CommandLine": "npm test"}}}}
-    assert read_activity("gpt", json.dumps(codex))[0].detail == "ls"
+    assert read_activity("gpt", json.dumps(codex))[0].detail == "a.py"
     assert [a.detail for a in read_activity("gpt", json.dumps(changed))] == ["a.py", "b.py"]
     assert read_activity("gemini", json.dumps(agy))[0].model_dump(include={"label", "detail"}) == {"label": "Chạy lệnh", "detail": "npm test"}
     for broken in ("x", "[]", '{"type":"assistant","message":null}', '{"step_update":3}', '{"item":[1]}'):

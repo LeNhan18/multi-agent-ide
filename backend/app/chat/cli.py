@@ -207,6 +207,29 @@ def _tool(name: str, arguments: object) -> Activity:
     return Activity(label=label[:80], detail=next((str(v)[:300] for k, v in values if _ARGUMENT.search(k) and v), ""))
 
 
+_SHELL = re.compile(r"""^\s*"?(?:[^"]*[\\/])?(?:powershell|pwsh|cmd|bash|zsh|sh)(?:\.exe)?"?\s+(?:-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\w+)\s+)*(?:/d\s+)?(?:/s\s+)?(?:/c|-l?c|-Command)\s+""", re.I)
+_LOOKS = (("Tìm tệp", re.compile(r"^(?:rg\s+--files|ls|dir|tree|find|fd|Get-ChildItem|gci)\b", re.I)),
+          ("Tìm trong tệp", re.compile(r"^(?:rg|grep|findstr|Select-String|sls|git\s+grep)\b", re.I)),
+          ("Đọc tệp", re.compile(r"^(?:cat|type|head|tail|nl|less|more|sed\s+-n|Get-Content|gc)\b", re.I)))
+_WORD = re.compile(r"""'([^']*)'|"([^"]*)"|(\S+)""")
+
+
+def shell_activity(command: str) -> Activity:
+    """A shell command in the words the user knows: which file is read or what is looked for, not how PowerShell was started."""
+    inner = _SHELL.sub("", command).strip()
+    if len(inner) > 1 and inner[0] == inner[-1] and inner[0] in "'\"":
+        inner = inner[1:-1].strip()
+    inner = re.sub(r"^(?:\$\w+\s*=\s*[^;]+;\s*|\[Console\][^;]+;\s*|cd\s+\S+\s*(?:&&|;)\s*)+", "", inner, flags=re.I) or inner
+    first = re.split(r"\s*(?:\||;|&&)\s*", inner, maxsplit=1)[0]
+    label = next((text for text, pattern in _LOOKS if pattern.search(first)), "")
+    if not label:
+        return Activity(label="Chạy lệnh", detail=inner[:300])
+    words = [next(filter(None, m.groups()), "") for m in _WORD.finditer(first)][1:]
+    words = [w for w in words if w and not w.startswith("-") and not re.fullmatch(r"\d+(?:,\d+)?p?|\d+", w)]
+    pick = words[0] if label == "Tìm trong tệp" and words else words[-1] if words else ""
+    return Activity(label=label, detail=("" if pick in ("--files", ".") else pick)[:300])
+
+
 def read_activity(provider: Provider, line: str) -> list[Activity]:
     """Tool uses announced by one line of a CLI's event stream."""
     event = next(iter(_json_lines(line)), {})
@@ -224,7 +247,7 @@ def read_activity(provider: Provider, line: str) -> list[Activity]:
             item = event.get("item") or {}
             kind = item.get("type")
             if event.get("type") == "item.started" and kind == "command_execution":
-                return [Activity(label="Chạy lệnh trong sandbox", detail=str(item.get("command", ""))[:300])]
+                return [shell_activity(str(item.get("command", "")))]
             if event.get("type") == "item.completed" and kind == "file_change":
                 return [Activity(label="Sửa tệp", detail=str(c.get("path", ""))[:300]) for c in item.get("changes", [])]
             if event.get("type") == "item.completed" and kind == "agent_message":

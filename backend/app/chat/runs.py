@@ -11,7 +11,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from backend.app.chat.cli import Provider
 from backend.app.chat.store import ChatStore
@@ -85,6 +85,14 @@ class Run(BaseModel):
     agents: list[str]
     status: Status
     created_at: float
+    team: list[dict] = []  # members of a team made for this request, by role number: name, goal, provider
+
+    @model_validator(mode="before")
+    @classmethod
+    def _members(cls, data: object) -> object:
+        if isinstance(data, dict) and isinstance(data.get("config"), str):
+            data = {**data, "team": json.loads(data["config"]).get("team", [])}
+        return data
 
     @field_validator("agents", mode="before")
     @classmethod
