@@ -35,7 +35,7 @@ class OfficeMcpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.rpc("tools/list", headers={})).status_code, 401)
         self.assertEqual((await self.rpc("tools/list", headers={**self.headers, "Origin": "https://evil.test"})).status_code, 403)
         self.assertEqual((await self.rpc("initialize")).json()["result"]["protocolVersion"], "2025-06-18")
-        self.assertEqual(len((await self.rpc("tools/list")).json()["result"]["tools"]), 4)
+        self.assertEqual(len((await self.rpc("tools/list")).json()["result"]["tools"]), 5)
         res = await self.rpc("tools/call", {"name": "word_read", "arguments": {"path": 123}})
         self.assertEqual(res.json()["error"]["code"], -32602)
         res = await self.rpc("tools/call", {"name": "word_write", "arguments": {"path": "t.docx", "text": "x"}})

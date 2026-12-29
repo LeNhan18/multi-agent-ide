@@ -1093,3 +1093,51 @@ async def test_the_same_tool_call_is_not_repeated_for_ever(chat, clis, tmp_path)
     kept, done, asked = [], {}, [("calculate", {"steps": "1+1"})]
     results = [(await chat._use_tools(session, "gpt", asked, Place(), lambda *a, **k: None, kept, done))[0] for _ in range(3)]
     assert "result" in results[0] and "result" in results[1] and "2 lần" in results[2]["error"]
+
+
+def test_newer_api_paths(clis, monkeypatch):
+    from backend.app.chat import decide
+
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        path = f"/api/chat/sessions/{client.post('/api/chat/sessions').json()['id']}"
+
+        def send(**body):
+            assert client.post(path + "/messages", json={"targets": ["claude"], **body}).status_code == 202
+            return settle()
+
+        def settle():
+            for _ in range(200):
+                view = client.get(path).json()
+                if view["run"]["status"] != "running":
+                    return view
+                time.sleep(0.05)
+            raise AssertionError("still running")
+
+        assert send(text="QUOTA")["messages"][-1]["kind"] == "limit"
+        assert client.post(path + "/retry", json={"provider": "gpt"}).status_code == 202
+        view = settle()
+        assert view["messages"][-1]["author"] == "gpt"
+        last = view["messages"][-1]["id"]
+        assert [m["id"] for m in client.get(path, params={"since": last}).json()["messages"]] == [last]
+        assert client.post(path + "/retry", json={"provider": "gemini"}).status_code == 202  # the error is still in this exchange
+        settle()
+        assert send(text="QUOTA", backup=True)["messages"][-1]["author"] == "gpt"
+        assert {u["provider"]: u["cache"] for u in client.get("/api/chat/usage").json()}["gemini"] is None
+        assert len(client.get("/api/chat/templates").json()["fields"]) >= 8
+
+        plan = {"text": "Tin tuần", "targets": ["claude"], "days": [0], "time": "08:00", "web": True, "backup": True}
+        made = client.post(path + "/schedules", json=plan).json()[0]
+        assert made["plan"]["backup"] and client.post(path + "/schedules", json={**plan, "days": []}).status_code == 422
+        assert not client.patch(f"/api/chat/schedules/{made['id']}", json={"enabled": False}).json()[0]["enabled"]
+        assert client.delete(f"/api/chat/schedules/{made['id']}").json() == []
+
+        async def check(key):
+            if key != "tốt":
+                raise decide.DecideError("Jev không nhận khóa này.")
+        monkeypatch.setattr(decide, "check", check)
+        assert client.put("/api/chat/connectors/jev", json={"key": "xấu"}).status_code == 409
+        assert not client.get("/api/chat/connectors").json()["jev"]
+        assert client.put("/api/chat/connectors/jev", json={"key": "tốt"}).status_code == 204
+        assert client.get("/api/chat/connectors").json()["jev"]
+        assert client.delete("/api/chat/connectors/jev").status_code == 204 and not client.get("/api/chat/connectors").json()["jev"]
+        assert client.delete(path).status_code == 204
