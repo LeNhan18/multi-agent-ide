@@ -172,6 +172,7 @@ Provider adapters are verified with mocked responses. Live provider calls and vi
 
 - `backend/app/tools/browser.py` drives the installed Edge or Chrome through Playwright, with a profile in `~/.ai-office/browser` and an event loop of its own. Pages go to the assistant as text with numbered elements. `risky()` decides what waits for the user; a waiting step is stored as a `browser_confirm` action and is pressed only while the page, the button and the filled-in values are still the same. `AI_OFFICE_BROWSER` names another program, `AI_OFFICE_BROWSER_HIDDEN=1` hides the window (used by the tests).
 - `backend/app/tools/media.py` builds FFmpeg commands from a fixed set of options. The program comes from `imageio-ffmpeg`.
+- `backend/app/tools/desktop.py` starts Freefall's own client for one task in one named app (`--mode background --private APP`). The tool is offered only when the user turned it on and the client is installed, and each call waits in `actions` for a yes. Never pass `--yes`: it would accept, in the user's name, that the screen is sent.
 - `frontend/public/shared-chat/review.js` is the review page: Monaco's diff editor over `GET` and `PUT /api/chat/sessions/{id}/draft/file`. In the Workflow Lab the chat's frame fills the window meanwhile (`ai-office:full`).
 
 ### Teams made for a request
