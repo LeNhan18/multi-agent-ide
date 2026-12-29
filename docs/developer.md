@@ -174,6 +174,10 @@ Provider adapters are verified with mocked responses. Live provider calls and vi
 - `backend/app/tools/media.py` builds FFmpeg commands from a fixed set of options. The program comes from `imageio-ffmpeg`.
 - `frontend/public/shared-chat/review.js` is the review page: Monaco's diff editor over `GET` and `PUT /api/chat/sessions/{id}/draft/file`. In the Workflow Lab the chat's frame fills the window meanwhile (`ai-office:full`).
 
+### Teams made for a request
+
+`backend/app/chat/team.py` holds the lead's, the members' and the joiner's prompts, the order of tasks, and `merge()`; `ChatHub._divided` runs them. Members edit throw-away copies of the draft. `merge()` takes over a file that only one member changed, joins changes to different lines with `git merge-file`, and hands the rest to the joiner as a diff. Members are stored in the run's config (`Run.team`); events use the member's number as role.
+
 ### MCP tools for Word, Excel, PowerPoint, PDF, Notion and Outlook
 
 The Workflow Lab and hosted Site use the same Streamable HTTP MCP gateway. The selected agent determines the tools listed and allowed by the gateway. Calls start from the **Công cụ** tab under **Công cụ & nhật ký** and require confirmation of the exact arguments. The terminal keeps the call and result in the current tab. 

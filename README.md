@@ -110,6 +110,16 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Let the app choose the AI.** **Tự chọn** (Choose for me) above the text box picks the AI and its model for each message: a fast model for easy questions, a strong one for hard work. It keeps a running talk with the same AI, spreads work over your plans and avoids an AI that has just hit its limit. The reason stands under your message. The rules run on your computer and cost no extra run. They go by words and length, so they can misjudge; click an AI to choose it yourself.
 
+**See how an answer came about.** While an AI works you see its steps: files read and changed, commands, tools and the time. Afterwards they fold into a line under the answer, with the tokens it cost. **Nhật ký bàn giao** (Handover log) in the work log lists which AI took over from which, when and why.
+
+**Have several agents share the work.** Choose **Chia việc cho nhiều agent** (Divide the work) under the text box. A lead reads the project and divides your request into two to six parts made for it, such as Frontend, Backend, API calls, Database and Tests. Up to three agents work at once, spread over the AIs you turned on, each on its own copy of the draft. The app joins the copies, and one AI checks that the parts fit and answers you. You see every agent's progress in the chat, and the whole team in the agent network. With **Tự chia việc lớn cho nhiều agent** (Divide large work by itself, on by default) the app does this for large work in a project the AIs may edit. A team costs several times the tokens of one AI.
+
+In the fixed squads the same option gives the role that makes the work, such as the programmer, **branches**: up to three assistants, for example Frontend and Backend, who work at the same time. The programmer then joins their work, and the reviewer checks it as usual.
+
+**Let it finish by itself.** Tick **Tự làm tới khi xong** (Go on until done) in the side panel. When an AI that edits files names a next step, the app sends it on, at most four times. It stops when something waits for you, when the AI asks a question, or when a round changes nothing. After code changes the app also offers to run the project's tests (`pytest` or `npm test`), at no token cost until you allow it.
+
+**Be understood.** Type a few words and click the wand under the text box: an AI writes them out as a full request, with its guesses in square brackets, for you to correct and send. This costs one short run. When an AI needs a decision from you, its answers appear as buttons.
+
 **Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
 **Let an AI use a browser.** Turn on **Trình duyệt** (Browser) under the text box for a message such as *"Compare the price of this chair in three shops"* or *"Fill in the quote form on this page"*. The AI works in a separate Edge or Chrome window that you can watch, with its own sign-ins, apart from your everyday browser. Before it presses a button that sends, buys, deletes or agrees, the chat shows the button and everything filled in, and waits for **Cho phép** (Allow). It cannot type passwords, codes or card numbers, choose files to upload, or open AI Office itself: sign in yourself in that window when needed. Every page it reads costs tokens, so turn it off when the work is done.
@@ -173,7 +183,7 @@ At first the AIs see no files except the ones you attach. Access has two steps: 
 | **Sửa tệp** (Edit files) | Edit a draft that waits for your review |
 | **Sửa tệp và chạy lệnh** (Edit and run commands) | The same, and ask to run commands from a list you write, such as `pytest -q` |
 
-With permission to edit, an AI that needs another command, for example to test its work, asks for it. The chat shows the exact command, and **Chạy** (Run) runs it in the draft and lets the AI go on with the output. **Chạy và luôn cho phép lệnh này** (Run and always allow this command) adds it to your list. Commands run with your own rights on this computer, so allow only what you understand. Nothing runs that is neither on the list nor allowed by you.
+With permission to edit, an AI that needs another command, for example to test its work, asks for it. The chat shows the exact command, and **Chạy** (Run) runs it in the draft and lets the AI go on with the output. **Luôn cho phép** (Always allow) adds it to your list. Commands run with your own rights on this computer, so allow only what you understand. Nothing runs that is neither on the list nor allowed by you.
 
 The third permission has a second list, **Lệnh tự kiểm tra** (Check commands). AI Office runs these by itself after an AI or a squad changes files. If one fails, the AI sees the output and must fix its work, at most twice for a direct reply.
 

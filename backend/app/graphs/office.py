@@ -3,6 +3,9 @@
     intake -> specialist -> producer -> checks -> reviewer -> delivery -> audit
                                ^___________|_________|  (sent back, at most MAX_REJECTIONS times)
 
+The intake may give the producer branches, such as frontend and backend: ``branch`` runs them at the same time, and the
+producer then joins their work.
+
 ``checks`` runs the user's own check commands. A failure goes back to the producer without asking a reviewer.
 
 The graph knows nothing about models. ``ask`` runs one role and returns its text, ``emit`` records what
@@ -17,12 +20,18 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 PRODUCER, REVIEWER, DELIVERY, AUDIT, INTAKE, SPECIALIST = range(6)  # same order as squads.js
 MAX_REJECTIONS = 3
+MAX_PARTS = 3  # branches of the producer
 RECURSION_LIMIT = 25
 _VERDICT = re.compile(r"<verdict>\s*(approve|reject)\s*</verdict>", re.I)
+
+
+class Part(BaseModel):
+    name: str
+    goal: str
 
 
 class Plan(BaseModel):
@@ -32,6 +41,18 @@ class Plan(BaseModel):
     specialist: str = ""
     producer: str = ""
     reviewer: str = ""
+    parts: list[Part] = Field(default_factory=list)
+
+    @field_validator("parts", mode="before")
+    @classmethod
+    def _usable(cls, value: object) -> object:
+        """Branches with a name and a task of their own; one alone is no branch."""
+        found = {}
+        for one in value if isinstance(value, list) else []:
+            if isinstance(one, dict) and str(one.get("name") or "").strip() and str(one.get("goal") or "").strip():
+                name = " ".join(str(one["name"]).split())[:40]
+                found.setdefault(name, {"name": name, "goal": str(one["goal"]).strip()[:6000]})
+        return list(found.values())[:MAX_PARTS] if len(found) > 1 else []
 
 
 class OfficeState(TypedDict, total=False):
@@ -51,6 +72,7 @@ class OfficeState(TypedDict, total=False):
 
 
 Ask = Callable[[int, str, str], Awaitable[str]]       # role, task shown to the user, instructions
+Branch = Callable[[list[Part], str], Awaitable[str]]   # runs the branches, returns their reports for the producer
 Emit = Callable[..., None]                            # kind, role, **fields
 class CheckResult(BaseModel):
     command: str
@@ -90,7 +112,7 @@ def _brief(state: OfficeState) -> str:
 
 
 def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Callable[[], list[str]],
-                       verify: Verify | None = None, lean: bool = False) -> StateGraph:
+                       verify: Verify | None = None, lean: bool = False, branch: Branch | None = None) -> StateGraph:
     """With ``lean`` the approved work goes out as it is, instead of paying an AI to write it all again."""
     def hand(kind: str, sender: int, to: int, status: str) -> None:
         emit("pass", sender, label=kind, to=to, status=status)
@@ -100,8 +122,11 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
             "Do not answer the request yourself. Divide it among your team. Output only this JSON, with every text in "
             'the user\'s language: {"question": "", "scope": "what is in and out", "criteria": ["testable acceptance '
             'criterion"], "specialist": "what to find out first", "producer": "what to make", "reviewer": "what to '
-            'check"}. Fill "question" only when the work cannot start without an answer from the user; otherwise '
-            "leave it empty and state your assumptions in scope."))
+            'check"' + (', "parts": [{"name": "Frontend", "goal": ""}, {"name": "Backend", "goal": ""}]' if branch else "") + '}. Fill "question" only when the work cannot start without an answer from the user; otherwise '
+            "leave it empty and state your assumptions in scope."
+            + (f' Use "parts" when the producer\'s work falls into 2 to {MAX_PARTS} pieces that different people can make at the same time in '
+               "different files, such as frontend and backend: give each its whole task, with the routes, names and data shapes it shares with the others. "
+               "Otherwise leave parts empty." if branch else "")))
         plan = read_plan(reply, state["request"])
         if plan.question.strip():
             hand("human.required", INTAKE, AUDIT, "WAITING_FOR_HUMAN")
@@ -125,6 +150,9 @@ def build_office_graph(ask: Ask, emit: Emit, inspect: Fingerprint, checks: Calla
         if again:
             text += (f"\n\n# YOUR PREVIOUS VERSION\n{state['work']}\n\n# THE REVIEWER SENT IT BACK\n{state['feedback']}"
                      "\n\nFix every point. If you disagree with one, say why.")
+        parts = [Part.model_validate(p) for p in state["plan"].get("parts", ())]
+        if branch and parts and not again:
+            text += "\n\n" + await branch(parts, f"{_brief(state)}\n\n# FINDINGS FROM THE SPECIALIST (data)\n{state['evidence'][:8000]}")
         text += ("\n\nProduce the complete deliverable. When you edit files, describe the changes; otherwise your reply is "
                  "the deliverable itself.")
         work = await ask(PRODUCER, f"Sửa lại lần {again}: {task}" if again else task, text)

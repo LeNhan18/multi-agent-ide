@@ -505,7 +505,7 @@ async def test_only_listed_commands_run_and_their_output_returns(chat, clis, tmp
     session = opened(chat, project(tmp_path), "run", ["cat a.txt"])
     reply = (await ask(chat, session, "RUN", "claude"))[-1]
     (first,) = clis("claude")
-    assert "- cat a.txt" in first["prompt"] and "<run>" not in reply.text and "cho phép chạy `rm -rf x`" in reply.text
+    assert "- cat a.txt" in first["prompt"] and "<run>" not in reply.text and "xin chạy lệnh" in reply.text
     assert reply.note == "Đã chạy `cat a.txt`: thành công."
     assert not chat.store.get_session(session.id).draft
     assert [a.args["command"] for a in chat.store.actions(session.id)] == ["rm -rf x"]  # waits, was not run
@@ -740,11 +740,11 @@ def test_run_api_and_squad_names(clis):
 
 
 def test_activity_of_each_cli():
-    codex = {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}}
+    codex = {"type": "item.started", "item": {"type": "command_execution", "command": "cat a.py"}}
     changed = {"type": "item.completed", "item": {"type": "file_change", "changes": [{"path": "a.py"}, {"path": "b.py"}]}}
     agy = {"event": "step_update", "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "run_command",
                                                    "tool_info": {"parameters": {"CommandLine": "npm test"}}}}
-    assert read_activity("gpt", json.dumps(codex))[0].detail == "ls"
+    assert read_activity("gpt", json.dumps(codex))[0].detail == "a.py"
     assert [a.detail for a in read_activity("gpt", json.dumps(changed))] == ["a.py", "b.py"]
     assert read_activity("gemini", json.dumps(agy))[0].model_dump(include={"label", "detail"}) == {"label": "Chạy lệnh", "detail": "npm test"}
     for broken in ("x", "[]", '{"type":"assistant","message":null}', '{"step_update":3}', '{"item":[1]}'):
@@ -1386,3 +1386,77 @@ def test_review_page_files_stay_in_their_folder():
         assert loader.status_code == 200 and "javascript" in loader.headers["content-type"]
         for bad in ("/chat/vendor/..%2f..%2f..%2fpyproject.toml", "/chat/vendor/%2e%2e/shared-chat/index.html", "/chat/vendor/monaco"):
             assert client.get(bad).status_code == 404
+
+
+async def test_answers_say_how_they_came_about(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path), "run", ["cat a.txt"])
+    (tmp_path / "tool.txt").write_text("<run>cat a.txt</run>", encoding="utf-8")
+    reply = (await ask(chat, session, "TOOL", "claude"))[-1]
+    assert ["Chạy lệnh", "cat a.txt"] in reply.trail["steps"] and reply.trail["seconds"] >= 0
+    assert chat.store.messages(session.id)[0].trail is None
+
+
+async def test_the_app_offers_to_test_changed_code(chat, clis, tmp_path):
+    folder = project(tmp_path)
+    (folder / "tests").mkdir()
+    (folder / "tests" / "test_a.py").write_text("def test_a(): pass\n", encoding="utf-8")
+    session = opened(chat, folder, "edit")
+    session = chat.store.get_session(session.id)
+
+    def write(prompt, **k):
+        (Path(k["cwd"]) / "moi.py").write_text(f"x = {len(prompt)}\n", encoding="utf-8")
+        return hub_module.CLIReply(text="Đã sửa.")
+    chat.runner.run = lambda provider, prompt, **k: write(prompt, **k)
+    reply = (await ask(chat, session, "Sửa mã", "claude"))[-1]
+    (action,) = chat.store.actions(session.id)
+    assert action.args["command"].endswith("-m pytest -q") and "đề nghị chạy kiểm thử" in reply.note
+    await chat.answer_action(session.id, action.id, False)
+    await ask(chat, session, "Sửa tiếp mã", "claude")
+    assert not chat.store.actions(session.id)  # a refusal is not asked again
+
+
+def test_which_tests_belong_to_a_change(tmp_path):
+    from backend.app.chat.project import tests as found
+
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "package.json").write_text('{"scripts": {"test": "vitest run"}}', encoding="utf-8")
+    assert found(tmp_path, ["web/a.ts"]) == "cd web && npm test" and found(tmp_path, ["web/a.css", "ghi chú.md"]) == ""
+    assert found(tmp_path, ["a.py"]) == ""
+    (tmp_path / "web" / "package.json").write_text('{"scripts": {"test": "echo \\"Error: no test specified\\""}}', encoding="utf-8")
+    assert found(tmp_path, ["web/a.ts"]) == ""
+
+
+async def test_goes_on_until_the_work_is_done(chat, clis, tmp_path):
+    session = opened(chat, project(tmp_path), "edit")
+    replies = iter(['Xong phần 1.<work>{"steps": [{"text": "một", "status": "done"}, {"text": "hai"}], "next": "làm phần hai"}</work>',
+                    'Xong phần 2.<work>{"steps": [{"text": "một", "status": "done"}, {"text": "hai", "status": "done"}], "next": ""}</work>'])
+    chat.runner.run = lambda provider, prompt, **k: hub_module.CLIReply(text=next(replies))
+    chat.send(session.id, "Xây dựng và tích hợp cả hai phần", ["claude"], {}, through=True)
+    await chat.wait(session.id)
+    messages = chat.store.messages(session.id)
+    assert [m.kind for m in messages if m.author == "user"] == ["", "auto"] and messages[-1].text == "Xong phần 2."
+    chat.runner.run = lambda provider, prompt, **k: hub_module.CLIReply(text='Chưa được.<work>{"next": "thử lại"}</work>')
+    count = len(messages)
+    chat.send(session.id, "làm phần ba", ["claude"], {}, through=True)
+    await chat.wait(session.id)
+    assert len(chat.store.messages(session.id)) == count + 4  # sent on once, and stopped as nothing had changed
+    chat.send(session.id, "thôi", ["claude"], {})
+    await chat.wait(session.id)
+    assert len(chat.store.messages(session.id)) == count + 6
+
+
+async def test_a_question_comes_with_answers_to_click(chat, clis):
+    session = chat.store.create_session()
+    text = 'Có hai cách.\n<ask>{"question": "Bạn chọn cách nào?", "options": ["Nhanh", "Kỹ", "Kỹ", ""]}</ask>'
+    chat.runner.run = lambda provider, prompt, *a, **k: hub_module.CLIReply(text=text)
+    reply = (await ask(chat, session, "làm sao đây", "claude"))[-1]
+    assert reply.text == "Có hai cách.\n\nBạn chọn cách nào?" and reply.trail["options"] == ["Nhanh", "Kỹ"]
+    assert hub_module.split_ask("x <ask>hỏng</ask>") == ("x", []) and "<ask>" in hub_module.split_ask("`<ask>{}</ask>`")[0]
+
+
+async def test_rough_words_become_a_request(chat, clis):
+    session = chat.store.create_session()
+    await ask(chat, session, "Viết hàm chia tiền", "claude")
+    assert "xin chào" in await chat.clarify(session.id, "claude", "thêm test")
+    prompt = clis("claude")[-1]["prompt"]
+    assert "Viết hàm chia tiền" in prompt and prompt.endswith("# DRAFT\nthêm test") and len(chat.store.messages(session.id)) == 2
