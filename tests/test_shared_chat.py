@@ -1275,3 +1275,15 @@ def test_rights_are_said_in_words_each_ai_can_follow(monkeypatch):
         assert 'windows.sandbox="unelevated"' in args and args[args.index("--sandbox") + 1] == "workspace-write"
     assert cli.reads_in_copy("gpt") and not cli.reads_in_copy("claude")
     assert build_args("gpt", "codex", None, "none")[-2] == "read-only"
+
+
+async def test_rights_can_change_while_a_draft_waits(chat, clis, tmp_path):
+    folder = project(tmp_path, git=True)
+    session = opened(chat, folder)
+    await ask(chat, session, "EDIT", "claude")
+    session = chat.store.get_session(session.id)
+    assert session.draft
+    chat.workspaces.set(session, Workspace(path=str(folder), access="run", commands=["ls"]))
+    assert chat.workspaces.get(chat.store.get_session(session.id)).access == "run" and chat.store.get_session(session.id).draft
+    with pytest.raises(WorkspaceError):
+        chat.workspaces.set(session, None)

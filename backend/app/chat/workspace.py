@@ -258,10 +258,13 @@ class Workspaces:
         return self._locks.setdefault(os.path.normcase(json.loads(session.workspace)["path"]), asyncio.Lock())
 
     def set(self, session: Session, workspace: Workspace | None) -> None:
-        if session.draft:
-            raise WorkspaceError("Bản nháp đang chờ duyệt. Hãy áp dụng hoặc bỏ bản nháp trước khi đổi thư mục hay quyền.")
         if workspace:
             workspace = workspace.model_copy(update={"path": check_folder(workspace.path)})
+        old = self.get(session)
+        same = workspace and old and os.path.normcase(workspace.path) == os.path.normcase(old.path)
+        if session.draft and not same:  # new rights are fine, but the draft belongs to its folder
+            raise WorkspaceError("Bản nháp đang chờ duyệt. Hãy áp dụng hoặc bỏ bản nháp trước khi đổi thư mục.")
+        if workspace:
             self.require_grant(workspace.path)
         self.store.set_workspace(session.id, workspace.model_dump_json() if workspace else "")
 

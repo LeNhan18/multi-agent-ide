@@ -166,11 +166,11 @@ const glow=(i,x,y,r,a)=>{ctx.globalAlpha=a;ctx.drawImage(halo[i],x-r,y-r,r*2,r*2
 const seen=(x,y,m=30)=>x>-m&&x<W+m&&y>-m&&y<H+m;
 const FONT='"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
 const MONO='Consolas,ui-monospace,"Cascadia Mono",Menlo,monospace';
-const MUTED='#5b6862',LINE='#d5ddd9';
+const MUTED='#596476',LINE='#d5ddd9';
 let hits=[];
 function box(x,y,w,h,r,fill,stroke,width=1,shadow=0){
  ctx.beginPath();ctx.roundRect(x,y,w,h,r);
- if(shadow){ctx.shadowColor='rgba(20,35,29,.16)';ctx.shadowBlur=shadow;ctx.shadowOffsetY=shadow*.3;}
+ if(shadow){ctx.shadowColor='rgba(16,28,60,.16)';ctx.shadowBlur=shadow;ctx.shadowOffsetY=shadow*.3;}
  ctx.fillStyle=fill;ctx.fill();ctx.shadowColor='transparent';ctx.shadowBlur=ctx.shadowOffsetY=0;
  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
 }
@@ -260,7 +260,7 @@ function mark(kind,x,y,r,color,used){
  if(kind==='run')ctx.roundRect(x-r,y-r,r*2,r*2,2);
  else if(kind==='find'){ctx.moveTo(x,y-r*1.3);ctx.lineTo(x+r*1.3,y);ctx.lineTo(x,y+r*1.3);ctx.lineTo(x-r*1.3,y);ctx.closePath();}
  else ctx.arc(x,y,r,0,TAU);
- const open=kind==='tool'||kind==='more';ctx.fillStyle=!used?'#dfe5e2':open?'#fff':color;ctx.fill();
+ const open=kind==='tool'||kind==='more';ctx.fillStyle=!used?'#dde3ec':open?'#fff':color;ctx.fill();
  if(used&&open){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();}
  if(used&&kind==='edit'){ctx.beginPath();ctx.arc(x,y,r+3,0,TAU);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();}
 }
