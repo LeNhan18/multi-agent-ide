@@ -21,8 +21,8 @@ NAMES = {"claude": "Claude", "gpt": "GPT", "gemini": "Gemini"}
 MODELS: dict[Level, dict[str, str]] = {"easy": {"claude": "haiku"}, "normal": {"claude": "sonnet"}, "hard": {"claude": "opus"}}
 _HARD = re.compile(r"\b(kien truc|refactor|tai cau truc|tich hop|bao mat|race condition|toi uu|thuat toan|debug|go loi|di chuyen|migrate|"
                    r"tu dau den cuoi|toan bo|ke hoach kinh doanh|dinh gia|mo hinh tai chinh|hop dong|chien luoc|architecture|security)\b")
-_BUILD = re.compile(r"\b(sua|viet|xay|them|lam|tao|fix|build|implement|cai dat|phan tich|so sanh|lap|nghien cuu|review|ra soat)\b")
-_FOLLOW = re.compile(r"^(lam tiep|tiep|tiep tuc|roi sao|ok|duoc|dong y|continue|go on)\b")
+_BUILD = re.compile(r"\b(sua|viet|xay|them|lam|tao|fix|build|implement|cai dat|phan tich|so sanh|lap|nghien cuu|review|ra soat|kiem thu|kiem tra|test|chay|hoan thien|trien khai)\b")
+_FOLLOW = re.compile(r"^(lam tiep|tiep|tiep tuc|roi sao|ok|duoc|dong y|xong|lam di|roi|chay di|continue|go on)\b")
 
 
 class Route(BaseModel):
@@ -37,6 +37,14 @@ def level(text: str, files: int = 0, edits: bool = False) -> Level:
     score = 2 * bool(_HARD.search(plain)) + bool(_BUILD.search(plain)) + (len(text) > 400) + (len(text) > 1500) + (files > 1)
     score += edits and bool(_BUILD.search(plain))
     return "hard" if score >= 3 else "normal" if score >= 1 else "easy"
+
+
+def grown(text: str, files: int, edits: bool, last_level: Level | None) -> Level:
+    """The level of a message within its talk: "kiểm thử đi" is as hard as what it goes on with."""
+    size = level(text, files, edits)
+    if last_level and (edits and len(text.split()) < 12 or _FOLLOW.match(fold(text))):
+        size = max(size, last_level, key=("easy", "normal", "hard").index)
+    return size
 
 
 def route(text: str, able: list[Provider], *, files: int = 0, edits: bool = False, last: Provider | None = None, last_level: Level | None = None,

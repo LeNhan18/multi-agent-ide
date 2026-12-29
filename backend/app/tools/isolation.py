@@ -392,6 +392,40 @@ class DraftManager:
             raise _file_error(exc) from exc
         return draft
 
+    def _in_draft(self, draft: Draft, rel: str) -> Path:
+        root = Path(draft.path).resolve()
+        path, parts = root / rel, Path(rel).parts
+        if not rel or Path(rel).is_absolute() or ".." in parts or ".git" in (p.lower() for p in parts) or path.is_symlink() \
+                or not path.parent.resolve().is_relative_to(root):
+            raise DraftBlockedError(f"Tệp {rel} nằm ngoài bản nháp.")
+        return path
+
+    async def sides(self, draft: Draft, rel: str) -> tuple[bytes | None, bytes | None]:
+        """One file as it was before the draft and as the draft has it. None where it does not exist."""
+        path = self._in_draft(draft, rel)
+        if draft.kind is DraftKind.GIT_WORKTREE:
+            proc = await asyncio.create_subprocess_exec("git", "cat-file", "blob", f"{draft.base_ref or 'HEAD'}:{Path(rel).as_posix()}", cwd=path.parent if path.parent.is_dir() else draft.path,
+                                                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            out = (await proc.communicate())[0]
+            before = out if proc.returncode == 0 else None
+        else:
+            source = self.root / rel
+            before = source.read_bytes() if rel in draft.snapshot and source.is_file() else None
+        try:
+            return before, await asyncio.to_thread(path.read_bytes) if path.is_file() else None
+        except OSError as exc:
+            raise _file_error(exc) from exc
+
+    async def write(self, draft: Draft, rel: str, data: bytes) -> None:
+        """Replace one existing file of the draft with the user's own version."""
+        path = self._in_draft(draft, rel)
+        if not path.is_file():
+            raise DraftBlockedError(f"Bản nháp không còn tệp {rel}.")
+        try:
+            await asyncio.to_thread(path.write_bytes, data)
+        except OSError as exc:
+            raise _file_error(exc) from exc
+
     async def restore(self, draft: Draft, files: dict[str, Path | None]) -> Draft:
         """Give the draft exactly these changes: contents by name, None for a deleted file. Returns the draft to store."""
         change, root = await self.changes(draft), Path(draft.path).resolve()

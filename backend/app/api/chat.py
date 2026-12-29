@@ -21,7 +21,7 @@ from backend.app.chat.skills import PACKS, SOURCES, SkillCatalog, SkillError
 from backend.app.chat.schedules import LIMIT, Plan, Schedule, Schedules
 from backend.app.chat.store import Action, Memory, Message, PinLimitError, Session, Skill, SkillLimitError
 from backend.app.chat.runs import Run, RunEvent, Saving, Squad, Usage, squads
-from backend.app.chat.workspace import ConflictError, DraftView, Grant, Workspace, WorkspaceError, pick_folder
+from backend.app.chat.workspace import ConflictError, DraftView, FileSides, Grant, Workspace, WorkspaceError, pick_folder
 from backend.app.chat.worklog import Work
 from backend.app.tools import connectors, notion
 from backend.app.tools.connectors import ToolError
@@ -79,6 +79,7 @@ class SwitchRequest(BaseModel):
 
 class AnswerRequest(BaseModel):
     allow: bool
+    always: bool = False  # for a command: also from now on
 
 
 class KeyRequest(BaseModel):
@@ -104,6 +105,7 @@ class SendRequest(BaseModel):
     saving: Saving = "save"  # how much the message may cost
     backup: bool = False  # another AI may step in when one has reached its limit
     web: bool = False  # the assistants may search the web
+    browser: bool = False  # an assistant may use a browser window the user watches
     plan: bool = False  # read only, and reply with a plan to approve
     targets: list[Provider] = Field(min_length=1, max_length=3)
     models: dict[Provider, str] = Field(default_factory=dict)
@@ -144,6 +146,12 @@ class CompleteRequest(BaseModel):
 class ApplyRequest(BaseModel):
     choices: dict[str, Literal["mine", "draft"]] = Field(default_factory=dict, max_length=1000)
     only: list[str] | None = Field(default=None, min_length=1, max_length=5000)  # the rest stays in the draft
+
+
+class DraftFile(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    text: str = Field(max_length=5_000_000)
+    hash: str = Field(max_length=64)
 
 
 class DropRequest(BaseModel):
@@ -189,6 +197,22 @@ def known(session_id: str, chat: ChatHub = Depends(hub)) -> Session:
 @page_router.get("/chat", include_in_schema=False)
 async def page() -> FileResponse:
     return FileResponse(PAGE, headers={"Cache-Control": "no-cache", "Content-Security-Policy": FRAME_POLICY})
+
+
+@page_router.get("/chat/review.js", include_in_schema=False)
+async def review_script() -> FileResponse:
+    return FileResponse(PAGE.with_name("review.js"), headers={"Cache-Control": "no-cache"}, media_type="text/javascript")
+
+
+@page_router.get("/chat/vendor/{name:path}", include_in_schema=False)
+async def vendor(name: str) -> FileResponse:
+    """The editor that shows changes, from this folder only."""
+    root = PAGE.parents[1] / "vendor"
+    file = (root / name).resolve()
+    if not file.is_relative_to(root.resolve()) or not file.is_file():
+        raise HTTPException(404, "Không có tệp này.")
+    kind = {".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf"}.get(file.suffix)  # Windows may call .js text/plain
+    return FileResponse(file, headers={"Cache-Control": "max-age=86400"}, media_type=kind)
 
 
 @router.get("/providers")
@@ -272,7 +296,7 @@ async def read_session(since: int = 0, session: Session = Depends(known), chat: 
 @router.post("/sessions/{session_id}/actions/{action_id}", status_code=204)
 async def answer_action(action_id: int, body: AnswerRequest, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> None:
     try:
-        await chat.answer_action(session.id, action_id, body.allow)
+        await chat.answer_action(session.id, action_id, body.allow, body.always)
     except ToolError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -489,6 +513,23 @@ async def read_draft(session: Session = Depends(idle), chat: ChatHub = Depends(h
         raise HTTPException(409, f"Không đọc được bản nháp: {exc}") from exc
 
 
+@router.get("/sessions/{session_id}/draft/file")
+async def read_draft_file(path: str, session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> FileSides:
+    try:
+        return await chat.workspaces.file(session, path)
+    except (WorkspaceError, DraftError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.put("/sessions/{session_id}/draft/file")
+async def save_draft_file(body: DraftFile, session: Session = Depends(idle), chat: ChatHub = Depends(hub)) -> FileSides:
+    try:
+        with chat.changing(session.id):
+            return await chat.workspaces.save_file(session, body.path, body.text, body.hash)
+    except (WorkspaceError, DraftError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.post("/sessions/{session_id}/draft/apply")
 async def apply_draft(body: ApplyRequest | None = None, session: Session = Depends(idle),
                       chat: ChatHub = Depends(hub)) -> dict[str, list[str]]:
@@ -529,7 +570,7 @@ async def send(body: SendRequest, session: Session = Depends(known), chat: ChatH
         raise HTTPException(422, "Tin nhắn trống.")
     try:
         return chat.send(session.id, body.text.strip(), list(dict.fromkeys(body.targets)), body.models,
-                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup, body.saving, body.auto)
+                         body.skill, list(dict.fromkeys(body.files)), body.squad, body.plan, body.web, body.backup, body.saving, body.auto, body.browser)
     except AttachmentError as exc:
         raise HTTPException(409, str(exc)) from exc
     except RuntimeError as exc:

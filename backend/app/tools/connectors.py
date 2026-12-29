@@ -16,8 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from backend.app.chat.files import MAX_FILE_BYTES
 from backend.app.chat.store import default_db_path
-from backend.app.tools import notion, office, paper, tables
+from backend.app.tools import browser, media, notion, office, paper, tables
 from backend.app.tools.library import KINDS, Library
 
 Effect = Literal["read", "draft", "outside"]
@@ -38,6 +39,8 @@ class Place:
     save: Callable[[str, bytes], str] | None = field(default=None, repr=False)  # keeps a file for the user to download
     made: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)  # guides an assistant opened
+    browser: str = ""  # the chat whose tab the browser tools use; empty when the user has not turned them on
+    asked: list[str] = field(default_factory=list)  # what now waits for the user's yes
     log: list[dict] = field(default_factory=list, repr=False)  # results worth remembering in the work log
 
     def path(self, value: str, write: bool = False) -> Path:
@@ -116,7 +119,7 @@ def needs(name: str) -> set[str]:
     return {"office_list": KINDS, "docs_search": KINDS, "word_read": office.WORD, "word_edit": office.WORD, "excel_read": office.EXCEL,
             "excel_chart": office.EXCEL, "table_describe": office.EXCEL | tables.CSV, "table_query": office.EXCEL | tables.CSV,
             "table_export": office.EXCEL | tables.CSV, "powerpoint_read": office.SLIDES, "powerpoint_edit": office.SLIDES,
-            "pdf_read": office.PDF}.get(name, set())
+            "pdf_read": office.PDF, "media_info": media.MEDIA, "media_make": media.MEDIA}.get(name, set())
 
 
 def library() -> Library:
@@ -155,7 +158,52 @@ def file_bytes(kind: str, text: str, rows: list | None = None, slides: list | No
         return path.read_bytes()
 
 
+def _window(place: Place) -> browser.Browser:
+    if not place.browser:
+        raise ToolError("Người dùng chưa bật Trình duyệt cho tin này.")
+    return browser.shared(default_db_path().with_name("browser"))
+
+
+def _shot(place: Place) -> str:
+    if place.save is None or len(place.made) >= 5:
+        raise ToolError("Không gửi thêm được ảnh trong câu trả lời này.")
+    place.made.append(place.save("trang-web.png", _window(place).shot(place.browser)))
+    return "The picture is attached to your reply for the user. You cannot see it yourself."
+
+
+def _media(place: Place, inputs: list, to: str, options: dict | None = None, subtitles: str | None = None) -> str:
+    """Into the project's draft when it may be written, otherwise as a file to download."""
+    sources, words = [place.path(str(p)) for p in inputs], place.path(subtitles) if subtitles else None
+    if words and words.suffix.lower() != ".srt":
+        raise ToolError("Phụ đề phải là tệp .srt.")
+    if place.root and place.write:
+        target = place.path(to, True)
+        if target in sources or target.exists():
+            raise ToolError("Đã có tệp tên này. Hãy đặt tên khác để giữ bản gốc.")
+        return media.make(sources, target, options, words)
+    if place.save is None or len(place.made) >= 5:
+        raise ToolError("Không gửi thêm được tệp trong câu trả lời này.")
+    with tempfile.TemporaryDirectory(prefix="ai-office-", ignore_cleanup_errors=True) as folder:
+        target = Path(folder) / Path(to.replace("\\", "/")).name
+        said = media.make(sources, target, options, words)
+        if target.stat().st_size > MAX_FILE_BYTES:
+            raise ToolError(f"{said}, nặng hơn mức gửi được trong chat là {MAX_FILE_BYTES // 1_048_576} MB. Hãy dùng size small, giảm width hoặc cắt ngắn; hoặc mở dự án với quyền Sửa tệp.")
+        place.made.append(place.save(target.name, target.read_bytes()))
+    return said + ". The user can download it under your reply."
+
+
+BROWSER_CONFIRM = "browser_confirm"  # made by the app when a step needs a yes; never offered to an assistant
 TOOLS = {t.name: t for t in (
+    Tool("browser_open", "browser", "open a page in the browser window and read it", "Mở trang", {"url": ("string", "address")},
+         lambda p, url: _window(p).open(p.browser, url)),
+    Tool("browser_do", "browser", "use the open page, several steps at once, then read it", "Thao tác trên trang",
+         {"steps": ("array", '[{"click": 3}, {"type": 5, "text": "..."}, {"choose": 7, "text": "option"}, {"key": "Enter"}, {"scroll": "down"}, {"back": 1}, {"wait": 2}]')},
+         lambda p, steps: _window(p).do(p.browser, steps)),
+    Tool("browser_read", "browser", "read the open page again, or on from a character", "Đọc trang", {"from": ("integer", "character")},
+         lambda p, **a: _window(p).read(p.browser, a.get("from", 0)), ("from",)),
+    Tool("browser_shot", "browser", "attach a picture of the page to your reply, when the user asks for one", "Chụp trang", {}, _shot),
+    Tool(BROWSER_CONFIRM, "browser", "", "Bấm trên trang web", {"chat": ("string", ""), "request": ("object", "")},
+         lambda p, chat, request: browser.shared(default_db_path().with_name("browser")).confirm(chat, request), effect="outside"),
     Tool("file_make", "chat", "make a file the user downloads right here in the chat. Use it when they ask for the answer as a file, such as Word, PDF, Excel or "
          "PowerPoint. When they want a file inside the open project, use the write tools instead", "Tạo tệp",
          {"name": ("string", "file name ending in .docx, .pdf, .xlsx, .pptx, .csv, .md, .txt or .html"),
@@ -205,6 +253,11 @@ TOOLS = {t.name: t for t in (
          lambda p, path, find, replace: office.slides_edit(p.path(path, True), find, replace), effect="draft"),
     Tool("pdf_read", "pdf", "read the text of a PDF", "Đọc PDF", {"path": PATH, "page": ("integer", "first page to read")},
          lambda p, path, page=1: office.pdf_text(p.path(path), page), ("page",)),
+    Tool("media_info", "media", "length, size and sound of a video or audio file", "Xem video, âm thanh", {"path": PATH}, lambda p, path: media.info(p.path(path)).text),
+    Tool("media_make", "media", "make a new video, sound, GIF or picture from video or audio files with FFmpeg: cut, join, crop, shrink, convert, take out the sound",
+         "Xử lý video, âm thanh", {"inputs": ("array", "paths, joined in this order"), "to": ("string", "new file: .mp4, .webm, .mov, .gif, .mp3, .wav, .m4a, or .jpg/.png for one frame"),
+                                    "options": ("object", 'any of {"start": "0:05", "end": "0:20", "crop": "9:16|1:1|4:5|16:9", "width": 1080, "speed": 1.5, "volume": 1.2, "mute": true, "size": "small|normal|high"}'),
+                                    "subtitles": ("string", "an .srt file to burn in")}, _media, ("options", "subtitles")),
     Tool("notion_search", "notion", "find Notion pages and tables by title", "Tìm trong Notion", {"query": ("string", "words of the title")}, notion.search),
     Tool("notion_read", "notion", "read a Notion page", "Đọc Notion", {"page": ("string", "id or address")}, notion.read),
     Tool("notion_rows", "notion", "read the rows of a Notion table", "Đọc bảng Notion", {"table": ("string", "id given by notion_search")}, notion.rows),
@@ -235,7 +288,7 @@ async def call(name: str, args: object, place: Place, token: str = "") -> str:
     else:
         try:
             result = await asyncio.to_thread(tool.run, place, **values)
-        except office.OfficeError as exc:
+        except (office.OfficeError, browser.BrowserError, media.MediaError) as exc:
             raise ToolError(str(exc)) from exc
         except OSError as exc:
             raise ToolError(f"Không đọc hoặc ghi được tệp ({exc.strerror or 'lỗi hệ thống'}).") from exc

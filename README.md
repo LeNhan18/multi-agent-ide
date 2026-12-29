@@ -112,6 +112,10 @@ If your default browser is Chrome, Edge, Brave, Vivaldi or Cốc Cốc, AI Offic
 
 **Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
+**Let an AI use a browser.** Turn on **Trình duyệt** (Browser) under the text box for a message such as *"Compare the price of this chair in three shops"* or *"Fill in the quote form on this page"*. The AI works in a separate Edge or Chrome window that you can watch, with its own sign-ins, apart from your everyday browser. Before it presses a button that sends, buys, deletes or agrees, the chat shows the button and everything filled in, and waits for **Cho phép** (Allow). It cannot type passwords, codes or card numbers, choose files to upload, or open AI Office itself: sign in yourself in that window when needed. Every page it reads costs tokens, so turn it off when the work is done.
+
+**Edit video and sound.** Attach a clip or open a project that holds some, then ask for example *"Cut 0:05 to 0:20, make it vertical and burn in the subtitles"*. The AIs can cut, join, crop, shrink and convert, change the speed, take out the sound, and make a GIF or a still. FFmpeg comes with the app, and the original stays as it is.
+
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
 
 **Compare answers.** When several AIs answered, click one under **So sánh và chốt một câu trả lời** (Compare and settle) and it weighs the answers and gives one.
@@ -169,7 +173,7 @@ At first the AIs see no files except the ones you attach. Access has two steps: 
 | **Sửa tệp** (Edit files) | Edit a draft that waits for your review |
 | **Sửa tệp và chạy lệnh** (Edit and run commands) | The same, and ask to run commands from a list you write, such as `pytest -q` |
 
-AI Office runs a command only when it matches a line of your list exactly.
+With permission to edit, an AI that needs another command, for example to test its work, asks for it. The chat shows the exact command, and **Chạy** (Run) runs it in the draft and lets the AI go on with the output. **Chạy và luôn cho phép lệnh này** (Run and always allow this command) adds it to your list. Commands run with your own rights on this computer, so allow only what you understand. Nothing runs that is neither on the list nor allowed by you.
 
 The third permission has a second list, **Lệnh tự kiểm tra** (Check commands). AI Office runs these by itself after an AI or a squad changes files. If one fails, the AI sees the output and must fix its work, at most twice for a direct reply.
 
@@ -179,17 +183,19 @@ Folders that hold sign-ins or settings, such as `.ssh` and `AppData`, cannot be 
 
 ## Review and apply changes
 
-The AIs always edit a **draft**, never your folder. When a draft is ready, click **Xem thay đổi** (View changes).
+The AIs always edit a **draft**, never your folder. When a draft is ready, the chat lists the changed files with their added and removed lines. Click one, or **Duyệt thay đổi** (Review changes), to see both versions side by side with colours, like in a code editor. You can also type corrections into the new version; they are saved to the draft.
 
 ![Reviewing a draft file by file](docs/images/duyet.png)
 
 | Button | What it does |
 | --- | --- |
-| **Áp dụng vào thư mục** (Apply) | Puts the ticked files into your project |
+| **Giữ** (Keep), **Bỏ đoạn này** (Drop this block) | Go through the changes block by block; `Ctrl+Z` brings a dropped block back |
+| `F7`, `Shift+F7` | Next and previous block, across files |
+| **Áp dụng** (Apply) or `Ctrl+Enter` | Puts the ticked files into your project |
 | Untick a file | Leaves that file in the draft for later |
 | **Bỏ tệp này** (Drop this file) | Removes one file's change from the draft |
 | **Nhờ AI sửa tiếp** (Ask for more work) | Goes back to the chat to continue on the same draft |
-| **Bỏ bản nháp** (Discard) | Deletes the whole draft |
+| **Bỏ hết** (Discard) | Deletes the whole draft |
 
 If you and the AI changed the same part of a file, you choose which version to keep, file by file.
 

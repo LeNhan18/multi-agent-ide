@@ -84,6 +84,11 @@ addEventListener('message',e=>{
  const note=new Notification(String(e.data.title).slice(0,80)||'AI Office',{body:String(e.data.text).slice(0,200),tag:'ai-office',renotify:true});
  note.onclick=()=>{focus();if(!chat.getClientRects().length)go('chat');note.close();};
 });
+// Reviewing changes needs the whole window, also when the chat is a column beside the code
+addEventListener('message',e=>{
+ if(e.data?.type!=='ai-office:full')return;
+ for(const chat of document.querySelectorAll('#chat-frame,#wb-ai iframe'))if(chat.src&&e.source===chat.contentWindow&&e.origin===new URL(chat.src).origin)chat.classList.toggle('full',e.data.on===true);
+});
 addEventListener('focus',()=>{if(by('chat-frame').getClientRects().length)mark(false);});
 by('chat-mascots').innerHTML=['claude','gpt','gemini'].map(window.officeMascots.svg).join('');
 document.addEventListener('office-pane',({detail})=>{if(detail==='chat')mark(false);if(detail==='overview'||detail==='chat'||!state.status)refresh();});

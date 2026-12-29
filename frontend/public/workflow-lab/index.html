@@ -122,6 +122,8 @@ td button{padding:4px 10px;font-size:13px}
 [data-pane=chat]{margin:-22px calc(-1*clamp(16px,2.4vw,32px)) -40px}
 #chat-frame{display:block;width:100%;height:calc(100dvh - 69px);border:0;background:var(--bg-app)}
 #chat-frame[hidden]{display:none}
+iframe.full{position:fixed!important;inset:0;width:100vw!important;height:100dvh!important;z-index:1000}
+.wb-ai:has(iframe.full){z-index:1000}
 #chat-offline{max-width:520px;margin:12vh auto;padding:0 20px;text-align:center}
 #chat-mascots{display:flex;justify-content:center;gap:14px}
 #chat-offline h2{margin:10px 0 4px;font-size:18px}
