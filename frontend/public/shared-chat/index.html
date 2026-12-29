@@ -873,7 +873,7 @@ $('jev-form').onsubmit=e=>{e.preventDefault();const key=$('jev-key').value.trim(
   toolGuard(async()=>{button.disabled=true;$('tools-status').textContent='Đang kiểm tra khóa…';try{await api('/connectors/jev','PUT',{key});$('jev-key').value='';showNotion(await api('/connectors'));$('tools-status').textContent='Đã kết nối Jev.'}finally{button.disabled=false}})()};
 $('freefall-form').onsubmit=e=>{e.preventDefault();toolGuard(async()=>{await api('/connectors/freefall','PUT',{plan:$('freefall-plan').value});showNotion(await api('/connectors'));$('tools-status').textContent='Đã bật Freefall. Giờ bấm Mở cửa sổ đồng ý.'})()};
 $('freefall-off').onclick=toolGuard(async()=>{await api('/connectors/freefall','PUT',{plan:''});showNotion(await api('/connectors'));$('tools-status').textContent='Đã tắt. AI không dùng được Freefall nữa.'});
-$('freefall-consent').onclick=toolGuard(async()=>{await api('/connectors/freefall/consent','POST');$('tools-status').textContent='Đã mở một cửa sổ lệnh. Trả lời ở đó rồi đóng nó lại.'});
+$('freefall-consent').onclick=toolGuard(async()=>{await api('/connectors/freefall/consent','POST');$('tools-status').textContent='Đã mở một cửa sổ lệnh. Đọc xem màn hình gửi cho ai, nhấn Enter để đồng ý hoặc gõ n rồi Enter để từ chối. Sau đó Freefall chào thử một câu với Notepad; xong thì đóng cửa sổ.'});
 $('jev-off').onclick=toolGuard(async()=>{await api('/connectors/jev','DELETE');showNotion(await api('/connectors'));$('tools-status').textContent='Đã xóa khóa Jev khỏi máy này.'});
 $('notion-off').onclick=toolGuard(async()=>{await api('/connectors/notion','DELETE');showNotion(await api('/connectors'));$('tools-status').textContent='Đã xóa khóa Notion khỏi máy này.'});
 let finding=0;
