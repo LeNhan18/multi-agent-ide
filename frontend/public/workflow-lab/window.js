@@ -22,7 +22,7 @@
     make(label ? 'Để sau' : 'Đã hiểu', !label); if (label) make(label, true, act);
     box.style.cssText = 'width:min(470px,calc(100vw - 32px));padding:20px 22px;border:1px solid var(--border);border-radius:12px'; box.append(p, row); box.onclose = () => box.remove(); document.body.append(box); box.showModal(); return box;
   };
-  const LATER = 'Từ lần sau, run.bat tự mở AI Office trong cửa sổ này. Muốn bỏ hẳn thanh trên cùng thì bấm mũi tên ⌃ cạnh nút thu nhỏ.';
+  const LATER = 'Từ lần sau, bấm biểu tượng AI Office là mở cửa sổ này. Nếu nó chưa chạy, trang sẽ có nút khởi động. Muốn bỏ hẳn thanh trên cùng thì bấm mũi tên ⌃ cạnh nút thu nhỏ.';
   const install = async () => {
     const now = ask; ask = null; await now.prompt();
     if ((await now.userChoice).outcome === 'accepted') tell(LATER);
@@ -40,4 +40,6 @@
     offer();
   };
   if (wanted) offer();
+  // Lets an installed AI Office start itself when it is opened while nothing runs
+  navigator.serviceWorker?.register('/workflow-lab/sw.js').catch(() => {});
 }
