@@ -389,7 +389,8 @@ function drawCard(c,time,active){
  ctx.globalAlpha=1;
 }
 function draw(time,clock,active){
- const dpr=Math.min(devicePixelRatio||1,2)*quality;ctx.setTransform(dpr,0,0,dpr,0,0);
+ const dpr=Math.min(devicePixelRatio||1,2)*quality;if(canvas.width!==Math.round(W*dpr))resize(); // moved to a screen with another scale
+ ctx.setTransform(dpr,0,0,dpr,0,0);
  const pass=passAt(time),op=opAt(time),over=ended(time),small=W<620;
  const bad=pass?.type==='review.rejected'||pass?.type==='human.required'||(over&&run.status!=='done');
  ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H);
