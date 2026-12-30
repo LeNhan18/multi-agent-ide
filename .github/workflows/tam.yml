@@ -1,0 +1,35 @@
+name: Tam thu
+on: { push: { branches: [thu-khung] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: python -m pip install -q -e . && npm install -g @openai/codex
+      - shell: pwsh
+        env: { PYTHONUTF8: "1" }
+        run: |
+          @'
+          import subprocess,shutil,tempfile,os,sys
+          sys.path.insert(0,os.getcwd())
+          from pathlib import Path
+          from backend.app.chat import team
+          from backend.app.tools.isolation import open_folder
+          exe=shutil.which('codex')
+          acl=lambda d:' ; '.join(x.strip().replace(str(d),'') for x in subprocess.run(['icacls',str(d)],capture_output=True,text=True,errors='replace').stdout.splitlines()[:-2])
+          def go(name,d):
+              r=subprocess.run([exe,'sandbox','-c','windows.sandbox="unelevated"','-c','sandbox_mode="workspace-write"','--','cmd','/c','type in.txt && type sub\\in.txt && echo made>out.txt && type out.txt'],cwd=d,capture_output=True,text=True,timeout=120,stdin=subprocess.DEVNULL)
+              print('look',name,r.returncode,(r.stdout+' ERR '+r.stderr)[-200:].replace('\n',' / '),'|',acl(d),flush=True)
+          def src(kind):
+              d=Path.cwd()/('s-'+kind) if kind=='normal' else Path(tempfile.mkdtemp())
+              d.mkdir(exist_ok=True);(d/'sub').mkdir(exist_ok=True);(d/'in.txt').write_text('hello');(d/'sub'/'in.txt').write_text('sub');return d
+          a,b=src('normal'),src('own')
+          e=open_folder(); print('look empty',acl(e)); print('look srcs',acl(a),'||',acl(b))
+          for n,s in (('normal',a),('own',b)):
+              f=team.copy(s); print('look before',n,acl(f)); go('copy of '+n,f)
+          '@ | Set-Content t.py
+          python t.py
