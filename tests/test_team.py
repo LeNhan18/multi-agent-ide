@@ -1,5 +1,6 @@
 """A team made for one request."""
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -183,3 +184,14 @@ def test_one_part_is_no_branch():
     one = {"name": "Frontend", "goal": "x"}
     for parts, count in (([one], 0), ([one, one], 0), ("x", 0), ([one, {"name": "B"}], 0), ([{"name": n, "goal": "x"} for n in "abcd"], 3)):
         assert len(read_plan(json.dumps({"scope": "s", "parts": parts}), "r").parts) == count
+
+
+@pytest.mark.skipif(os.name != "nt", reason="access lists are a Windows matter")
+def test_a_members_copy_takes_the_rights_of_the_temp_folder(tmp_path):
+    """A folder with a list of its own shuts out Codex, whose commands run with a restricted token."""
+    import subprocess
+
+    (tmp_path / "a.txt").write_text("a")
+    folder = team.copy(tmp_path)
+    rights = subprocess.run(["icacls", str(folder)], capture_output=True, text=True, errors="replace").stdout
+    assert "(I)" in rights and (folder / "a.txt").exists()

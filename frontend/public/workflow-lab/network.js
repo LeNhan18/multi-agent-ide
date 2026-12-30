@@ -118,7 +118,7 @@ let FIXED=0;
 function arrange(){
  const mates=made4(),n=mates?mates.length-2:0;
  (mates?OWN:SHADES).forEach((c,i)=>{COLORS[6+i]=c;});
- HUB=mates?mates.map((_,i)=>{if(i===0)return[-3.3,.1,.2];if(i===n+1)return[3.55,.1,0];return[0,n>1?2.1-(i-1)*(4.2/(n-1))*(n<4?.75:1)-(n<4?.5:0):.1,((i*5)%3-1)*.08];}):HUB6;
+ HUB=mates?mates.map((_,i)=>{if(i===0)return[-3.3,.1,.2];if(i===n+1)return[3.55,.1,0];return[0,n>1?1.6-(i-1)*((n<4?3.15:3.7)/(n-1)):.1,((i*5)%3-1)*.08];}):HUB6;
  // The producer's branches stand above it, a third one below; the auditor makes room
  if(!mates&&kidsOf().length)HUB=[...HUB6.slice(0,3),[3.55,1.75,-.5],...HUB6.slice(4),...[[-.95,1.38,.5],[.85,1.38,.5],[.95,-.75,.5]].slice(0,kidsOf().length)];
  FEEDS=mates?[[0,0],[1,0],[2,0]]:FEEDS6;
@@ -366,7 +366,7 @@ function cardAt(i,active,time){
  if(isKid(i)){ctx.font='600 12px '+FONT;const w=small?30:Math.max(112,ctx.measureText(roles[i]).width+46),h=small?30:36;return{i,kid:true,big:false,compact:small,on:busyAt(i,opNow)&&!ended(opNow),x:clamp(sx[i]-w/2,6,Math.max(6,W-w-6)),y:sy[i]-h/2,w,h};}
  const big=i===active&&!(small&&route),h=big?56:46;
  ctx.font=`600 ${big?15.5:14}px ${FONT}`;
- const compact=small&&!big,w=compact?h:Math.max(big?190:166,ctx.measureText(roles[i]).width+h+16);
+ const compact=small&&!big,w=compact?h:Math.max(big?190:166,Math.min(250,ctx.measureText(roles[i]).width+h+16));
  if(made4()&&!small&&i!==active&&busyAt(i,opNow)&&!ended(opNow))return{i,big:true,compact:false,x:sx[i]-Math.max(190,w)/2,y:sy[i]-28,w:Math.max(190,w),h:56};
  let x=sx[i]-w/2;if(seen(sx[i],sy[i],-10))x=clamp(x,10,Math.max(10,W-w-10));
  return {i,big,compact,x,y:sy[i]-h/2,w,h};
@@ -381,7 +381,7 @@ function drawCard(c,time,active){
   text(roles[c.i],left,c.y+c.h/2-6,'600 12px',INK,c.x+c.w-left-6);text(c.on?'Đang làm':label==='Chưa tới lượt'?'Chờ':label,left,c.y+c.h/2+8,'400 10.5px',c.on?color:MUTED,c.x+c.w-left-6);
  }else if(!c.compact){
   const left=c.x+t+17;
-  text(roles[c.i],left,c.y+c.h/2-(c.big?8:7),`600 ${c.big?15.5:14}px`,INK);
+  text(roles[c.i],left,c.y+c.h/2-(c.big?8:7),`600 ${c.big?15.5:14}px`,INK,c.x+c.w-left-8);
   text([named(aiOf(c.i)),label].filter(Boolean).join(' · '),left,c.y+c.h/2+(c.big?11:10),'400 12.5px',c.big?color:MUTED,c.x+c.w-left-10);
  }
  if(c.kid&&c.on&&share>0){ctx.save();ctx.beginPath();ctx.roundRect(c.x+1,c.y+1,c.w-2,c.h-2,8);ctx.clip();ctx.fillStyle=color;ctx.fillRect(c.x,c.y+c.h-3,c.w*share,3);ctx.restore();}

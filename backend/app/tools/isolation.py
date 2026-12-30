@@ -110,6 +110,19 @@ class Approval(BaseModel):
         return value.strip()
 
 
+def open_folder() -> Path:
+    """An empty temporary folder that a restricted program may enter, with the rights of the temp folder around it.
+
+    ``tempfile`` gives its folders an access list of their own on Windows (Python 3.13), naming only the user. Codex runs
+    its commands there with a restricted token, which such a list shuts out: it could not read a single file.
+    """
+    if os.name != "nt":
+        return Path(tempfile.mkdtemp(prefix="ai-office-"))
+    folder = Path(tempfile.gettempdir()) / f"ai-office-{uuid.uuid4().hex}"
+    folder.mkdir()
+    return folder
+
+
 def _check_id(kind: str, value: str) -> str:
     if not _ID.fullmatch(value):
         raise DraftError(f"{kind} must match {_ID.pattern}: {value!r}")
