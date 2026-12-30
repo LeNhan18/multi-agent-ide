@@ -46,6 +46,9 @@ with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
     f.write(json.dumps({{"args": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
+if name == "agy" and "SHELL" in ask and ("LUÔN" in ask or "NOTE FROM THE APP" not in ask):
+    print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": ""}}}}))
+    print('jetski: no output produced \u2014 a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. command(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve all tools.', file=sys.stderr); sys.exit()
 if "SLOW" in ask: time.sleep(30)
 if "QUOTA" in ask and name == "claude": print(json.dumps({{"type": "result", "is_error": True, "result": "You've hit your usage limit"}})); sys.exit(1)
 if "EDIT" in ask and (name == "agy" or "acceptEdits" in sys.argv or "workspace-write" in sys.argv):
@@ -1460,3 +1463,14 @@ async def test_rough_words_become_a_request(chat, clis):
     assert "xin chào" in await chat.clarify(session.id, "claude", "thêm test")
     prompt = clis("claude")[-1]["prompt"]
     assert "Viết hàm chia tiền" in prompt and prompt.endswith("# DRAFT\nthêm test") and len(chat.store.messages(session.id)) == 2
+
+
+async def test_gemini_goes_on_after_its_shell_was_refused(chat, clis):
+    session = chat.store.create_session()
+    reply = (await ask(chat, session, "SHELL", "gemini"))[-1]
+    first, second = clis("agy")
+    assert reply.text.startswith("xin chào từ agy") and not reply.error
+    assert "NOTE FROM THE APP" not in first["prompt"] and "the command permission" in second["prompt"]
+    assert not any("skip-permissions" in a for call in (first, second) for a in call["args"])  # never lets it run everything
+    reply = (await ask(chat, session, "SHELL LUÔN", "gemini"))[-1]
+    assert reply.error and "giao việc này cho Claude hay GPT" in reply.text and len(clis("agy")) == 4  # tries once more, not for ever
