@@ -204,3 +204,24 @@ async def test_older_pages_leave_the_prompt(chat, clis, tmp_path, window, site, 
         return CLIReply(text=next(replies))
     reply = await chat._rounds(session, "claude", once, "ĐẦU", hub.Place(browser=session.id), lambda *a, **k: None)
     assert reply.text == "Xong." and len(seen[1]) > 6000 > len(seen[2]) and "older page" in seen[2] and "Trang dài." in seen[2] and "Trà sen" in seen[2]
+
+
+async def test_a_long_page_is_read_to_its_end(chat, clis, tmp_path, window, site, monkeypatch):  # noqa: F811
+    from backend.app.chat import hub
+    from backend.app.chat.cli import CLIReply
+    from backend.app.tools import browser
+
+    monkeypatch.setattr(browser, "shared", lambda profile: window)
+    seen, session = [], chat.store.create_session()
+    replies = iter([f'<tool name="browser_open">{{"url": "{site}/long"}}</tool>', '<tool name="browser_read">{"from": 6000}</tool>', "Xong."])
+
+    async def once(prompt):
+        seen.append(prompt)
+        return CLIReply(text=next(replies))
+    await chat._rounds(session, "claude", once, "ĐẦU", hub.Place(browser=session.id), lambda *a, **k: None)
+    assert "older page" not in seen[2] and seen[2].count("dòng chữ") > 1990  # both parts, so it need not start again
+
+    async def top():
+        await asyncio.sleep(1)
+        return await (await window._tab(session.id)).evaluate("scrollY")
+    assert await asyncio.to_thread(window._run, top()) > 0  # the user sees the page move along
