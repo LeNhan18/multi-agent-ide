@@ -8,7 +8,8 @@ const changeGuard=fn=>async(...a)=>{$('changes-status').textContent='';$('apply'
 const tally=([add,cut])=>[el('i',{textContent:'+'+add}),el('i',{textContent:'−'+cut})];
 const total=d=>d.files.reduce(([a,c],f)=>[a+(d.counts[f]?.[0]||0),c+(d.counts[f]?.[1]||0)],[0,0]);
 const base=f=>f.split('/').at(-1);
-const kindOf=f=>changes.added.includes(f)?['A','Tệp mới']:changes.deleted.includes(f)?['D','Bị xóa']:changes.ignored.includes(f)?['I','.gitignore bỏ qua, chỉ chép vào thư mục']:['M','Đã sửa'];
+// The dialog may close, and its list go, while a file is still loading
+const kindOf=f=>!changes?['M','Đã sửa']:changes.added.includes(f)?['A','Tệp mới']:changes.deleted.includes(f)?['D','Bị xóa']:changes.ignored.includes(f)?['I','.gitignore bỏ qua, chỉ chép vào thư mục']:['M','Đã sửa'];
 const chosenFiles=()=>changes?changes.files.filter(f=>!off.has(f)):[];
 
 // The line above the composer: which files, how much
