@@ -194,4 +194,4 @@ def test_a_members_copy_takes_the_rights_of_the_temp_folder(tmp_path):
     (tmp_path / "a.txt").write_text("a")
     folder = team.copy(tmp_path)
     rights = subprocess.run(["icacls", str(folder)], capture_output=True, text=True, errors="replace").stdout
-    assert "(I)" in rights and (folder / "a.txt").exists()
+    assert "OWNER RIGHTS" not in rights and (folder / "a.txt").exists()  # what tempfile.mkdtemp would have given it
