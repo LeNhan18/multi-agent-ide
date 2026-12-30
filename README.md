@@ -338,7 +338,7 @@ $env:WORKFLOW_LAB_PORT = "8090"
 | An AI is not signed in | Sign in under **Kết nối**. If that fails, run `claude auth login`, `codex login` or `agy login` in PowerShell |
 | `/model` shows no GPT or Gemini models | Sign in to that CLI, or type the model's name under **Model** beside the memory |
 | The folder dialog does not open | Paste the path into the box below the button and click **Cấp quyền** (Grant) |
-| "Chưa áp dụng được…" (could not apply) | You have uncommitted changes in the same files. Commit them and apply again |
+| "Chưa áp dụng được…" (could not apply) | Uncommitted changes in the same files are joined with the AI's by themselves. This appears when some of them are only partly staged: commit or unstage them and apply again |
 | A squad's checks "không chạy được trong bản nháp" (cannot run in the draft) | A library or tool is missing there. This is only reported and does not count as a failure |
 | Notion pages are not found | In Notion, add your connection to the page: **•••** → connections |
 | "đang mở ở chương trình khác" (open in another program) | Close the file in Word, Excel or PowerPoint and try again |

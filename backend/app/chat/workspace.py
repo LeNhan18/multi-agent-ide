@@ -398,7 +398,8 @@ class Workspaces:
             await self.drop_if_empty(self.store.get_session(session.id))
 
     async def apply(self, session: Session, choices: dict[str, Literal["mine", "draft"]] | None = None,
-                    only: list[str] | None = None) -> list[str]:
+                    only: list[str] | None = None) -> tuple[list[str], list[str]]:
+        """Returns the files applied, and those among them that also hold the user's uncommitted work."""
         draft = self.draft(session)
         if draft is None:
             raise WorkspaceError("Không còn bản nháp nào.")
@@ -412,7 +413,8 @@ class Workspaces:
         except DraftConflictError as exc:
             if exc.choosable:
                 raise ConflictError(exc.files) from exc
-            names = f" Tệp đang sửa dở: {', '.join(exc.files)}." if exc.files else ""
+            more = f" và {len(exc.files) - 5} tệp khác" if len(exc.files) > 5 else ""
+            names = f" Tệp đang sửa dở: {', '.join(exc.files[:5])}{more}." if exc.files else ""
             raise WorkspaceError("Chưa áp dụng được vì bạn đang sửa dở cùng tệp mà chưa commit. Thư mục thật "
                                  f"vẫn giữ nguyên.{names} Hãy commit phần đang làm rồi thử lại.") from exc
         except DraftBlockedError as exc:
@@ -423,7 +425,7 @@ class Workspaces:
             self.store.set_draft(session.id, "")
         else:
             await self.drop_if_empty(self.store.get_session(session.id))
-        return change.files
+        return change.files, change.joined
 
     async def discard(self, session: Session) -> None:
         if draft := self.draft(session):

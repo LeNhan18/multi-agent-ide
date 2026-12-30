@@ -20,7 +20,7 @@ from backend.app.chat.mcp_server import call_tool
 from backend.app.chat.runs import squads
 from backend.app.chat.store import MAX_PINNED, ChatStore, PinLimitError
 from backend.app.graphs.office import build_office_graph
-from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder, find_projects
+from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder, find_projects, ConflictError
 from backend.app.tools.isolation import DraftError
 
 HEADERS = {"X-AI-Office": "1"}
@@ -472,7 +472,7 @@ async def test_edits_wait_in_a_draft_until_applied(chat, clis, tmp_path, git):
     assert view.files == ["a.txt"] and "+sửa bởi claude" in view.diffs["a.txt"] and "+sửa bởi codex" in view.diffs["a.txt"]
     with pytest.raises(WorkspaceError):
         chat.workspaces.set(session, None)
-    assert await chat.workspaces.apply(session) == ["a.txt"]
+    assert await chat.workspaces.apply(session) == (["a.txt"], [])
     assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\nsửa bởi claude\nsửa bởi codex\n"
     assert not chat.store.get_session(session.id).draft
     claude, codex = clis("claude")[-1]["args"], clis("codex")[-1]["args"]
@@ -486,11 +486,11 @@ async def test_conflict_keeps_both_sides_and_can_be_retried(chat, clis, tmp_path
     await ask(chat, session, "EDIT", "claude")
     (folder / "a.txt").write_text("đang sửa dở\n", encoding="utf-8")
     for _ in range(2):
-        with pytest.raises(WorkspaceError, match="vẫn giữ nguyên"):
+        with pytest.raises(ConflictError):
             await chat.workspaces.apply(chat.store.get_session(session.id))
     assert (folder / "a.txt").read_text(encoding="utf-8") == "đang sửa dở\n"
     (folder / "a.txt").write_text("gốc\n", encoding="utf-8")
-    assert await chat.workspaces.apply(chat.store.get_session(session.id)) == ["a.txt"]
+    assert await chat.workspaces.apply(chat.store.get_session(session.id)) == (["a.txt"], [])
 
 
 async def test_read_access_never_changes_the_folder(chat, clis, tmp_path):

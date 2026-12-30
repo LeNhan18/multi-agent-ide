@@ -488,3 +488,99 @@ async def test_the_diff_is_split_by_file(request, kind):
     parts = {rel: text.replace("\r", "") for rel, text in (await manager.changes(draft)).parts.items()}
     assert "--- keep" in parts["q.sql"] and parts["q.sql"].count("No newline") == 2 and "+select 2\n" in parts["q.sql"]
     assert "+++ b/q.sql\n+x\n" in parts["b.txt"] and set(parts) == {"q.sql", "b.txt"}
+
+
+LINES = "".join(f"line {n}\n" for n in range(1, 21))
+
+
+@pytest.fixture
+def busy(repo):
+    """A project whose files get uncommitted work after the draft was made."""
+    for name in ("long.txt", "crlf.txt", "gone.txt"):
+        (repo / name).write_bytes((LINES.replace("\n", "\r\n") if name == "crlf.txt" else LINES).encode())
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "lines")
+    return repo
+
+
+@pytest.mark.parametrize("staged", [False, True])
+async def test_the_draft_joins_uncommitted_work(busy, staged, tmp_path):
+    manager = DraftManager(busy, backup=tmp_path / "trash")
+    draft = await manager.create("chat", "t1")
+    for name in ("long.txt", "crlf.txt"):
+        for root, old, new in ((Path(draft.path), b"line 18", b"AI 18"), (busy, b"line 2", b"MINE 2")):
+            (root / name).write_bytes((root / name).read_bytes().replace(old, new, 1))
+    (Path(draft.path) / "new.txt").write_text("ai\n")
+    (busy / "other.txt").write_text("not the draft's\n")
+    if staged:
+        git(busy, "add", "long.txt")
+    before = (busy / "long.txt").read_bytes()
+    change = await manager.promote(draft, APPROVED, "AI work")
+    assert sorted(change.joined) == ["crlf.txt", "long.txt"] and (busy / "new.txt").exists()
+    text, crlf = (busy / "long.txt").read_text(), (busy / "crlf.txt").read_bytes()
+    assert "MINE 2\n" in text and "AI 18\n" in text and b"MINE 2\r\n" in crlf and b"AI 18\r\n" in crlf
+    committed = git(busy, "show", "HEAD:long.txt")
+    assert "AI 18" in committed and "MINE 2" not in committed  # the user's part stays uncommitted
+    assert git(busy, "status", "--porcelain", "long.txt")[:2] == ("M " if staged else " M") and (busy / "other.txt").exists()
+    assert [p.read_bytes() for p in (tmp_path / "trash").rglob("long.txt")] == [before]
+
+
+@pytest.mark.parametrize("side, line", [("mine", "MINE"), ("draft", "AI")])
+async def test_uncommitted_work_on_the_same_line_is_a_choice(busy, side, line):
+    manager = DraftManager(busy)
+    draft = await manager.create("chat", "t1")
+    (Path(draft.path) / "long.txt").write_text(LINES.replace("line 5\n", "AI\n"))
+    (busy / "long.txt").write_text(LINES.replace("line 5\n", "MINE\n"))
+    head, status = git(busy, "rev-parse", "HEAD"), git(busy, "status", "--porcelain")
+    with pytest.raises(DraftConflictError) as exc:
+        await manager.promote(draft, APPROVED)
+    assert exc.value.files == ["long.txt"] and exc.value.choosable
+    assert git(busy, "rev-parse", "HEAD") == head and git(busy, "status", "--porcelain") == status
+    await manager.promote(draft, APPROVED, choices={"long.txt": side})
+    assert line + "\n" in (busy / "long.txt").read_text() and "AI\n" in git(busy, "show", "HEAD:long.txt")
+
+
+async def test_new_and_deleted_files_meet_uncommitted_work(busy):
+    manager = DraftManager(busy)
+    draft = await manager.create("chat", "t1")
+    (Path(draft.path) / "new.txt").write_text("ai\n")
+    (Path(draft.path) / "gone.txt").write_text(LINES + "ai\n")
+    (busy / "new.txt").write_text("mine\n")
+    (busy / "gone.txt").unlink()
+    with pytest.raises(DraftConflictError) as exc:
+        await manager.promote(draft, APPROVED)
+    assert sorted(exc.value.files) == ["gone.txt", "new.txt"]
+    await manager.promote(draft, APPROVED, choices={"new.txt": "mine", "gone.txt": "mine"})
+    assert (busy / "new.txt").read_text() == "mine\n" and not (busy / "gone.txt").exists()
+
+
+async def test_uncommitted_work_returns_when_the_merge_stops(busy):
+    """One file joins, another was committed on both sides: nothing may be applied and nothing lost."""
+    manager = DraftManager(busy)
+    draft = await manager.create("chat", "t1")
+    (Path(draft.path) / "long.txt").write_text(LINES.replace("line 18", "AI 18"))
+    (Path(draft.path) / "app.py").write_text("ai\n")
+    (busy / "app.py").write_text("mine\n")
+    git(busy, "commit", "-qam", "mine")
+    mine = LINES.replace("line 2\n", "MINE 2\n")
+    (busy / "long.txt").write_text(mine)
+    with pytest.raises(DraftConflictError) as exc:
+        await manager.promote(draft, APPROVED)
+    assert exc.value.files == ["app.py"] and (busy / "long.txt").read_text() == mine and git(busy, "status", "--porcelain").split() == ["M", "long.txt"]
+    await manager.promote(draft, APPROVED, choices={"app.py": "draft"})
+    assert (busy / "app.py").read_text() == "ai\n" and "MINE 2" in (busy / "long.txt").read_text() and "AI 18" in (busy / "long.txt").read_text()
+
+
+async def test_build_output_is_not_part_of_a_draft(repo):
+    (repo / ".gitignore").write_text("obj/\n*.dll\n.env\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    manager = DraftManager(repo)
+    draft = await manager.create("chat", "t1")
+    root = Path(draft.path)
+    (root / "api" / "obj" / "Release").mkdir(parents=True)
+    (root / "api" / "obj" / "project.assets.json").write_text("{}")
+    (root / "api" / "obj" / "Release" / "a.dll").write_bytes(b"MZ\0")
+    (root / "b.dll").write_bytes(b"MZ\0")
+    (root / ".env").write_text("A=1\n")
+    assert (await manager.changes(draft)).files == [".env"]

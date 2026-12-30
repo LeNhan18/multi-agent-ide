@@ -38,6 +38,10 @@ from backend.app.tools.office import OFFICE, text_of
 WORKTREE_DIR = ".agent-worktrees"
 SNAPSHOT_DIR = ".agent-drafts"
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+# What a build leaves behind. It counts only for files that .gitignore names as well, so a "bin" with sources is safe
+BUILT_DIRS = frozenset({"obj", "bin", "dist", "build", "target", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", ".parcel-cache", ".vite", ".gradle",
+                        ".vs", ".tox", ".nox", ".ruff_cache", ".angular", ".dart_tool", ".terraform", "coverage", "htmlcov", "TestResults", "test-results", "playwright-report"})
+BUILT_FILES = (".pyc", ".log", ".dll", ".pdb", ".exe", ".obj", ".o", ".class", ".tsbuildinfo", ".nupkg", ".cache")
 AGENT_EMAIL = "agents@ai-office.local"
 
 
@@ -82,6 +86,7 @@ class ChangeSet(BaseModel):
     ignored: list[str] = Field(default_factory=list)  # new files that .gitignore leaves out of commits
     diff: str = ""
     parts: dict[str, str] = Field(default_factory=dict)  # the same diff, file by file
+    joined: list[str] = Field(default_factory=list)  # applied into files where the user has uncommitted work
 
     @property
     def is_empty(self) -> bool:
@@ -325,7 +330,8 @@ class DraftManager:
             # A fresh worktree holds no ignored files, so any found here were made in the draft.
             _, ignored, _ = await self._git(path, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
             change.ignored = [rel for rel in ignored.split("\0")
-                              if rel and self._differs_or_new(path, rel) and not IGNORED_DIRS.intersection(Path(rel).parts) and not rel.endswith((".pyc", ".log"))][:200]
+                              if rel and not (IGNORED_DIRS | BUILT_DIRS).intersection(Path(rel).parts[:-1]) and not rel.lower().endswith(BUILT_FILES)
+                              and self._differs_or_new(path, rel)][:200]
             for code, rel in entries:  # what changed in the words and cells, instead of "binary files differ"
                 if Path(rel).suffix.lower() in OFFICE and (path / rel).is_file():
                     change.parts[rel] = await self._office_diff(path, draft.base_ref or "HEAD", rel, code[:1] == "A") or change.parts[rel]
@@ -479,7 +485,7 @@ class DraftManager:
             await asyncio.to_thread(self._stay_inside, change)
             if draft.kind is DraftKind.GIT_WORKTREE and not change.is_empty:
                 await asyncio.to_thread(self._check_ignored, draft, change, choices or {})
-                await self._promote_git(draft, approval, message, choices or {}, change if partly else None, everything)
+                change.joined = await self._promote_git(draft, approval, message, choices or {}, change if partly else None, everything)
                 await asyncio.to_thread(self._copy_ignored, draft, change, choices or {})
             elif not change.is_empty:
                 await asyncio.to_thread(self._promote_snapshot, draft, change, choices or {})
@@ -511,7 +517,8 @@ class DraftManager:
                 draft.snapshot.pop(rel, None)
 
     async def _promote_git(self, draft: Draft, approval: Approval, message: str | None, choices: dict[str, str],
-                           part: ChangeSet | None, everything: ChangeSet) -> None:
+                           part: ChangeSet | None, everything: ChangeSet) -> list[str]:
+        """Returns the files where the user's uncommitted work was joined with the draft's."""
         path = Path(draft.path)
         title = message or f"{draft.agent_id}: {draft.task_id}"
         body = f"Reviewed-by: {approval.reviewer_role}\nApproved-by: {approval.approved_by}"
@@ -532,6 +539,7 @@ class DraftManager:
         if not follows and part is not None:  # moving the draft over needs all of it committed
             raise DraftBlockedError("Commit cuối của dự án đã được sửa lại sau khi AI làm, nên không áp dụng riêng từng tệp được. "
                                     "Hãy bỏ những tệp không cần rồi áp dụng tất cả.")
+        unsaved = await self._join_unsaved(draft, part or everything, choices)
         # A promotion that hit a conflict earlier has already committed the draft. The project's hooks are for
         # the user's own commits, and may need packages that a draft does not have.
         # Starting over from the base keeps what was dropped or left out of the history as well.
@@ -546,7 +554,7 @@ class DraftManager:
         if part is not None:  # a file that .gitignore names by now stays part of the draft only while it is staged
             await self._add(path, [f for f in everything.added if f not in part.added])
         if (await self._git(path, "rev-parse", "HEAD"))[1].strip() == (draft.base_ref or "").strip():
-            return  # only ignored files
+            return []  # only ignored files
         done = (await self._git(path, "rev-parse", "HEAD"))[1].strip()
         if not follows:  # the last commit was amended or rebased: carry over the draft's own commits only
             code, _, err = await self._git(path, *identity, "rebase", "--onto", head.strip(), draft.base_ref or "", check=False)
@@ -556,6 +564,93 @@ class DraftManager:
                                         "Hãy bỏ bản nháp và nhờ AI làm lại trên bản mới.")
             draft.base_ref = head.strip()  # the caller stores it, so a retry starts from here
             done = (await self._git(path, "rev-parse", "HEAD"))[1].strip()
+        if not unsaved:
+            await self._merge(draft, identity, choices, done)
+            return []
+        # Git merges only into files without uncommitted work, so that work steps aside meanwhile and comes back joined
+        with tempfile.TemporaryDirectory(prefix="ai-office-") as folder:
+            place, aside = self._backup_place(), {rel: Path(folder) / str(n) for n, rel in enumerate(unsaved)}
+            for rel, copy in aside.items():
+                if (self.root / rel).is_file():
+                    shutil.copy2(self.root / rel, copy)
+                    if self.backup:
+                        (place / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(copy, place / rel)
+            self._note_backup(place, [rel for rel, copy in aside.items() if copy.exists()])
+            merged = False
+            try:
+                for rel, (_, _, in_head) in unsaved.items():
+                    await self._git(self.root, "reset", "-q", "HEAD", "--", f":(literal){rel}")
+                    if in_head:
+                        await self._git(self.root, "checkout", "HEAD", "--", f":(literal){rel}")
+                    else:
+                        (self.root / rel).unlink(missing_ok=True)
+                await self._merge(draft, identity, choices, done)
+                merged = True
+            finally:
+                for rel, (data, staged, _) in unsaved.items():
+                    target = self.root / rel
+                    if merged and data is not None:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                    elif not merged and aside[rel].exists():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(aside[rel], target)
+                    else:
+                        target.unlink(missing_ok=True)
+                    if staged:
+                        await self._git(self.root, "add", "-A", "-f", "--", f":(literal){rel}", check=False)
+        return list(unsaved)
+
+    async def _join_unsaved(self, draft: Draft, change: ChangeSet, choices: dict[str, str]) -> dict[str, tuple[bytes | None, bool, bool]]:
+        """For each file of the draft where the user has uncommitted work: what it holds after applying (None: deleted),
+        whether that work was staged, and whether the last commit has the file. Changes nothing yet."""
+        wanted = {*change.added, *change.modified, *change.deleted}
+        _, out, _ = await self._git(self.root, "status", "--porcelain", "-z", "--no-renames", "-uall")
+        found, clash = {}, []
+        for entry in filter(None, out.split("\0")):
+            code, rel = entry[:2], entry[3:]
+            mine, theirs = self.root / rel, Path(draft.path) / rel
+            if rel not in wanted or any(p.is_symlink() or p.is_dir() for p in (mine, theirs)) or (code[0] not in " ?" and code[1] != " "):
+                continue  # only partly staged, or a link: Git says no below and the user settles it
+            head, base = await self._blob("HEAD", rel), await self._blob(draft.base_ref or "HEAD", rel)
+            now, new = (p.read_bytes() if p.is_file() else None for p in (mine, theirs))
+            committed, fits = (new, True) if head == base else await self._join(head, base, new)
+            data, clean = await self._join(now, head, committed) if fits else (None, False)
+            if not clean:
+                if rel not in choices:
+                    clash.append(rel)
+                data = now if choices.get(rel) == "mine" else committed if fits else new
+            found[rel] = (data, code[0] not in " ?", head is not None)
+        if clash:
+            raise DraftConflictError("The user's uncommitted work and the draft change the same lines.", clash, True)
+        return found
+
+    async def _blob(self, ref: str, rel: str) -> bytes | None:
+        """A committed file the way it would lie in the folder, with its line endings."""
+        proc = await asyncio.create_subprocess_exec("git", "cat-file", "--filters", f"{ref}:{rel}", cwd=self.root,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        data = (await proc.communicate())[0]
+        return None if proc.returncode else data
+
+    async def _join(self, mine: bytes | None, base: bytes | None, theirs: bytes | None) -> tuple[bytes | None, bool]:
+        """Both sides' changes to ``base`` in one file, and whether they fit together."""
+        plain = [None if data is None else data if b"\0" in data else data.replace(b"\r\n", b"\n") for data in (mine, base, theirs)]
+        if plain[0] == plain[2] or plain[2] == plain[1]:
+            return mine, True
+        if plain[0] == plain[1]:
+            return theirs, True
+        if None in plain or any(b"\0" in data for data in plain):
+            return None, False
+        with tempfile.TemporaryDirectory(prefix="ai-office-") as folder:
+            names = [Path(folder) / name for name in ("mine", "base", "theirs")]
+            for name, data in zip(names, plain):
+                name.write_bytes(data)
+            code, _, _ = await self._git(Path(folder), "merge-file", "-q", *map(str, names), check=False)
+            data = names[0].read_bytes()
+        return data.replace(b"\n", b"\r\n") if b"\r\n" in mine else data, code == 0
+
+    async def _merge(self, draft: Draft, identity: list[str], choices: dict[str, str], done: str) -> None:
         code, out, err = await self._git(
             self.root, *identity, "-c", "merge.autostash=false", "merge", "--no-ff", "--no-edit", "--no-verify", draft.branch or "", check=False
         )

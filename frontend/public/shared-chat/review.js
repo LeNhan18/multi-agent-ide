@@ -157,7 +157,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         ...(r.conflicts.length>1?[el('div',{className:'row',style:'padding:0'},el('button',{type:'button',textContent:'Giữ hết bản của tôi',onclick:()=>pickAll('mine')}),el('button',{type:'button',textContent:'Lấy hết bản của AI',onclick:()=>pickAll('draft')}))]:[]),
         ...r.conflicts.map(f=>{const pick=el('select',{ariaLabel:'Bản muốn giữ cho '+f},el('option',{value:'mine',textContent:'Giữ bản của tôi'}),el('option',{value:'draft',textContent:'Lấy bản của AI'}));pick.dataset.file=f;return el('label',{style:'display:flex;gap:10px;align-items:center'},el('span',{className:'grow',textContent:f}),pick)}));
       $('changes-status').textContent='Chưa áp dụng gì. Hãy chọn ở trên.';return}
-    if(view2)view2.dirty=false;await refresh();await drawChanges();$('status').textContent=$('changes-status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'});
+    if(view2)view2.dirty=false;await refresh();await drawChanges();$('status').textContent=$('changes-status').textContent='Đã áp dụng '+r.files.length+' tệp vào thư mục.'+(r.joined?.length?' '+r.joined.length+' tệp bạn đang sửa dở có cả phần của bạn lẫn của AI, và vẫn chưa commit.':'')});
   $('discard').onclick=async()=>{if($('discard').textContent!=='Bỏ hết thay đổi?'){$('discard').textContent='Bỏ hết thay đổi?';setTimeout(()=>{$('discard').textContent='Bỏ hết'},3000);return}
     await changeGuard(async()=>{clearTimeout(saveSoon);if(view2)view2.dirty=false;await api('/sessions/'+current+'/draft','DELETE');changes=null;$('changes').close();await refresh()})()};
 });
