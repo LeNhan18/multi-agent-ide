@@ -33,12 +33,11 @@ The menu on the left opens every screen. **Tổng quan** (Overview) shows whethe
 | 1 | Conversations | Open, rename or delete them |
 | 2 | Who answers | Turn each AI on or off, or let the app choose |
 | 3 | Text box | Type a message, `@` for a file, `/` for a command |
-| 4 | Tools for this message | Attach files, search the web, use a browser, task templates, the wand, the microphone |
-| 5 | How to work, and skills | Direct reply, plan first, divide the work, or a squad |
-| 6 | Project | The project the AIs may use, and their permission |
-| 7 | Send | Becomes a stop button while an AI answers |
-| 8 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
-| 9 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
+| 4 | The **+** menu | Files, task templates, **Viết rõ yêu cầu** (Write it out for me), web, browser, how to work, and skills |
+| 5 | Project | The project the AIs may use, and their permission |
+| 6 | Send | Becomes a stop button while an AI answers |
+| 7 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
+| 8 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
 
 8 and 9 are in the **Bảng điều khiển** (Control panel). It is closed at first; open it with its button on the left. AI Office remembers whether you keep it open.
 
@@ -50,15 +49,15 @@ The menu on the left opens every screen. **Tổng quan** (Overview) shows whethe
 
 **Send.** Enter sends, Shift+Enter starts a new line. **Dừng** (Stop) interrupts a reply.
 
-**Attach files or images** with the paper clip, by dropping them on the page, or with Ctrl+V. A message takes up to 10 files of 25 MB each. Text, Word, Excel, PowerPoint and PDF files are read as text.
+**Attach files or images** with **+**, by dropping them on the page, or with Ctrl+V. A message takes up to 10 files of 25 MB each. Text, Word, Excel, PowerPoint and PDF files are read as text.
 
 **Point to a file.** Type `@` and choose a file or folder of the open project, for example `@src/refund.js`. Add lines with `@src/refund.js:10-20`. Its contents go with your message.
 
 **While an AI is answering** you see its reply as it writes (Claude shows it word by word, GPT in whole messages). You can type the next message already: it waits and goes out when the reply is done.
 
-**Be understood.** Type a few words and click the wand under the text box: an AI writes them out as a full request, with its guesses in square brackets, for you to correct and send. This costs one short run. When an AI needs a decision from you, its answers appear as buttons.
+**Be understood.** Type a few words and choose **Viết rõ yêu cầu giúp tôi** (Write it out for me) in the **+** menu: an AI writes them out as a full request, with its guesses in square brackets, for you to correct and send. This costs one short run. When an AI needs a decision from you, its answers appear as buttons.
 
-**Speak and listen.** The microphone under the text box types what you say, in browsers that offer it; the browser sends the sound to its maker's service. **Đọc** (Read aloud) under a reply uses the voices installed on your computer.
+**Speak and listen.** The microphone in the text box types what you say, in browsers that offer it; the browser sends the sound to its maker's service. **Đọc** (Read aloud) under a reply uses the voices installed on your computer.
 
 ### Work in several steps
 
@@ -68,7 +67,7 @@ The menu on the left opens every screen. **Tổng quan** (Overview) shows whethe
 
 **Pick up where the work stopped.** For work of several steps the AIs keep a **Sổ công việc** (Work log) beside the chat: the goal, the plan and its progress, your rules, decisions with their reasons, files made, recent tool results and the next action. Every AI reads it in every message, so you can switch AI or come back days later. You can tick steps, add rules and remove entries. **Làm tiếp** (Go on) above the text box starts the next action.
 
-**Have several agents share the work.** Choose **Chia việc cho nhiều agent** (Divide the work) under the text box. A lead reads the project and divides your request into two to six parts made for it, such as Frontend, Backend, API calls, Database and Tests. Up to three agents work at once, spread over the AIs you turned on, each on its own copy of the draft. The app joins the copies, and one AI checks that the parts fit and answers you. You see every agent's progress in the chat, and the whole team in the agent network. With **Tự chia việc lớn cho nhiều agent** (Divide large work by itself, on by default) the app does this for large work in a project the AIs may edit. A team costs several times the tokens of one AI.
+**Have several agents share the work.** Choose **Chia việc cho nhiều agent** (Divide the work) in the **+** menu. A lead reads the project and divides your request into two to six parts made for it, such as Frontend, Backend, API calls, Database and Tests. Up to three agents work at once, spread over the AIs you turned on, each on its own copy of the draft. The app joins the copies, and one AI checks that the parts fit and answers you. You see every agent's progress in the chat, and the whole team in the agent network. With **Tự chia việc lớn cho nhiều agent** (Divide large work by itself, on by default) the app does this for large work in a project the AIs may edit. A team costs several times the tokens of one AI.
 
 In the fixed squads the same option gives the role that makes the work, such as the programmer, **branches**: up to three assistants, for example Frontend and Backend, who work at the same time. The programmer then joins their work, and the reviewer checks it as usual.
 
@@ -82,9 +81,9 @@ In the fixed squads the same option gives the role that makes the work, such as 
 
 ### Web, browser, apps and media
 
-**Search the web.** Turn on **Web** under the text box and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
+**Search the web.** Turn on **Tìm trên web** (Search the web) in the **+** menu and the AIs may look things up, and are told to give the link and date of each fact. With a project open, Claude can search but not open whole pages, so that a web page cannot trick it into sending your files. Gemini searches with its own tools and opens pages only if you allow `read_url` in its settings. Check important figures at their source.
 
-**Let an AI use a browser.** Turn on **Trình duyệt** (Browser) under the text box for a message such as *"Compare the price of this chair in three shops"* or *"Fill in the quote form on this page"*. The page opens in a panel beside the chat, live, and a red ring shows where the AI presses. You can press, scroll and type in it too, for example to sign in. It is an Edge or Chrome with its own sign-ins, apart from your everyday browser. **Mở cửa sổ riêng** (Open the window) shows the real window, which you need for choosing files and for drop-down lists. Before it presses a button that sends, buys, deletes or agrees, the chat shows the button and everything filled in, and waits for **Cho phép** (Allow). It cannot type passwords, codes or card numbers, choose files to upload, or open AI Office itself: sign in yourself in the panel when needed. Every page it reads costs tokens, so turn it off when the work is done.
+**Let an AI use a browser.** Turn on **Dùng trình duyệt** (Use a browser) in the **+** menu for a message such as *"Compare the price of this chair in three shops"* or *"Fill in the quote form on this page"*. The page opens in a panel beside the chat, live, and a red ring shows where the AI presses. You can press, scroll and type in it too, for example to sign in. It is an Edge or Chrome with its own sign-ins, apart from your everyday browser. **Mở cửa sổ riêng** (Open the window) shows the real window, which you need for choosing files and for drop-down lists. Before it presses a button that sends, buys, deletes or agrees, the chat shows the button and everything filled in, and waits for **Cho phép** (Allow). It cannot type passwords, codes or card numbers, choose files to upload, or open AI Office itself: sign in yourself in the panel when needed. Every page it reads costs tokens, so turn it off when the work is done.
 
 ![The page an AI is using, live beside the chat](images/trinh-duyet.png)
 
@@ -94,7 +93,7 @@ In the fixed squads the same option gives the role that makes the work, such as 
 
 ### Business work
 
-**Start from a ready-made task.** The grid button under the text box, or `/samples`, opens **Mẫu việc** (Task templates): 29 tasks in eight fields, such as a cash-flow forecast, a sales analysis, a campaign plan or a contract review. Fill in a few boxes and the full request is written for you to check and send. **Lưu làm mẫu** (Save as template) under one of your messages keeps it for next time, in this browser.
+**Start from a ready-made task.** **Mẫu việc theo ngành** in the **+** menu, or `/samples`, opens **Mẫu việc** (Task templates): 29 tasks in eight fields, such as a cash-flow forecast, a sales analysis, a campaign plan or a contract review. Fill in a few boxes and the full request is written for you to check and send. **Lưu làm mẫu** (Save as template) under one of your messages keeps it for next time, in this browser.
 
 <img src="images/mau-viec.png" alt="Task templates by field" width="560">
 
@@ -230,7 +229,7 @@ All three AIs can use these tools by themselves when you ask in the chat. Micros
 
 **Notion**
 
-1. In the chat, click the plug icon or type `/tools`.
+1. In the chat, click **Word, Excel, Notion…** on the left or type `/tools`.
 2. Create an internal connection on Notion's integrations page and copy its key.
 3. In Notion, open each page you want to use, click **•••** and add that connection.
 4. Paste the key in AI Office and click **Kết nối** (Connect).

@@ -84,6 +84,10 @@ addEventListener('message',e=>{
  const note=new Notification(String(e.data.title).slice(0,80)||'AI Office',{body:String(e.data.text).slice(0,200),tag:'ai-office',renotify:true});
  note.onclick=()=>{focus();if(!chat.getClientRects().length)go('chat');note.close();};
 });
+// The name of the open chat stands on top of the chat page
+let talk='';const nameTalk=()=>{if(talk&&document.body.classList.contains('chat-mode'))by('page-title').textContent=talk;};
+addEventListener('message',e=>{const chat=by('chat-frame');if(e.data?.type==='ai-office:title'&&chat.src&&e.source===chat.contentWindow&&e.origin===new URL(chat.src).origin){talk=String(e.data.title).slice(0,120);nameTalk();}});
+document.addEventListener('office-pane',nameTalk);
 // Reviewing changes needs the whole window, also when the chat is a column beside the code
 addEventListener('message',e=>{
  if(e.data?.type!=='ai-office:full')return;

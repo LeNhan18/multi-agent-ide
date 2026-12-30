@@ -619,8 +619,8 @@ async def apply_draft(body: ApplyRequest | None = None, session: Session = Depen
     """``conflicts`` lists files both sides changed; nothing was applied, and the page asks again with ``choices``."""
     try:
         with chat.changing(session.id):
-            return {"files": await chat.workspaces.apply(chat.store.get_session(session.id), body.choices if body else None,
-                                                          body.only if body else None), "conflicts": []}
+            files, joined = await chat.workspaces.apply(chat.store.get_session(session.id), body.choices if body else None, body.only if body else None)
+            return {"files": files, "joined": joined, "conflicts": []}
     except ConflictError as exc:
         return {"files": [], "conflicts": exc.files}
     except WorkspaceError as exc:

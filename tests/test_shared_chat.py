@@ -20,7 +20,7 @@ from backend.app.chat.mcp_server import call_tool
 from backend.app.chat.runs import squads
 from backend.app.chat.store import MAX_PINNED, ChatStore, PinLimitError
 from backend.app.graphs.office import build_office_graph
-from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder, find_projects
+from backend.app.chat.workspace import Workspace, WorkspaceError, check_folder, find_projects, ConflictError
 from backend.app.tools.isolation import DraftError
 
 HEADERS = {"X-AI-Office": "1"}
@@ -46,6 +46,9 @@ with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
     f.write(json.dumps({{"args": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
+if name == "agy" and "SHELL" in ask and ("LUÔN" in ask or "NOTE FROM THE APP" not in ask):
+    print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": ""}}}}))
+    print('jetski: no output produced \u2014 a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. command(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve all tools.', file=sys.stderr); sys.exit()
 if "SLOW" in ask: time.sleep(30)
 if "QUOTA" in ask and name == "claude": print(json.dumps({{"type": "result", "is_error": True, "result": "You've hit your usage limit"}})); sys.exit(1)
 if "EDIT" in ask and (name == "agy" or "acceptEdits" in sys.argv or "workspace-write" in sys.argv):
@@ -469,7 +472,7 @@ async def test_edits_wait_in_a_draft_until_applied(chat, clis, tmp_path, git):
     assert view.files == ["a.txt"] and "+sửa bởi claude" in view.diffs["a.txt"] and "+sửa bởi codex" in view.diffs["a.txt"]
     with pytest.raises(WorkspaceError):
         chat.workspaces.set(session, None)
-    assert await chat.workspaces.apply(session) == ["a.txt"]
+    assert await chat.workspaces.apply(session) == (["a.txt"], [])
     assert (folder / "a.txt").read_text(encoding="utf-8") == "gốc\nsửa bởi claude\nsửa bởi codex\n"
     assert not chat.store.get_session(session.id).draft
     claude, codex = clis("claude")[-1]["args"], clis("codex")[-1]["args"]
@@ -483,11 +486,11 @@ async def test_conflict_keeps_both_sides_and_can_be_retried(chat, clis, tmp_path
     await ask(chat, session, "EDIT", "claude")
     (folder / "a.txt").write_text("đang sửa dở\n", encoding="utf-8")
     for _ in range(2):
-        with pytest.raises(WorkspaceError, match="vẫn giữ nguyên"):
+        with pytest.raises(ConflictError):
             await chat.workspaces.apply(chat.store.get_session(session.id))
     assert (folder / "a.txt").read_text(encoding="utf-8") == "đang sửa dở\n"
     (folder / "a.txt").write_text("gốc\n", encoding="utf-8")
-    assert await chat.workspaces.apply(chat.store.get_session(session.id)) == ["a.txt"]
+    assert await chat.workspaces.apply(chat.store.get_session(session.id)) == (["a.txt"], [])
 
 
 async def test_read_access_never_changes_the_folder(chat, clis, tmp_path):
@@ -1460,3 +1463,14 @@ async def test_rough_words_become_a_request(chat, clis):
     assert "xin chào" in await chat.clarify(session.id, "claude", "thêm test")
     prompt = clis("claude")[-1]["prompt"]
     assert "Viết hàm chia tiền" in prompt and prompt.endswith("# DRAFT\nthêm test") and len(chat.store.messages(session.id)) == 2
+
+
+async def test_gemini_goes_on_after_its_shell_was_refused(chat, clis):
+    session = chat.store.create_session()
+    reply = (await ask(chat, session, "SHELL", "gemini"))[-1]
+    first, second = clis("agy")
+    assert reply.text.startswith("xin chào từ agy") and not reply.error
+    assert "NOTE FROM THE APP" not in first["prompt"] and "the command permission" in second["prompt"]
+    assert not any("skip-permissions" in a for call in (first, second) for a in call["args"])  # never lets it run everything
+    reply = (await ask(chat, session, "SHELL LUÔN", "gemini"))[-1]
+    assert reply.error and "giao việc này cho Claude hay GPT" in reply.text and len(clis("agy")) == 4  # tries once more, not for ever

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 PAGE_CHARS = 6_000   # of a page in one result
+MORE_CHARS = 18_000  # when the assistant reads on: it wants the whole page, and every extra round costs more than the text
 MAX_STEPS = 12
 MAX_TABS = 8
 AWAY = -32_000  # where the window waits while its picture is shown inside AI Office
@@ -176,6 +177,8 @@ class Browser:
         self._pictures: dict[str, Picture] = {}
         self._marks: dict[str, dict] = {}  # where the assistant pressed last
         self._shown = False  # the window is on the screen, not only its picture
+        self._size: tuple[int, int] | None = None  # shape of the panel that shows the page
+        self._shapes: dict[Page, Any] = {}  # tabs that were given that shape; it lasts as long as the session kept here
 
     # ------------------------------------------------------------- for other threads
     def open(self, chat: str, url: str) -> str:
@@ -277,6 +280,7 @@ class Browser:
         self._tabs.clear()
         self._pictures.clear()
         self._marks.clear()
+        self._shapes.clear()
 
     async def _close(self) -> None:
         if self._context:
@@ -345,7 +349,9 @@ class Browser:
         await page.evaluate(_ABOUT)
         text = await page.evaluate(_READ)
         said, self._said = self._said, []
-        end = start + PAGE_CHARS
+        end = start + (MORE_CHARS if start else PAGE_CHARS)
+        if start and text:  # the user watches: show about the part that is being read
+            await page.evaluate("part => window.scrollTo({top: part * document.documentElement.scrollHeight, behavior: 'smooth'})", min(start / len(text), 1))
         more = f"\n[... còn {len(text) - end} ký tự: browser_read {{\"from\": {end}}} ...]" if end < len(text) else ""
         return "\n".join([*said, f"TRANG: {(await page.title())[:150]} | {page.url[:300]}", text[start:end] or "(trang trống hoặc chưa tải xong)"]) + more
 
@@ -471,6 +477,9 @@ class Browser:
             if picture:
                 await self._stop(picture)
             picture = self._pictures[chat] = Picture(page)
+            if self._size:
+                with contextlib.suppress(Exception):
+                    await self._fit(page, *self._size)
             await self._film(picture)
         picture.asked = time.monotonic()
         if picture.n <= after:
@@ -555,11 +564,15 @@ class Browser:
         """Give the page the shape of the panel that shows it. The window on the screen is the user's to size."""
         if self._shown:
             return
+        self._size = (width, height)
         if page.viewport_size:
             await page.set_viewport_size({"width": width, "height": height})
             return
-        frame = await page.evaluate("[outerWidth - innerWidth, outerHeight - innerHeight]")  # borders, tabs and address bar
-        await self._bounds(page, {"width": width + max(frame[0], 0), "height": height + max(frame[1], 0)})
+        # Not the window itself: Windows keeps that smaller than the screen, which left half of a tall panel empty
+        if page not in self._shapes:
+            self._shapes = {p: s for p, s in self._shapes.items() if not p.is_closed()}
+            self._shapes[page] = await page.context.new_cdp_session(page)
+        await self._shapes[page].send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 0, "mobile": False})
 
     async def _bounds(self, page: Page, bounds: dict) -> None:
         session = await page.context.new_cdp_session(page)
@@ -572,6 +585,10 @@ class Browser:
 
     async def _place(self, page: Page, shown: bool) -> None:
         """Bring the real window to the screen, or put it away again."""
+        if shown:  # there the page fills the window
+            for shape in self._shapes.values():
+                with contextlib.suppress(Exception):
+                    await shape.send("Emulation.clearDeviceMetricsOverride")
         await self._bounds(page, {"left": 80 if shown else AWAY, "top": 40 if shown else AWAY, "width": SIZE[0], "height": SIZE[1]})
         if shown:
             await page.bring_to_front()

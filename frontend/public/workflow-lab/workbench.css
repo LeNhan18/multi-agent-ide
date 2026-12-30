@@ -1,12 +1,15 @@
 /* Editor page: activity bar, side views, tabs, editor, panel, AI, status bar */
-.ide-mode .shell{grid-template-columns:60px minmax(0,1fr)}
-.ide-mode .ide-nav{padding:14px 8px}
-.ide-mode .ide-brand{padding:2px 6px 12px;font-size:0;gap:0}
-.ide-mode .brand-name{display:none}
-.ide-mode .ide-nav button{font-size:0;gap:0;justify-content:center;padding:10px 0}
-.ide-mode .nav-group{padding:0;margin:8px 10px;height:1px;background:var(--border);font-size:0}
-.ide-mode .nav-foot{padding:12px 0 4px;display:grid;justify-items:center}
-.ide-mode .nav-foot b,.ide-mode .nav-foot p{display:none}
+:is(.ide-mode,.nav-small) .shell{grid-template-columns:60px minmax(0,1fr)}
+:is(.ide-mode,.nav-small) .ide-nav{padding:14px 8px}
+:is(.ide-mode,.nav-small) .ide-brand{padding:2px 6px 12px;font-size:0;gap:0}
+:is(.ide-mode,.nav-small) .brand-name{display:none}
+/* The menu folds to its icons; the code page always has it that way */
+.ide-nav #nav-fold{width:32px;height:32px;padding:0;margin-left:auto;flex:none;justify-content:center;color:var(--text-muted)}.ide-mode #nav-fold{display:none}
+.nav-small .ide-brand{flex-direction:column;gap:10px}.nav-small #nav-fold{margin:0}@media(max-width:860px){.nav-small .ide-brand{flex-direction:row}#nav-fold{display:none!important}}
+:is(.ide-mode,.nav-small) .ide-nav button{font-size:0;gap:0;justify-content:center;padding:10px 0}
+:is(.ide-mode,.nav-small) .nav-group{padding:0;margin:8px 10px;height:1px;background:var(--border);font-size:0}
+:is(.ide-mode,.nav-small) .nav-foot{padding:12px 0 4px;display:grid;justify-items:center}
+:is(.ide-mode,.nav-small) .nav-foot b,:is(.ide-mode,.nav-small) .nav-foot p{display:none}
 .ide-mode .page-head{display:none}
 .ide-mode .ide-main{padding:0}
 .wb{--ed:#fff;--bar:#f6f7fa;--line:var(--border);--fg:var(--text-main);--dim:var(--text-muted);--on:var(--brand-tint);--acc:var(--brand-primary);--hov:var(--bg-hover);
@@ -144,9 +147,9 @@ dialog.wb-dlg{border:1px solid var(--border);border-radius:12px;padding:20px;wid
 .wb-dlg h2{margin:0;font-size:17px}.wb-dlg p{margin:0;color:var(--text-muted);overflow-wrap:anywhere;white-space:pre-line}
 .wb-dlg .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 @media(max-width:860px){
- .ide-mode .shell{grid-template-columns:minmax(0,1fr)}
+ :is(.ide-mode,.nav-small) .shell{grid-template-columns:minmax(0,1fr)}
  .ide-mode .page-head{display:flex;min-height:56px;padding:6px 12px}.ide-mode #new{display:none}
- .ide-mode .ide-nav{padding:14px 12px}.ide-mode .ide-nav button{font-size:inherit;gap:11px;justify-content:flex-start;padding:8px 10px}.ide-mode .ide-brand{font-size:16px;gap:10px}.ide-mode .brand-name{display:grid}
+ :is(.ide-mode,.nav-small) .ide-nav{padding:14px 12px}:is(.ide-mode,.nav-small) .ide-nav button{font-size:inherit;gap:11px;justify-content:flex-start;padding:8px 10px}:is(.ide-mode,.nav-small) .ide-brand{font-size:16px;gap:10px}:is(.ide-mode,.nav-small) .brand-name{display:grid}
  .wb{height:calc(100dvh - 56px);grid-template-columns:44px minmax(0,1fr)!important}
  .wb-side{position:absolute;z-index:12;left:44px;top:0;bottom:26px;width:min(290px,calc(100% - 44px));box-shadow:var(--shadow-float)}
  .wb.no-side .wb-side{display:none}
@@ -163,6 +166,6 @@ dialog.wb-dlg{border:1px solid var(--border);border-radius:12px;padding:20px;wid
  :root{--win:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw))}
  .page-head{padding-right:calc(var(--win) + 16px)}
  .page-head,.ide-brand,.wb-tabs,.wb-tabs [role=tablist]{-webkit-app-region:drag;app-region:drag}
- .page-head button,.wb-tab,.wb-tools{-webkit-app-region:no-drag;app-region:no-drag}
+ .page-head button,#nav-fold,.wb-tab,.wb-tools{-webkit-app-region:no-drag;app-region:no-drag}
  .wb:not(:has(.wb-ai:not([hidden]))) .wb-tabs{padding-right:var(--win)}
 }
