@@ -170,6 +170,17 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
     return [*args, "-"] if provider == "gpt" else args
 
 
+# Antigravity cannot ask anyone here, so it refuses a tool that needs a yes, and then the whole answer is lost.
+# Letting it run everything unasked would hand it the computer, so it is told and tries once more.
+_REFUSED = re.compile(r'required the "(\w+)" permission|headless mode cannot prompt|auto-denied', re.I)
+_WITHOUT = """
+
+# NOTE FROM THE APP
+Your last attempt was stopped and its answer lost, because it called a tool that is refused here{tool}. Do not call the shell
+(run_command) or that tool again. Read, list, search and edit with your file tools, inside the working directory only. If the work needs
+a command, name it in your reply the way the rules above say. File changes you already made are still there. Now answer the message."""
+
+
 def encode_prompt(provider: Provider, prompt: str) -> bytes:
     if provider == "gemini":
         return (json.dumps({"event": "user", "message": {"content": prompt}}) + "\n").encode()
@@ -498,6 +509,12 @@ class CLIRunner:
             if effort and re.search(r"unknown option|unexpected argument|effort|verbosity", detail, re.I):
                 # An older CLI, or a model without this setting: the answer matters more than the saving
                 return self.run(provider, prompt, model, group, cwd, access, files, images, watch, web)
+            if provider == "gemini" and (refused := _REFUSED.search(detail)):
+                tool = refused[1] or ""
+                if _WITHOUT[:22] not in prompt:
+                    return self.run(provider, prompt + _WITHOUT.format(tool=f" (it needs the {tool} permission)" if tool else ""), model, group, cwd, access, files, images, watch, web, effort)
+                raise CLIError("Gemini cứ đòi chạy lệnh trên máy nên bị chặn, dù app đã nhắc và cho làm lại. Hãy nhắn cụ thể tệp cần xem, "
+                               "hoặc giao việc này cho Claude hay GPT.") from exc
             if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
                 failure = CLIError(f"{detail}\n{LOGIN_HINT[provider]}")
                 failure.needs_login = True
