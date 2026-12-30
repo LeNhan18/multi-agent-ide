@@ -30,5 +30,13 @@ function showPane(name) {
 window.officeShell = {show: showPane, has: name => Object.hasOwn(pages, name)};
 document.getElementById('nav-toggle').onclick = () => document.body.classList.toggle('nav-open');
 document.getElementById('nav-shade').onclick = () => document.body.classList.remove('nav-open');
-for (const button of buttons) button.onclick = () => showPane(button.dataset.ide);
+for (const button of buttons) { button.onclick = () => showPane(button.dataset.ide); button.title = button.textContent.trim(); }
+const foldButton = document.getElementById('nav-fold');
+function fold(on) {
+ document.body.classList.toggle('nav-small', on);
+ foldButton.setAttribute('aria-expanded', !on);
+ foldButton.title = on ? 'Mở rộng menu' : 'Thu gọn menu'; foldButton.setAttribute('aria-label', foldButton.title);
+}
+foldButton.onclick = () => { const on = !document.body.classList.contains('nav-small'); fold(on); try { localStorage.setItem('nav-small', on ? '1' : ''); } catch { /* only not remembered */ } };
+try { fold(localStorage.getItem('nav-small') === '1'); } catch { /* starts open */ }
 })();

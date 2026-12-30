@@ -193,11 +193,16 @@ body.site .ico.named{padding:0;width:32px;justify-content:center}body.site .ico.
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}.md div:is(:hover,:focus-within)>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
 .start{height:100%;display:grid;align-content:center;justify-items:center;gap:6px;text-align:center}#log>.start{margin-bottom:0}.start .crew{gap:0;margin-bottom:6px}.start .crew .mascot{background:var(--panel);border:1px solid var(--line);border-radius:50%;padding:7px;margin:0 -5px}.start .crew svg{width:34px;height:34px}
 .start h2{font-size:18px}.start p{max-width:42ch}.ideas{display:grid;gap:6px;width:min(100%,380px);margin-top:14px}.ideas button{text-align:left;background:var(--panel);font-size:14px;padding:9px 13px;border-radius:9px}.ideas button:hover{border-color:var(--action)}
+/* The list of chats folds to a narrow strip */
+#left-top{display:flex;align-items:center;gap:6px}#new{flex:1;min-width:0;white-space:nowrap}#new svg{display:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+@media(min-width:681px){html:not(.slim) body.tuck{grid-template-columns:52px minmax(0,1fr) 290px}html:not(.slim) body.tuck.calm{grid-template-columns:52px minmax(0,1fr)}html:not(.slim) body.tuck.site{grid-template-columns:52px minmax(330px,1fr) minmax(0,1.35fr)}
+html:not(.slim) body.tuck #left{display:flex;padding:16px 9px}.tuck #left>:not(#left-top){display:none}.tuck #left-top{flex-direction:column-reverse;gap:10px}.tuck #new{flex:none;width:34px;height:34px;padding:0;display:grid;place-items:center}.tuck #new span{display:none}.tuck #new svg{display:block}}
+@media(min-width:681px) and (max-width:1050px){html:not(.slim) body.tuck{grid-template-columns:52px minmax(0,1fr)}}
 /* Beside the code, or on a phone: one line on top; the list of chats floats over the talk */
 #bar{display:none}
 .slim body{display:block;font-size:14px}.slim main{height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}.slim #bar{display:flex;align-items:center;gap:2px;padding:6px 8px 6px 6px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
 #past{display:flex;align-items:center;gap:6px;min-width:0;border:0;font-weight:600;padding:6px 8px;border-radius:8px}#past:hover{background:var(--me)}#past span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#past svg{width:14px;height:14px;color:var(--muted)}
-.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,18,40,.22)}.slim #left :is(h1,#new,#skills-open,#tools-open){display:none}
+.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,18,40,.22)}.slim #left :is(h1,#left-top,#skills-open,#tools-open){display:none}
 .slim #right{position:fixed;inset:0;width:auto;border:0;z-index:6;display:none}.slim #right.show{display:flex}.slim .toggle{display:inline-block}.slim .ico.toggle{display:none}.slim #log{padding:16px 14px}.slim form#send{padding:0 10px 8px}.slim form#send>#slash{left:10px;right:10px}.slim .md h3{font-size:15px}.slim .md h4{font-size:14px}.slim .msg pre,.slim .md code{font-size:13px}
 #hide{display:none}.panel #hide{display:inline-grid}
 @media print{:root{--bg:#fff;--panel:#fff;--fg:#111;--muted:#555;--line:#ccc;--me:#eef3fc;color-scheme:light}@page{margin:18mm}
@@ -208,7 +213,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
 <body>
 <aside id="left">
   <h1>Chat chung</h1>
-  <button class="primary" id="new" type="button">Cuộc trò chuyện mới</button>
+  <div id="left-top"><button class="primary" id="new" type="button" title="Cuộc trò chuyện mới"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Trò chuyện mới</span></button><button type="button" class="ico" id="tuck" aria-expanded="true" title="Thu gọn danh sách" aria-label="Thu gọn danh sách"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 4.500h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM9.500 4.500v15"/></svg></button></div>
   <button type="button" id="skills-open">Quản lý kỹ năng</button>
   <button type="button" id="tools-open">Word, Excel, Notion…</button>
   <button type="button" id="side-open" aria-controls="right">Bảng điều khiển</button>
@@ -907,6 +912,8 @@ $('find').oninput=guard(async()=>{
 });
 $('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('sessions').querySelector('button')?.click()}};
 $('new').onclick=create;
+const tuck=on=>{document.body.classList.toggle('tuck',on);const b=$('tuck');b.setAttribute('aria-expanded',!on);b.title=on?'Mở danh sách trò chuyện':'Thu gọn danh sách';b.setAttribute('aria-label',b.title);keep('tuck',on)};
+$('tuck').onclick=()=>{tuck(!document.body.classList.contains('tuck'));dispatchEvent(new Event('resize'))};tuck(!!saved('tuck')); // the open web page takes its new shape
 $('side-open').onclick=$('toggle').onclick=()=>side(document.body.classList.contains('calm'));$('close').onclick=()=>{side(false);$('text').focus()};
 side(innerWidth>1050&&saved('side')===true);
 const LEVELS={save:'Nhanh nhất. AI suy nghĩ ngắn, tin cũ được rút gọn, đội agent bớt một lượt gọi. Claude dùng Sonnet nếu bạn chưa chọn model.',balanced:'Để mỗi AI tự chọn mức suy nghĩ, gửi thêm tin cũ.',deep:'AI suy nghĩ lâu và đọc nhiều tin cũ. Dùng cho việc khó, như lỗi phức tạp hay phân tích lớn.'};
