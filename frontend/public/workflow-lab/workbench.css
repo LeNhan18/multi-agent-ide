@@ -166,6 +166,6 @@ dialog.wb-dlg{border:1px solid var(--border);border-radius:12px;padding:20px;wid
  :root{--win:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw))}
  .page-head{padding-right:calc(var(--win) + 16px)}
  .page-head,.ide-brand,.wb-tabs,.wb-tabs [role=tablist]{-webkit-app-region:drag;app-region:drag}
- .page-head button,.wb-tab,.wb-tools{-webkit-app-region:no-drag;app-region:no-drag}
+ .page-head button,#nav-fold,.wb-tab,.wb-tools{-webkit-app-region:no-drag;app-region:no-drag}
  .wb:not(:has(.wb-ai:not([hidden]))) .wb-tabs{padding-right:var(--win)}
 }

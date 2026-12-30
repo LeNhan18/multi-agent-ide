@@ -8,18 +8,23 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='ltn' gradientUnits='userSpaceOnUse' x1='20' y1='14' x2='55' y2='50'%3E%3Cstop stop-color='%2319e3b1'/%3E%3Cstop offset='1' stop-color='%231c8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='%230b1220'/%3E%3Cpath fill='%23ffffff' d='M9 14h7.500v29H26.500v7H9z'/%3E%3Cpath fill='url%28%23ltn%29' d='M20 14h19l8.500 17V14H55v36h-7.500L37.500 30.500V50H30V21H20z'/%3E%3C/svg%3E">
 <style>
 /* One column of talk; each assistant keeps one colour on its name, its picker and its edge. */
-:root{--bg:#f6f7fa;--panel:#fff;--fg:#151c28;--muted:#596476;--line:#dde3ec;--me:#e7effd;--action:#1b63e0;--on-action:#fff;
+:root{--bg:#fff;--panel:#fff;--soft:#f7f7f8;--fg:#16191f;--muted:#5c6370;--line:#e4e6ea;--me:#eff0f3;--action:#1b63e0;--on-action:#fff;
 --claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a;--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600}
-@media(prefers-color-scheme:dark){:root{--bg:#12171c;--panel:#1a2128;--fg:#e4eaf0;--muted:#98a5b2;--line:#303a44;--me:#23324a;
+@media(prefers-color-scheme:dark){:root{--bg:#1b1e22;--panel:#23272c;--soft:#15181b;--fg:#e6e9ec;--muted:#9aa3ad;--line:#343a41;--me:#2e333a;
 --action:#7cb1ff;--on-action:#0e1a24;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;color-scheme:dark}}
 /* Beside the code the editor's own theme decides */
-:root.light{--bg:#f6f7fa;--panel:#fff;--fg:#151c28;--muted:#596476;--line:#dde3ec;--me:#e7effd;--action:#1b63e0;--on-action:#fff;--claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a;--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600;color-scheme:light}
-:root.dark{--bg:#1e2227;--panel:#181b20;--fg:#dfe5ea;--muted:#9aa6b1;--line:#30363f;--me:#23324a;--action:#7cb1ff;--on-action:#0b1220;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;color-scheme:dark}
+:root.light{--bg:#fff;--panel:#fff;--soft:#f7f7f8;--fg:#16191f;--muted:#5c6370;--line:#e4e6ea;--me:#eff0f3;--action:#1b63e0;--on-action:#fff;--claude:#a8481f;--gpt:#0b7257;--gemini:#3458c4;--bad:#a3262a;--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600;color-scheme:light}
+:root.dark{--bg:#1e2227;--panel:#181b20;--soft:#14171b;--fg:#dfe5ea;--muted:#9aa6b1;--line:#30363f;--me:#2b3139;--action:#7cb1ff;--on-action:#0b1220;--claude:#eb9a72;--gpt:#5fcfac;--gemini:#9db4ff;--bad:#ff9a96;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr) 290px}
 aside{background:var(--panel);padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px;min-width:0}
-#left{border-right:1px solid var(--line)}#right{border-left:1px solid var(--line)}
+#left{background:var(--soft);border-right:1px solid var(--line);padding:10px;gap:1px}#left h1{padding:4px 9px 8px}
+.side{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:6px 9px;border:0;border-radius:9px;font-size:14px;text-align:left;white-space:nowrap}.side:hover{background:var(--hov)}.side svg{width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round;flex:none}.side span{overflow:hidden;text-overflow:ellipsis}
+#find-row input{border:0;background:none;padding:0;font-size:14px;outline:0}#find-row:focus-within{background:var(--panel);box-shadow:0 0 0 1px var(--line)}#left{--hov:color-mix(in srgb,var(--fg) 6%,transparent)}
+#sessions{gap:1px;margin-top:6px}#sessions li{border-radius:9px;align-items:center;gap:0}#sessions li:not(.when):is(:hover,:has([aria-current=true])){background:var(--hov)}#sessions .open{border:0;padding:7px 9px;border-radius:9px}#sessions .when{padding:14px 9px 4px;font-size:12px;color:var(--muted);font-weight:600}
+#sessions .del{display:inline-grid;place-items:center;border:0;padding:0 6px;height:30px;border-radius:8px;font-size:12.500px;opacity:0;white-space:nowrap}#sessions li:is(:hover,:focus-within) .del,#sessions .del.sure{opacity:1}#sessions .del:hover,#sessions .del.sure{color:var(--bad)}#sessions .del svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round}@media(hover:none){#sessions .del{opacity:1}}
+#right{border-left:1px solid var(--line)}
 h1,h2{font-size:16px;margin:0}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 12px}
@@ -29,8 +34,8 @@ button:hover{border-color:var(--muted)}button:disabled{opacity:.5;cursor:default
 ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 li{display:flex;gap:4px;align-items:start;min-width:0}
 li>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
-.open{text-align:left;border-color:transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.open[aria-current=true]{background:var(--me);font-weight:600}
+.open{text-align:left;font-size:14px;border-color:transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.open[aria-current=true]{font-weight:600}
 .del{border-color:transparent;color:var(--muted);padding:6px 8px}
 #memories li{display:block;border-bottom:1px solid var(--line);padding:8px 0;font-size:14px;overflow-wrap:anywhere}
 #memories li.pinned{border-left:3px solid var(--action);padding-left:10px}
@@ -39,7 +44,7 @@ li>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
 small,.hint{color:var(--muted);font-size:13px;margin:0}
 main{display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr);min-width:0;height:100vh;height:100dvh}
 #log{overflow:auto;padding:24px 20px}
-#log>*{max-width:760px;margin:0 auto 18px}
+#log>*{max-width:768px;margin:0 auto 22px}
 .msg{white-space:pre-wrap;overflow-wrap:anywhere}
 .msg b{display:block;font-size:14px;color:var(--c)}
 .msg b{display:flex;align-items:center;gap:8px}
@@ -50,7 +55,7 @@ main{display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr);min-width:0;hei
 .msg small{display:block;margin-top:8px;white-space:pre-wrap}
 .msg pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;white-space:pre;font:14px/1.5 Consolas,ui-monospace,monospace;margin:8px 0}
 .claude{--c:var(--claude)}.gpt{--c:var(--gpt)}.gemini{--c:var(--gemini)}.user{--c:var(--muted)}
-form#send>*{max-width:760px;margin:0 auto}
+form#send>*{max-width:768px;margin:0 auto}
 textarea{width:100%;display:block;resize:vertical;min-height:76px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg)}
 input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--bg)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:10px}
@@ -58,13 +63,12 @@ input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;paddi
 .pick input{accent-color:var(--c);width:17px;height:17px}
 .grow{flex:1}
 #status{min-height:1.5em;font-size:14px;color:var(--muted);padding-top:6px}
-.toggle{display:inline-block}.ico.toggle{display:inline-grid}
 /* The panel opens when it is wanted, so the talk has the room */
 body.calm{grid-template-columns:240px minmax(0,1fr)}body.calm #right{display:none}
 .md{white-space:normal}.md>*{margin:0 0 .7em}.md>:last-child{margin-bottom:0}.md h3{font-size:17px}.md h4{font-size:16px}
 .md ul,.md ol{display:block;padding-left:1.5em}.md ul{list-style:disc}.md li{display:list-item}.md a{color:var(--action)}
 .md code{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px;font:14px Consolas,ui-monospace,monospace}
-.md pre code{border:0;padding:0}.wide{overflow:auto}.md table{border-collapse:collapse}.md td,.md th{border:1px solid var(--line);padding:4px 10px;text-align:left}
+.md pre code{border:0;padding:0}.wide{overflow:auto}.md table{border-collapse:collapse}.md td,.md th{border-bottom:1px solid var(--line);padding:7px 22px 7px 0;text-align:left}.md th{font-size:14px;color:var(--muted);font-weight:600}
 .acts{display:flex;gap:4px;margin-top:4px}.acts button{border:0;padding:2px 8px 2px 0;font-size:13px;color:var(--muted)}
 .files{display:flex;gap:8px;flex-wrap:wrap}.files:empty{display:none}
 .chip{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--panel);font-size:14px;max-width:240px}
@@ -99,9 +103,8 @@ form#send>#doing{margin-bottom:10px;display:flex;gap:8px;align-items:center;flex
 #hunk{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px 6px;z-index:6;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 22px rgba(10,18,40,.2)}#hunk button:not(.ico){padding:4px 11px;font-size:13px}#change-at{min-width:62px;text-align:center}
 #changes-status{flex:1;min-width:120px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 #review-files{display:flex;gap:6px;flex:1;min-width:0;overflow:hidden}#review-files button{display:inline-flex;gap:8px;align-items:center;padding:3px 9px;font-size:13px;white-space:nowrap;flex:none;max-width:230px}#review-files button span:first-child{overflow:hidden;text-overflow:ellipsis}#review b{white-space:nowrap}
-html.slim #review-files{display:none}html.slim #browser{padding:0;width:32px;justify-content:center}html.slim #browser span{display:none}html.slim #review-sum{flex:1}
+html.slim #review-files{display:none}html.slim #review-sum{flex:1}
 @media(max-width:760px){#changes{width:100vw;height:100dvh;border:0;border-radius:0}#changes[open]{grid-template:auto auto auto minmax(0,1fr) auto/minmax(0,1fr)}#changes nav{border-right:0;border-bottom:1px solid var(--line);max-height:26vh}#change-side{display:none}}
-#skill,#squad{max-width:210px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:14px}
 dialog{width:min(760px,calc(100vw - 24px));max-height:min(86vh,820px);border:1px solid var(--line);border-radius:10px;padding:0;background:var(--panel);color:var(--fg);overflow:auto}
 dialog::backdrop{background:#0008}
 .dlg{padding:20px;display:grid;gap:14px}
@@ -115,23 +118,28 @@ dialog::backdrop{background:#0008}
 .skill summary{cursor:pointer;color:var(--muted)}
 #source{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);width:100%}
 #pickbar{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line)}
-@media(max-width:1050px){body{grid-template-columns:220px minmax(0,1fr)}#right{position:fixed;inset:0 0 0 auto;width:min(320px,100%);z-index:2;display:none}#right.show{display:flex}.toggle{display:inline-block}.ico.toggle{display:inline-grid}}
+@media(max-width:1050px){body{grid-template-columns:220px minmax(0,1fr)}#right{position:fixed;inset:0 0 0 auto;width:min(320px,100%);z-index:2;display:none}#right.show{display:flex}}
 @media(max-width:680px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#left{border:0;border-bottom:1px solid var(--line);max-height:26vh}main{height:auto;min-height:0}#log{padding:16px}form#send{padding:0 12px 10px}}
 /* The composer: who answers on top, the text, then how to work and the send button */
 .ico{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-color:transparent;border-radius:8px;color:var(--muted);flex:none}.ico:hover:not(:disabled){background:var(--me);color:var(--fg);border-color:transparent}
 .ico svg,#go svg,#stop svg,#folder svg,.pick svg.more,#past svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 form#send{border:0;background:none;padding:0 20px 12px;position:relative}
-#card{border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 1px 3px rgba(16,28,60,.05)}#card:focus-within{border-color:var(--action);box-shadow:0 0 0 3px color-mix(in srgb,var(--action) 14%,transparent)}
-#card textarea{border:0;background:none;resize:none;min-height:60px;max-height:45vh;padding:8px 14px;outline:0}#card textarea::placeholder{color:var(--muted)}
-#picks{display:flex;flex-wrap:wrap;gap:6px;padding:10px 10px 0}
+#card{border:1px solid var(--line);border-radius:22px;background:var(--panel);box-shadow:0 2px 12px rgba(16,24,40,.06)}#card:focus-within{border-color:color-mix(in srgb,var(--fg) 26%,var(--line));box-shadow:0 4px 18px rgba(16,24,40,.09)}
+#card textarea{border:0;background:none;resize:none;field-sizing:content;min-height:50px;max-height:40vh;padding:14px 18px 6px;outline:0}#card textarea::placeholder{color:var(--muted)}
+#picks{display:flex;align-items:center;gap:2px;min-width:0}
+.pick:not(:has(input:checked)){border-color:transparent}.pick:not(:has(input:checked)) label{font-size:0;gap:0;padding:3px 5px}.pick:not(:has(input:checked)) :is(small,button){display:none}.pick:not(:has(input:checked)):hover{background:var(--me)}
 .pick{position:relative;padding:0;gap:0;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--muted);font-weight:500}
 .pick label{display:inline-flex;align-items:center;gap:6px;padding:3px 2px 3px 5px;cursor:pointer;min-height:28px}.pick .mascot svg{width:20px;height:20px;filter:grayscale(1);opacity:.55}
 .pick input{position:absolute;opacity:0;width:1px;height:1px}.pick:has(input:checked){border-color:var(--c);color:var(--fg);background:color-mix(in srgb,var(--c) 9%,transparent)}.pick:has(input:checked) .mascot svg{filter:none;opacity:1}
 .pick:has(input:focus-visible){outline:2px solid var(--action);outline-offset:2px}.pick:has(input:disabled){opacity:.55}.pick:has(input:disabled) label{cursor:default;padding-right:10px}
 .pick small{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.pick button{border:0;padding:0 8px 0 3px;min-height:28px;color:var(--muted);border-radius:0 99px 99px 0}.pick button:hover{color:var(--fg)}.pick svg.more{width:14px;height:14px}
-.tools{display:flex;align-items:center;gap:2px;min-width:0;padding:4px 8px 8px}
-#skill,#squad{field-sizing:content;border:0;background-color:transparent;padding:6px 4px 6px 8px;border-radius:8px;font-size:13px;color:var(--muted);max-width:165px;min-width:0;text-overflow:ellipsis;cursor:pointer}:is(#skill,#squad):hover{background-color:var(--me);color:var(--fg)}:is(#skill,#squad) option{background:var(--panel);color:var(--fg)}
-#go,#stop{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border-radius:10px;flex:none}#go:disabled{background:var(--line);border-color:var(--line);color:var(--muted);opacity:1}#stop{border-color:var(--fg)}#stop[hidden],#go[hidden]{display:none}
+.tools{display:flex;align-items:center;gap:4px;min-width:0;padding:2px 8px 8px;position:relative}
+#more-menu{position:absolute;left:0;bottom:calc(100% - 2px);z-index:4;width:min(320px,calc(100vw - 40px));padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 14px 40px rgba(10,18,40,.18);display:grid}#more-menu{overflow:auto}#more-menu.down{bottom:auto;top:calc(100% - 2px)}
+#more-menu>button{display:flex;gap:11px;align-items:center;text-align:left;border:0;border-radius:9px;padding:7px 10px;font-size:14px;line-height:1.35}#more-menu>button:hover{background:var(--me)}#more-menu>button[aria-pressed=true]::after{content:'';width:12px;height:6px;margin:-4px 4px 0 auto;border:solid var(--action);border-width:0 0 2px 2px;transform:rotate(-45deg);flex:none}#more-menu small{display:block;font-size:12.500px}#more-menu svg{width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round;flex:none}#more-menu hr{border:0;border-top:1px solid var(--line);margin:5px 10px;width:auto}
+#more-menu label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 10px;font-size:14px}#more-menu select{border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg);font-size:13px;width:190px}
+#picks{flex:none}#card{container-type:inline-size}@container (max-width:470px){.tools{flex-wrap:wrap}#chosen{order:-1;flex:1 0 100%;padding:0 6px 4px}#chosen:empty{display:none}.pick small{display:none!important}.many .pick label{font-size:0;gap:0;padding:3px 5px}.many .pick button{display:none}}
+#more[aria-expanded=true]{background:var(--me);color:var(--fg)}#chosen{display:flex;gap:4px;min-width:0;overflow:hidden}#chosen button{display:inline-flex;align-items:center;gap:5px;border:0;border-radius:99px;padding:4px 10px;font-size:13px;color:var(--action);background:color-mix(in srgb,var(--action) 9%,transparent);white-space:nowrap;min-width:0}#chosen button:hover{background:color-mix(in srgb,var(--action) 16%,transparent)}#chosen button:not(:last-child){flex:none}#chosen span{overflow:hidden;text-overflow:ellipsis}#chosen svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.200;stroke-linecap:round;flex:none}
+#go,#stop{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border-radius:50%;flex:none}#go{background:var(--fg);border-color:var(--fg);color:var(--bg)}#go:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 82%,var(--bg))}#go:disabled{background:var(--line);border-color:var(--line);color:var(--muted);opacity:1}#stop{border-color:var(--fg)}#stop[hidden],#go[hidden]{display:none}
 .under{display:flex;align-items:center;gap:10px;padding-top:6px;min-height:34px}
 #folder{display:inline-flex;align-items:center;gap:6px;border:0;padding:4px 8px;border-radius:7px;font-size:13px;color:var(--muted);max-width:60%}#folder:hover{background:var(--me);color:var(--fg)}#folder svg{width:16px;height:16px}#folder span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #status{padding:0;min-height:0;font-size:13px;flex:1;min-width:0;text-align:right;overflow-wrap:anywhere}
@@ -163,14 +171,14 @@ html.slim .mate{grid-template-columns:18px minmax(0,1fr) auto}html.slim .mate .w
 .live>div:not(.trail):not(:empty)::after{content:'';display:inline-block;width:7px;height:7px;margin-left:4px;border-radius:50%;background:var(--c);animation:beat 1s infinite alternate}@keyframes beat{to{opacity:.2}}@media(prefers-reduced-motion:reduce){.live .trail>summary::before,.live>div:not(.trail)::after{animation:none}}
 .found{white-space:normal}.found span,.found small{display:block;overflow:hidden;text-overflow:ellipsis}.found small{font-weight:400;max-height:2.9em}
 #usage{width:100%;border-collapse:collapse;font-size:14px}#usage td,#usage th{text-align:right;padding:4px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}#usage :is(td,th):first-child{text-align:left}
-.ico.named{width:auto;padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:14px}.ico[aria-pressed=true]{background:var(--action);color:var(--on-action)}.ico[aria-pressed=true]:hover{background:var(--action);color:var(--on-action)}
+.ico[aria-pressed=true]{background:var(--action);color:var(--on-action)}.ico[aria-pressed=true]:hover{background:var(--action);color:var(--on-action)}
 #plan-days button{padding:4px 12px;border-radius:99px;font-size:14px}#plan-days button[aria-pressed=true]{background:var(--me);border-color:var(--action);font-weight:600}
 #fields button{padding:4px 12px;border-radius:99px;font-size:14px}#fields button[aria-pressed=true]{background:var(--me);border-color:var(--action);font-weight:600}
 #tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}#tasks button{text-align:left;padding:11px 13px;display:grid;gap:3px;align-content:start}#tasks button:hover{border-color:var(--action)}#tasks strong{font-size:15px}
 #fill,#company-fields,#plans-form{display:grid;gap:12px}#fill label,#company-fields label,#plans-form label{display:grid;gap:4px;font-weight:600;font-size:14px}#plan-time{width:auto!important;justify-self:start}:is(#fill,#company-fields,#plans-form) :is(input,textarea){font-weight:400;border:1px solid var(--line);border-radius:7px;padding:8px 11px;background:var(--bg);min-height:0;width:100%}
 .given{display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:10px;background:var(--panel);text-align:left;max-width:100%}.given:hover{border-color:var(--action)}.given span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}.given .kind{font-size:11px;font-weight:700;background:var(--me);border-radius:6px;padding:7px 6px;min-width:42px;text-align:center}
 #packs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}.pack{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.pack small{display:block}.pack button{flex:none}
-.pick.auto{--c:var(--action)}.pick.auto label{padding-right:10px}.pick.auto svg{width:18px;height:18px;margin-left:3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#picks.auto .pick:not(.auto){opacity:.5}
+.pick.auto{--c:var(--action)}.pick.auto:has(input:checked) label{padding-right:10px}.pick.auto svg{width:18px;height:18px;margin-left:3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#picks.auto .pick:not(.auto){opacity:.5}
 label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check small{display:block}label.check input{margin-top:4px}
 /* Charts */
 .chart{margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px;white-space:normal}.chart figcaption{display:grid;gap:4px;margin-bottom:8px}.stage{position:relative}.stage svg{display:block;max-width:100%;height:auto}
@@ -179,31 +187,33 @@ label.check{display:flex;gap:8px;align-items:start;font-size:14px}label.check sm
 .tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(10,18,40,.16);padding:6px 10px;font-size:13px;white-space:nowrap;z-index:2}.chart details{margin-top:8px;font-size:14px}.chart summary{cursor:pointer;color:var(--muted);font-size:13px}
 /* The page an AI has open, beside the talk */
 body.site{grid-template-columns:220px minmax(330px,1fr) minmax(0,1.35fr)}body.site #right{display:none}@media(max-width:1250px){body.site{grid-template-columns:minmax(330px,1fr) minmax(0,1.45fr)}body.site #left{display:none}}
-body.site .ico.named{padding:0;width:32px;justify-content:center}body.site .ico.named span{display:none}
 #site{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;height:100vh;height:100dvh;border-left:1px solid var(--line);background:var(--panel)}
 #site>header{display:flex;align-items:center;gap:4px;padding:8px;border-bottom:1px solid var(--line);min-width:0}#site-go{flex:1;min-width:60px}#site-url{border-radius:99px;padding:5px 14px;font-size:13px}#site>header>button:not(.ico){font-size:13px;padding:4px 11px;white-space:nowrap}
-#site-body{position:relative;overflow:auto;background:var(--bg);padding:10px;display:grid;align-content:start}#site-stage{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff;box-shadow:0 6px 24px rgba(10,18,40,.12);cursor:pointer}#site-stage:has(#site-img:not([src])){visibility:hidden}#site-stage.typing{outline:2px solid var(--action);outline-offset:2px}
+#site-body{position:relative;overflow:auto;background:var(--soft);padding:10px;display:grid;align-content:start}#site-stage{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff;box-shadow:0 6px 24px rgba(10,18,40,.12);cursor:pointer}#site-stage:has(#site-img:not([src])){visibility:hidden}#site-stage.typing{outline:2px solid var(--action);outline-offset:2px}
 #site-img{display:block;width:100%;height:auto;user-select:none}#site-keys{position:absolute;left:0;top:0;width:1px;height:1px;min-height:0;padding:0;border:0;opacity:0;resize:none;pointer-events:none}#site-wait{position:absolute;inset:0;margin:0;display:grid;place-items:center;color:var(--muted);font-size:14px}
 #site-dot{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid #e5484d;background:rgba(229,72,77,.22);pointer-events:none;opacity:0}#site-dot.hit{animation:press 1.600s ease-out}@keyframes press{0%{opacity:0;transform:scale(2)}15%{opacity:1;transform:scale(1)}70%{opacity:1}to{opacity:0}}
 #site>footer{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 12px;border-top:1px solid var(--line);font-size:13px;min-width:0}#site-title{font-weight:600;max-width:36%;flex:none}#site-doing{color:var(--muted);flex:1;min-width:0}#site>footer>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#site-note:not(:empty){color:var(--bad);white-space:normal!important;max-width:45%}#site>footer button{font-size:13px;padding:3px 10px;white-space:nowrap}
 .beat{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}#site.working .beat{background:var(--gpt);animation:beat 1s infinite alternate}@media(prefers-reduced-motion:reduce){#site.working .beat,#site-dot.hit{animation-duration:1.600s;animation-iteration-count:1}}
 @media(max-width:900px){body.site{display:block}body.site #site{position:fixed;inset:0;z-index:7;border:0}}.slim body.site{display:block}.slim body.site #site{position:fixed;inset:0;z-index:7;border:0}#site-host{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Messages */
-.msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:14px 14px 4px 14px;padding:9px 14px;max-width:88%;white-space:pre-wrap}
+.msg{position:relative}.msg.user{background:none;padding:0;display:grid;justify-items:end}.msg.user>b{display:none}#log>.msg.user{margin-bottom:6px}.msg.user>.say{background:var(--me);border-radius:20px;padding:10px 17px;max-width:80%;white-space:pre-wrap}
 .mascot svg{width:24px;height:24px}.acts{opacity:0;transition:opacity .12s}.msg:is(:hover,:focus-within)>.acts,.msg:last-child>.acts{opacity:1}.md div:is(:hover,:focus-within)>.acts{opacity:1}@media(hover:none){.acts{opacity:1}}
-.start{height:100%;display:grid;align-content:center;justify-items:center;gap:6px;text-align:center}#log>.start{margin-bottom:0}.start .crew{gap:0;margin-bottom:6px}.start .crew .mascot{background:var(--panel);border:1px solid var(--line);border-radius:50%;padding:7px;margin:0 -5px}.start .crew svg{width:34px;height:34px}
-.start h2{font-size:18px}.start p{max-width:42ch}.ideas{display:grid;gap:6px;width:min(100%,380px);margin-top:14px}.ideas button{text-align:left;background:var(--panel);font-size:14px;padding:9px 13px;border-radius:9px}.ideas button:hover{border-color:var(--action)}
+.start{height:100%;display:grid;align-content:end;justify-items:center;gap:6px;text-align:center;padding-bottom:22px}#log>.start{margin-bottom:0}.start .crew{gap:0;margin-bottom:8px}.start .crew .mascot{background:var(--panel);border:1px solid var(--line);border-radius:50%;padding:7px;margin:0 -5px}.start .crew svg{width:30px;height:30px}
+.start h2{font-size:27px;line-height:1.3;font-weight:600;letter-spacing:-.02em;text-wrap:balance}.start p{max-width:52ch}
+/* Before the first message the text box waits in the middle, with a few things to start from under it */
+#ideas{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}#ideas:empty{display:none}#ideas button{border-radius:99px;font-size:13.500px;padding:7px 15px;color:var(--muted);background:var(--panel)}#ideas button:hover{background:var(--me);color:var(--fg);border-color:var(--line)}form#send>#ideas{margin-bottom:10px}
+html:not(.slim) main:has(.start){grid-template-rows:minmax(0,1fr) auto minmax(0,.85fr)}html:not(.slim) main:has(.start) form#send{display:flex;flex-direction:column}html:not(.slim) main:has(.start) form#send>*{width:100%}html:not(.slim) main:has(.start) #ideas{order:1;margin:14px auto 0}html:not(.slim) main:has(.start) #log{padding-bottom:0}
 /* The list of chats folds to a narrow strip */
-#left-top{display:flex;align-items:center;gap:6px}#new{flex:1;min-width:0;white-space:nowrap}#new svg{display:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#left-top{display:flex;align-items:center;gap:4px}#new{flex:1;min-width:0;font-weight:600}#new svg{stroke:var(--fg)}
 @media(min-width:681px){html:not(.slim) body.tuck{grid-template-columns:52px minmax(0,1fr) 290px}html:not(.slim) body.tuck.calm{grid-template-columns:52px minmax(0,1fr)}html:not(.slim) body.tuck.site{grid-template-columns:52px minmax(330px,1fr) minmax(0,1.35fr)}
-html:not(.slim) body.tuck #left{display:flex;padding:16px 9px}.tuck #left>:not(#left-top){display:none}.tuck #left-top{flex-direction:column-reverse;gap:10px}.tuck #new{flex:none;width:34px;height:34px;padding:0;display:grid;place-items:center}.tuck #new span{display:none}.tuck #new svg{display:block}}
+html:not(.slim) body.tuck #left{display:flex;padding:10px 7px}.tuck #left>:is(h1,#find-row,#sessions),.tuck .side span{display:none}.tuck #left-top{flex-direction:column-reverse;gap:4px}.tuck .side{flex:none;justify-content:center;padding:0;width:36px;height:36px}.tuck #tuck{width:36px;height:36px}}
 @media(min-width:681px) and (max-width:1050px){html:not(.slim) body.tuck{grid-template-columns:52px minmax(0,1fr)}}
 /* Beside the code, or on a phone: one line on top; the list of chats floats over the talk */
 #bar{display:none}
 .slim body{display:block;font-size:14px}.slim main{height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}.slim #bar{display:flex;align-items:center;gap:2px;padding:6px 8px 6px 6px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
 #past{display:flex;align-items:center;gap:6px;min-width:0;border:0;font-weight:600;padding:6px 8px;border-radius:8px}#past:hover{background:var(--me)}#past span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#past svg{width:14px;height:14px;color:var(--muted)}
-.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,18,40,.22)}.slim #left :is(h1,#left-top,#skills-open,#tools-open){display:none}
-.slim #right{position:fixed;inset:0;width:auto;border:0;z-index:6;display:none}.slim #right.show{display:flex}.slim .toggle{display:inline-block}.slim .ico.toggle{display:none}.slim #log{padding:16px 14px}.slim form#send{padding:0 10px 8px}.slim form#send>#slash{left:10px;right:10px}.slim .md h3{font-size:15px}.slim .md h4{font-size:14px}.slim .msg pre,.slim .md code{font-size:13px}
+.slim #left{display:none}.slim #left.open{display:flex;position:fixed;z-index:5;top:46px;left:8px;width:min(340px,calc(100% - 16px));max-height:min(440px,70vh);padding:10px;gap:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,18,40,.22)}.slim #left :is(h1,#left-top,#skills-open,#tools-open,#side-open){display:none}
+.slim #right{position:fixed;inset:0;width:auto;border:0;z-index:6;display:none}.slim #right.show{display:flex}.slim #log{padding:16px 14px}.slim form#send{padding:0 10px 8px}.slim form#send>#slash{left:10px;right:10px}.slim .md h3{font-size:15px}.slim .md h4{font-size:14px}.slim .msg pre,.slim .md code{font-size:13px}
 #hide{display:none}.panel #hide{display:inline-grid}
 @media print{:root{--bg:#fff;--panel:#fff;--fg:#111;--muted:#555;--line:#ccc;--me:#eef3fc;color-scheme:light}@page{margin:18mm}
 html,html body,html main{display:block!important;height:auto!important;background:#fff;overflow:visible!important}#left,#right,#bar,#send,dialog,.acts,.go-plan,.start{display:none!important}
@@ -213,11 +223,11 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
 <body>
 <aside id="left">
   <h1>Chat chung</h1>
-  <div id="left-top"><button class="primary" id="new" type="button" title="Cuộc trò chuyện mới"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Trò chuyện mới</span></button><button type="button" class="ico" id="tuck" aria-expanded="true" title="Thu gọn danh sách" aria-label="Thu gọn danh sách"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 4.500h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM9.500 4.500v15"/></svg></button></div>
-  <button type="button" id="skills-open">Quản lý kỹ năng</button>
-  <button type="button" id="tools-open">Word, Excel, Notion…</button>
-  <button type="button" id="side-open" aria-controls="right">Bảng điều khiển</button>
-  <input type="text" id="find" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm trong các cuộc trò chuyện">
+  <div id="left-top"><button type="button" class="side" id="new" title="Cuộc trò chuyện mới"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h8M15.500 4.500a2.100 2.100 0 0 1 3 3L8 18l-4 1 1-4z"/></svg><span>Trò chuyện mới</span></button><button type="button" class="ico" id="tuck" aria-expanded="true" title="Thu gọn danh sách" aria-label="Thu gọn danh sách"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 4.500h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM9.500 4.500v15"/></svg></button></div>
+  <label class="side" id="find-row"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 1 0 0-13M15.500 15.500L20 20"/></svg><input type="text" id="find" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm kiếm"></label>
+  <button type="button" class="side" id="skills-open" title="Quản lý kỹ năng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500c-2-1.400-4.600-2-8-2v13c3.400 0 6 .6 8 2 2-1.400 4.600-2 8-2v-13c-3.400 0-6 .6-8 2zM12 6.500v13"/></svg><span>Kỹ năng</span></button>
+  <button type="button" class="side" id="tools-open" title="Word, Excel, Notion…"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5V8M15 3.5V8M6.500 8h11v3.500a5.500 5.500 0 0 1-11 0zM12 17v3.500"/></svg><span>Word, Excel, Notion…</span></button>
+  <button type="button" class="side" id="side-open" aria-controls="right" title="Bộ nhớ, sổ công việc, cách AI làm việc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0"/></svg><span>Bảng điều khiển</span></button>
   <ul id="sessions"></ul>
 </aside>
 <main>
@@ -238,22 +248,28 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
     </div>
     <div id="slash" role="listbox" aria-label="Chọn model hoặc lệnh" hidden></div>
     <input type="file" id="picker" multiple hidden>
+    <div id="ideas"></div>
     <div id="card">
-      <div id="picks" role="group" aria-label="AI trả lời"></div>
       <div class="files" id="queue"></div>
       <div class="files" id="pending"></div>
-      <textarea id="text" rows="2" aria-label="Tin nhắn" placeholder="Nhắn cho AI, gõ @ để chỉ tệp, / để mở lệnh" title="Enter để gửi, Shift+Enter để xuống dòng" aria-controls="slash"></textarea>
+      <textarea id="text" rows="1" aria-label="Tin nhắn" placeholder="Nhắn cho AI, gõ @ để chỉ tệp, / để mở lệnh" title="Enter để gửi, Shift+Enter để xuống dòng" aria-controls="slash"></textarea>
       <div class="tools">
-        <button type="button" class="ico" id="attach" title="Đính kèm tệp, ảnh" aria-label="Đính kèm tệp, ảnh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11.500l-7.300 7.300a4.600 4.600 0 0 1-6.500-6.500l7.600-7.600a3 3 0 0 1 4.300 4.300l-7.600 7.600a1.500 1.500 0 0 1-2.100-2.100l6.900-6.900"/></svg></button>
-        <button type="button" class="ico named" id="web" aria-pressed="false" title="Tìm trên web" aria-label="Tìm trên web"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M3.5 12h17M12 3.500c2.500 2.300 3.800 5.200 3.800 8.500s-1.300 6.200-3.800 8.500c-2.500-2.300-3.800-5.200-3.800-8.500s1.300-6.200 3.800-8.500z"/></svg><span>Web</span></button>
-        <button type="button" class="ico named" id="browser" aria-pressed="false" title="Cho AI dùng trình duyệt" aria-label="Cho AI dùng trình duyệt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500A2 2 0 0 1 6 4.500h12a2 2 0 0 1 2 2v5M4 9h16M4 6.500v10a2 2 0 0 0 2 2h5M13.500 13.500l7 2.700-3 1.300-1.300 3z"/></svg><span>Trình duyệt</span></button>
-        <button type="button" class="ico" id="samples" title="Mẫu việc theo ngành" aria-label="Mẫu việc theo ngành"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h6v6H5zM13.500 5H19v6h-5.500zM5 13.500h6V19H5zM13.500 13.500H19V19h-5.500z"/></svg></button>
-        <button type="button" class="ico" id="clarify" title="Viết rõ giúp: biến câu ngắn thành yêu cầu đầy đủ để bạn xem lại trước khi gửi" aria-label="Viết rõ yêu cầu giúp tôi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L15.500 8.500M13.500 6.500l4 4M18 3v4M16 5h4M7 4v3M5.500 5.500h3M19 15v3M17.500 16.500h3"/></svg></button>
-        <button type="button" class="ico" id="mic" aria-pressed="false" title="Nói để nhập" aria-label="Nói để nhập" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
-        <select id="squad" aria-label="Cách làm" title="Cách làm"><option value="">Trả lời trực tiếp</option><option value="plan">Lập kế hoạch trước</option><option value="team">Chia việc cho nhiều agent</option></select>
-        <select id="skill" aria-label="Kỹ năng" title="Kỹ năng"></select>
+        <button type="button" class="ico" id="more" title="Thêm tệp, công cụ và cách làm" aria-label="Thêm tệp, công cụ và cách làm" aria-expanded="false" aria-controls="more-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <div id="more-menu" hidden>
+          <button type="button" id="attach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11.500l-7.300 7.300a4.600 4.600 0 0 1-6.500-6.500l7.600-7.600a3 3 0 0 1 4.300 4.300l-7.600 7.600a1.500 1.500 0 0 1-2.100-2.100l6.900-6.900"/></svg><span>Đính kèm tệp, ảnh<small>Word, Excel, PDF, ảnh, mã nguồn</small></span></button>
+          <button type="button" id="samples"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h6v6H5zM13.500 5H19v6h-5.500zM5 13.500h6V19H5zM13.500 13.500H19V19h-5.500z"/></svg><span>Mẫu việc theo ngành<small>Tài chính, bán hàng, marketing…</small></span></button>
+          <button type="button" id="clarify"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L15.500 8.500M13.500 6.500l4 4M18 3v4M16 5h4M7 4v3M5.500 5.500h3M19 15v3M17.500 16.500h3"/></svg><span>Viết rõ yêu cầu giúp tôi<small>Biến câu ngắn thành yêu cầu đầy đủ để bạn xem lại</small></span></button>
+          <hr>
+          <button type="button" id="web" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M3.5 12h17M12 3.500c2.500 2.300 3.800 5.200 3.800 8.500s-1.300 6.200-3.800 8.500c-2.500-2.300-3.800-5.200-3.800-8.500s1.300-6.200 3.800-8.500z"/></svg><span>Tìm trên web<small>Câu trả lời có ghi nguồn</small></span></button>
+          <button type="button" id="browser" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500A2 2 0 0 1 6 4.500h12a2 2 0 0 1 2 2v5M4 9h16M4 6.500v10a2 2 0 0 0 2 2h5M13.500 13.500l7 2.700-3 1.300-1.300 3z"/></svg><span>Dùng trình duyệt<small>AI mở và thao tác trên trang web</small></span></button>
+          <hr>
+          <label>Cách làm<select id="squad"><option value="">Trả lời trực tiếp</option><option value="plan">Lập kế hoạch trước</option><option value="team">Chia việc cho nhiều agent</option></select></label>
+          <label>Kỹ năng<select id="skill"></select></label>
+        </div>
+        <div id="chosen"></div>
         <span class="grow"></span>
-        <button type="button" class="ico toggle" id="toggle" title="Bảng điều khiển: bộ nhớ, sổ công việc, cách AI làm việc" aria-label="Bảng điều khiển"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1.500 1.500 0 0 1 1.500 1.500V20L12 16l-6.500 4V5.500A1.500 1.500 0 0 1 7 4z"/></svg></button>
+        <div id="picks" role="group" aria-label="AI trả lời"></div>
+        <button type="button" class="ico" id="mic" aria-pressed="false" title="Nói để nhập" aria-label="Nói để nhập" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
         <button type="button" id="stop" title="Dừng" aria-label="Dừng" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.500" fill="currentColor"/></svg></button>
         <button class="primary" id="go" title="Gửi (Enter)" aria-label="Gửi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg></button>
       </div>
@@ -504,7 +520,7 @@ const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textCont
   ...(m.author==='user'&&m.text?[el('button',{type:'button',textContent:'Lưu làm mẫu',onclick:()=>saveSample(m)})]:[]),
   ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
 // The send button is live only when a message can go out, and says what is missing
-function ready(){const none=!document.querySelector('#picks input:checked');$('picks').classList.toggle('auto',auto);$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
+function ready(){const none=!document.querySelector('#picks input:checked');$('picks').classList.toggle('auto',auto);$('picks').classList.toggle('many',document.querySelectorAll('#picks input:checked').length>1);$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
   const box=$('text');box.style.height='auto';box.style.height=Math.max(60,box.scrollHeight)+'px'}
 // What an AI did for an answer: files it read and changed, commands, tools
 const span=n=>n<60?n+' giây':Math.floor(n/60)+' phút'+(n%60?' '+n%60+' giây':''),amount=n=>n>=1000?(n/1000).toLocaleString('vi',{maximumFractionDigits:1})+' nghìn token':n+' token';
@@ -550,10 +566,9 @@ function startPage(rules){
   const name=workspace?.path.split(/[\\/]/).filter(Boolean).at(-1),write=workspace&&workspace.access!=='read';
   const ideas=workspace?['Giải thích dự án này làm gì và chạy ra sao','Tìm lỗi và những chỗ dễ hỏng',write?'Viết test cho phần quan trọng nhất':'Đề xuất các việc nên cải thiện trước']:['Lên kế hoạch cho một ý tưởng','Viết hoặc sửa một đoạn văn bản'];
   const put=t=>{$('text').value=t;ready();$('text').focus()};
+  $('ideas').replaceChildren(el('button',{type:'button',textContent:'Mẫu việc theo ngành',onclick:()=>showGallery()}),...ideas.map(t=>el('button',{type:'button',textContent:t,onclick:()=>put(t)})),...(workspace&&!rules&&write?[el('button',{type:'button',textContent:'Viết quy tắc dự án',onclick:()=>writeRules()})]:[]),...(workspace?[]:[el('button',{type:'button',textContent:'Mở một dự án',onclick:()=>showPlace()})]));
   return el('div',{className:'start'},el('div',{className:'crew'},...Object.keys(ART).map(mascot)),el('h2',{textContent:name?'Bạn muốn làm gì với '+name+'?':'Bạn muốn làm gì hôm nay?'}),
-    el('p',{className:'hint',textContent:'Chọn một hoặc nhiều AI. Đổi AI giữa chừng vẫn giữ mạch chuyện.'}),
-    ...(rules?[el('p',{className:'hint',textContent:'Các AI đang theo quy tắc trong '+rules+'.'})]:[]),
-    el('div',{className:'ideas'},el('button',{type:'button',textContent:'Chọn mẫu việc: tài chính, bán hàng, marketing…',onclick:()=>showGallery()}),...ideas.map(t=>el('button',{type:'button',textContent:t,onclick:()=>put(t)})),...(workspace&&!rules&&write?[el('button',{type:'button',textContent:'Viết AGENTS.md: quy tắc dự án cho các AI',onclick:()=>writeRules()})]:[]),...(workspace?[]:[el('button',{type:'button',textContent:'Mở một dự án để AI đọc tệp…',onclick:()=>showPlace()})])));
+    ...(rules?[el('p',{className:'hint',textContent:'Các AI đang theo quy tắc trong '+rules+'.'})]:[]));
 }
 // Writes to outside services wait here for the user's yes
 const ASKS={notion_append:['thêm nội dung vào một trang Notion','page'],notion_create:['tạo một trang mới trong Notion','parent'],computer_use:['bấm và gõ trong ứng dụng','app']};
@@ -602,10 +617,11 @@ function drawWork(view){
     ...(blank&&!w.constraints?.length?[]:[el('button',{type:'button',className:'del',style:'justify-self:start;padding-left:0',disabled:busy,textContent:'Xóa sổ, bắt đầu việc mới',onclick:e=>{if(e.target.textContent!=='Chắc chưa?'){e.target.textContent='Chắc chưa?';return}guard(async()=>{await api('/sessions/'+view.session.id+'/work','PUT',{});await refresh()})()}})]));
 }
 $('onward-go').onclick=()=>{$('text').value='Làm tiếp: '+$('onward-text').title;ready();$('send').requestSubmit()};
+let titled=false; // the app around the page shows the name of the open chat
 function draw(view){
   drawAsks(view);window.drawSite?.(view);
   const key=JSON.stringify([view.session.id,view.rewindable,view.waiting.length>0||view.run?.status==='running',view.messages.length?'':[view.workspace?.path,view.workspace?.access,view.rules],view.messages.map(m=>[m.id,m.note]),view.waiting]);
-  busy=view.waiting.length>0||view.run?.status==='running';drawDoing(view);drawWork(view);ready();$('now').textContent=view.session.title;
+  busy=view.waiting.length>0||view.run?.status==='running';drawDoing(view);drawWork(view);ready();if($('now').textContent!==view.session.title||!titled){$('now').textContent=view.session.title;titled=true;if(window.parent!==window)window.parent.postMessage({type:'ai-office:title',title:view.session.title},'*')}
   workspace=view.workspace;$('review').hidden=!view.draft||busy;if(view.draft&&!busy)sumUp(view);$('folder-name').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
   if(key===drawn){const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;drawLive(view);if(end&&busy)log.scrollTop=log.scrollHeight;return}drawn=key;rewindable=new Set(view.rewindable);
   const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
@@ -619,7 +635,7 @@ function draw(view){
   if(broken?.error&&!busy){const others=Object.keys(ART).filter(p=>p!==broken.author&&$('pick-'+p)&&!$('pick-'+p).disabled);
     if(others.length)log.append(el('div',{className:'go-plan'},el('small',{textContent:broken.kind==='limit'?NAMES[broken.author]+' đã hết lượt. Để AI khác làm tiếp:':'Để AI khác thử:'}),...others.map(p=>el('button',{type:'button',textContent:NAMES[p],onclick:guard(async()=>{busy=true;try{await api('/sessions/'+view.session.id+'/retry','POST',{provider:p})}catch(e){busy=false;throw e}await refresh()})}))))}
   if(newRights===view.session.id&&!busy&&workspace)log.append(el('div',{className:'go-plan'},el('button',{type:'button',className:'primary',textContent:'Làm lại với quyền mới',onclick:()=>{$('text').value='Quyền hiện giờ là '+ACCESS[workspace.access]+'. Làm yêu cầu trước đó của tôi đi.';ready();$('send').requestSubmit()}}),el('small',{textContent:'Quyền mới có hiệu lực từ tin tiếp theo. Câu trả lời ở trên được viết theo quyền cũ.'})));
-  if(!view.messages.length)log.append(startPage(view.rules));
+  if(view.messages.length)$('ideas').replaceChildren();else log.append(startPage(view.rules));
   drawLive(view);
   if(busy||!$('status').textContent.startsWith('Đã'))$('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
   if(end||busy)log.scrollTop=log.scrollHeight;
@@ -650,16 +666,18 @@ async function listSessions(){
   const all=await api('/sessions');
   if(!all.some(s=>s.id===current))current=all[0]?.id||null;
   const wanted=$('find').value.trim().toLowerCase();
-  $('sessions').replaceChildren(...all.filter(s=>!wanted||s.id===current||s.title.toLowerCase().includes(wanted)).map(s=>{
+  const midnight=new Date().setHours(0,0,0,0),when=s=>{const days=(midnight-new Date(s.updated_at))/864e5;return days<=0?'Hôm nay':days<=1?'Hôm qua':days<=7?'7 ngày qua':days<=30?'30 ngày qua':'Cũ hơn'};let group='';
+  $('sessions').replaceChildren(...all.filter(s=>!wanted||s.id===current||s.title.toLowerCase().includes(wanted)).flatMap(s=>{
     const open=el('button',{type:'button',className:'open',textContent:s.title,title:s.title,onclick:()=>select(s.id)});
     open.setAttribute('aria-current',s.id===current);
     open.ondblclick=()=>{const input=el('input',{type:'text',value:s.title,maxLength:80});input.setAttribute('aria-label','Tên cuộc trò chuyện');open.replaceWith(input);input.select();let done=false;
       const finish=guard(async save=>{if(done)return;done=true;if(save&&input.value.trim())await api('/sessions/'+s.id,'PATCH',{title:input.value.trim()});await listSessions()});
       input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false)}};open.title=s.title+' (bấm đúp để đổi tên)';
-    let armed=false;const del=el('button',{type:'button',className:'del',textContent:'Xóa'});
-    del.onclick=guard(async()=>{if(!armed){armed=true;del.textContent='Chắc chưa?';setTimeout(()=>{armed=false;del.textContent='Xóa'},3000);return}
+    let armed=false;const del=el('button',{type:'button',className:'del',title:'Xóa'});del.setAttribute('aria-label','Xóa '+s.title);
+    const rest=()=>{armed=false;del.classList.remove('sure');del.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.400L17 7M10.500 10.500v5M13.500 10.500v5"/></svg>'};rest();
+    del.onclick=guard(async()=>{if(!armed){armed=true;del.classList.add('sure');del.textContent='Xóa nhé?';setTimeout(rest,3000);return}
       await api('/sessions/'+s.id,'DELETE');drawn='';await listSessions();if(current)await refresh();else await create()});
-    return el('li',{},open,del)}));
+    const head=when(s)===group?[]:[el('li',{className:'when',textContent:group=when(s)})];return [...head,el('li',{},open,del)]}));
   keep('current',current);
 }
 const select=guard(async id=>{if(id===current&&drawn)return;if(id!==current){pending=[];drawPending();if(busy&&current)away.add(current)}away.delete(id);current=id;drawn='';busy=false;drawQueue();await listSessions();await refresh()});
@@ -703,7 +721,7 @@ function skillRow(s,box,...actions){
 function showLibrary(all){
   library=all;drawPacks();const keepValue=$('skill').value||saved('skill')||'auto';
   $('skill').replaceChildren(new Option('Tự chọn kỹ năng','auto'),new Option('Không dùng kỹ năng','off'),...all.filter(s=>s.enabled).map(s=>new Option(s.name,s.id)));
-  $('skill').value=keepValue;if(!$('skill').value)$('skill').value='auto';
+  $('skill').value=keepValue;if(!$('skill').value)$('skill').value='auto';drawChosen();
   $('installed').replaceChildren(...all.map(s=>{
     const box=el('input',{type:'checkbox',checked:s.enabled,title:'Bật hoặc tắt'});
     box.onchange=skillGuard(async()=>showLibrary(await api('/skills','PATCH',{id:s.id,enabled:box.checked})));
@@ -713,7 +731,7 @@ function showLibrary(all){
 const picked=()=>[...$('found').querySelectorAll('input:checked')].map(b=>found[+b.dataset.n]);
 function countPicked(){const n=picked().length;$('pickbar').hidden=!n;$('picked').textContent='Đã chọn '+n+' kỹ năng'}
 async function working(button,text,run){button.disabled=true;$('skills-status').textContent=text;try{await run()}finally{button.disabled=false}}
-$('skill').onchange=()=>keep('skill',$('skill').value);
+$('skill').onchange=()=>{keep('skill',$('skill').value);drawChosen()};
 $('skills-open').onclick=()=>$('skills').showModal();$('skills-close').onclick=()=>$('skills').close();
 let packs=[];
 function drawPacks(){const have=new Set(library.map(s=>s.id));$('packs').replaceChildren(...packs.map(p=>{const got=p.ids.filter(i=>have.has(i)).length,all=got===p.ids.length;
@@ -797,13 +815,13 @@ $('past').onclick=()=>showPast(!$('left').classList.contains('open'));$('session
 addEventListener('pointerdown',e=>{if($('left').classList.contains('open')&&!e.target.closest('#left,#past'))showPast(false)});
 $('left').onkeydown=e=>{if(e.key==='Escape'&&$('left').classList.contains('open')){e.stopPropagation();showPast(false);$('past').focus()}};
 // Wide windows give the panel a column of its own, narrower ones lay it over the talk
-const side=on=>{$('right').classList.toggle('show',on);document.body.classList.toggle('calm',!on);$('toggle').setAttribute('aria-expanded',on);keep('side',on)};
+const side=on=>{$('right').classList.toggle('show',on);document.body.classList.toggle('calm',!on);$('side-open').setAttribute('aria-expanded',on);keep('side',on)};
 $('right').onkeydown=e=>{if(e.key==='Escape'&&$('right').classList.contains('show')){side(false);$('text').focus()}};
 $('bar-new').onclick=()=>$('new').click();$('bar-memory').onclick=()=>{side(true);$('close').focus()};$('bar-skills').onclick=()=>$('skills').showModal();$('bar-tools').onclick=$('tools-open').onclick=()=>showTools();
 $('hide').onclick=()=>window.parent.postMessage('ai-office:close','*');
 $('to-network').onclick=()=>window.parent.postMessage('ai-office:network','*');
 $('resume').onclick=guard(async()=>{await api('/sessions/'+current+'/resume','POST');await refresh()});
-$('squad').onchange=()=>keep('squad',$('squad').value);
+$('squad').onchange=()=>{keep('squad',$('squad').value);drawChosen()};
 let squads=[];
 const writeRules=()=>{$('text').value='Đọc dự án này rồi viết hoặc cập nhật tệp AGENTS.md ở thư mục gốc cho các AI làm việc sau này. Ngắn gọn, dưới 120 dòng, chỉ ghi điều có thật trong dự án: dự án làm gì, cách cài, chạy và kiểm tra, cấu trúc thư mục, quy ước viết mã, và những chỗ dễ sai.';ready();$('text').focus()};
 function drawDoing(view){
@@ -817,7 +835,20 @@ function drawDoing(view){
 }
 // Ready-made tasks by field; the user's own are kept in this browser
 let gallery=null,field=saved('field')||'finance';
-const setWeb=on=>{$('web').setAttribute('aria-pressed',on);keep('web',on);$('web').title=on?'Đang cho AI tìm trên web. Bấm để tắt':'Tìm trên web'};
+// The plus menu holds everything that is not needed for each message; what is on shows beside it and goes off with a click
+const showMore=on=>{const m=$('more-menu');m.hidden=!on;$('more').setAttribute('aria-expanded',on);if(!on)return;
+  const b=$('more').getBoundingClientRect(),up=b.top-16,down=innerHeight-b.bottom-16,below=down>up;m.classList.toggle('down',below);m.style.maxHeight=Math.max(up,down)+'px'}; // to the side with more room
+$('more').onclick=()=>showMore($('more-menu').hidden);
+$('more-menu').addEventListener('click',e=>{if(e.target.closest('button'))showMore(false)});
+addEventListener('pointerdown',e=>{if(!e.target.closest('#more-menu,#more'))showMore(false)});
+$('more-menu').onkeydown=$('more').onkeydown=e=>{if(e.key==='Escape'&&!$('more-menu').hidden){e.stopPropagation();showMore(false);$('more').focus()}};
+function drawChosen(){
+  const chip=(text,off)=>{const b=el('button',{type:'button',title:'Bấm để tắt: '+text,onclick:()=>{off();$('text').focus()}},el('span',{textContent:text}));b.insertAdjacentHTML('beforeend','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>');return b};
+  const on=id=>$(id).getAttribute('aria-pressed')==='true',skill=$('skill').value;
+  $('chosen').replaceChildren(...(on('web')?[chip('Web',()=>$('web').click())]:[]),...(on('browser')?[chip('Trình duyệt',()=>$('browser').click())]:[]),
+    ...($('squad').value?[chip($('squad').selectedOptions[0].textContent,()=>setSquad(''))]:[]),...(skill&&skill!=='auto'?[chip(skill==='off'?'Không dùng kỹ năng':$('skill').selectedOptions[0].textContent,()=>{$('skill').value='auto';$('skill').onchange()})]:[]));
+}
+const setWeb=on=>{$('web').setAttribute('aria-pressed',on);keep('web',on);drawChosen()};
 $('web').onclick=()=>{const on=$('web').getAttribute('aria-pressed')!=='true';setWeb(on);$('status').textContent=on?'AI được tìm trên internet và phải ghi nguồn.':'Đã tắt tìm trên web.'};
 if(saved('web'))setWeb(true);
 // Turns a few words into a full request; the user reads it before it goes out, and Ctrl+Z style: the old words stay one click away
@@ -829,7 +860,7 @@ $('clarify').onclick=guard(async()=>{const box=$('text'),b=$('clarify');
   try{const {text}=await api('/sessions/'+current+'/clarify','POST',{text:was,provider:(targets.length?targets:able)[0]});
     if(box.value.trim()!==was)return;if(text){rough=was;box.value=text;b.dataset.done=text;ready();box.focus();$('status').textContent='Xem lại phần trong [ngoặc vuông] rồi gửi. Bấm lại nút này để lấy câu cũ.'}else $('status').textContent='AI chưa viết được, bạn cứ gửi câu cũ.'}finally{b.disabled=false}});
 // Not remembered: an AI gets the browser only where the user has just turned it on
-const browserOn=()=>$('browser').getAttribute('aria-pressed')==='true',setBrowser=on=>{$('browser').setAttribute('aria-pressed',on);$('browser').title=on?'Đang cho AI dùng trình duyệt. Bấm để tắt':'Cho AI dùng trình duyệt'};
+const browserOn=()=>$('browser').getAttribute('aria-pressed')==='true',setBrowser=on=>{$('browser').setAttribute('aria-pressed',on);drawChosen()};
 $('browser').onclick=()=>{setBrowser(!browserOn());$('status').textContent=browserOn()?'AI được mở và thao tác trên cửa sổ trình duyệt riêng. Gửi, mua, xóa thì hỏi bạn trước.':'Đã tắt trình duyệt.'};
 const mineOf=()=>saved('samples')||[];
 const showGallery=guard(async()=>{gallery??=(await api('/templates')).fields;$('gallery').showModal();drawGallery()});
@@ -914,7 +945,7 @@ $('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('sessions').que
 $('new').onclick=create;
 const tuck=on=>{document.body.classList.toggle('tuck',on);const b=$('tuck');b.setAttribute('aria-expanded',!on);b.title=on?'Mở danh sách trò chuyện':'Thu gọn danh sách';b.setAttribute('aria-label',b.title);keep('tuck',on)};
 $('tuck').onclick=()=>{tuck(!document.body.classList.contains('tuck'));dispatchEvent(new Event('resize'))};tuck(!!saved('tuck')); // the open web page takes its new shape
-$('side-open').onclick=$('toggle').onclick=()=>side(document.body.classList.contains('calm'));$('close').onclick=()=>{side(false);$('text').focus()};
+$('side-open').onclick=()=>side(document.body.classList.contains('calm'));$('close').onclick=()=>{side(false);$('text').focus()};
 side(innerWidth>1050&&saved('side')===true);
 const LEVELS={save:'Nhanh nhất. AI suy nghĩ ngắn, tin cũ được rút gọn, đội agent bớt một lượt gọi. Claude dùng Sonnet nếu bạn chưa chọn model.',balanced:'Để mỗi AI tự chọn mức suy nghĩ, gửi thêm tin cũ.',deep:'AI suy nghĩ lâu và đọc nhiều tin cũ. Dùng cho việc khó, như lỗi phức tạp hay phân tích lớn.'};
 $('saving').value=LEVELS[saved('saving')]?saved('saving'):'save';$('saving').onchange=()=>{keep('saving',$('saving').value);$('saving-hint').textContent=LEVELS[$('saving').value]};$('saving').onchange();
@@ -935,7 +966,7 @@ function closeSlash(){$('slash').hidden=true;slashItems=[];$('text').removeAttri
 const plain=t=>t.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
 const slug=s=>plain(s.name).trim().replace(/\s+/g,'-');
 const enter=name=>{$('text').value='/'+name+' ';$('text').focus();LISTS[name].load?.();drawSlash()};
-const setSquad=id=>{$('squad').value=id;keep('squad',id);$('status').textContent='Đã chọn: '+$('squad').selectedOptions[0].textContent+'.'};
+const setSquad=id=>{$('squad').value=id;keep('squad',id);drawChosen();$('status').textContent='Đã chọn: '+$('squad').selectedOptions[0].textContent+'.'};
 // name: [description, action]. A command with a list in LISTS opens that list instead.
 const COMMANDS={model:['Chọn model cho Claude, GPT, Gemini'],project:['Chọn dự án trong thư mục đã cấp quyền'],folder:['Cấp hoặc gỡ quyền thư mục trên máy',()=>showPlace()],
   plan:['Chỉ lập kế hoạch, bạn duyệt rồi mới làm',()=>setSquad('plan')],rules:['Viết hoặc cập nhật AGENTS.md, quy tắc dự án cho các AI',()=>writeRules()],
@@ -1030,17 +1061,17 @@ guard(async()=>{
   able=providers.filter(p=>p.installed).map(p=>p.id);auto=auto&&able.length>0;
   {const box=el('input',{type:'checkbox',id:'pick-auto',checked:auto,disabled:!able.length}),face=el('span',{});face.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.500-3M13.500 10L16 7h4M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/></svg>';
    box.onchange=()=>{auto=box.checked;keep('auto',auto);ready();$('status').textContent=auto?'Ứng dụng chọn AI và model theo độ khó, rồi ghi lý do dưới tin của bạn.':''};
-   $('picks').append(el('span',{className:'pick auto',title:'Câu dễ dùng model nhanh, việc khó dùng model mạnh. Không tốn thêm lượt gọi'},el('label',{},box,face,'Tự chọn')))}
+   $('picks').append(el('span',{className:'pick auto',title:'Tự chọn AI: câu dễ dùng model nhanh, việc khó dùng model mạnh. Không tốn thêm lượt gọi'},el('label',{},box,face,'Tự chọn')))}
   for(const p of providers){
     const box=el('input',{type:'checkbox',id:'pick-'+p.id,checked:targets.includes(p.id),disabled:!p.installed});
     box.onchange=()=>{if(auto){auto=false;keep('auto',false);$('pick-auto').checked=false;for(const x of providers)$('pick-'+x.id).checked=x.id===p.id}targets=providers.map(x=>x.id).filter(id=>$('pick-'+id).checked);keep('targets',targets);ready();$('status').textContent=targets.length?'':'Chọn ít nhất một AI để trả lời.'};
     const more=el('button',{type:'button',title:'Chọn model cho '+NAMES[p.id],ariaLabel:'Chọn model cho '+NAMES[p.id],onclick:()=>{enter('model');$('text').value='/model '+NAMES[p.id].toLowerCase()+' ';drawSlash()}});more.innerHTML='<svg class="more" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.500l6 6 6-6"/></svg>';
-    $('picks').append(el('span',{className:'pick '+p.id,title:p.installed?'':'Chưa tìm thấy lệnh '+p.command},el('label',{},box,mascot(p.id),NAMES[p.id]+(p.installed?'':' (chưa cài)'),el('small',{id:'using-'+p.id})),...(p.installed?[more]:[])));
+    $('picks').append(el('span',{className:'pick '+p.id,title:p.installed?NAMES[p.id]+': bấm để thêm hoặc bỏ':NAMES[p.id]+' chưa cài: không thấy lệnh '+p.command},el('label',{},box,mascot(p.id),NAMES[p.id]+(p.installed?'':' (chưa cài)'),el('small',{id:'using-'+p.id})),...(p.installed?[more]:[])));
     const input=el('input',{type:'text',id:'model-'+p.id,value:models[p.id]||'',onchange:()=>{models[p.id]=input.value.trim();keep('models',models);showModels()}});input.setAttribute('list','list-'+p.id);
     $('models').append(el('label',{className:p.id},NAMES[p.id],input,el('datalist',{id:'list-'+p.id})));
   }
   showModels();loadModels();
-  squads=await api('/squads');$('squad').append(...squads.map(s=>el('option',{value:s.id,textContent:'Cả đội: '+s.name})));$('squad').value=saved('squad')||'';if($('squad').selectedIndex<0)$('squad').value='';
+  squads=await api('/squads');$('squad').append(...squads.map(s=>el('option',{value:s.id,textContent:'Cả đội: '+s.name})));$('squad').value=saved('squad')||'';if($('squad').selectedIndex<0)$('squad').value='';drawChosen();
   showLibrary(await api('/skills'));
   const {sources,packs:offered}=await api('/skills/sources');packs=offered;drawPacks();
   $('sources').append(...sources.map(s=>el('option',{value:s.repo,textContent:s.about})));

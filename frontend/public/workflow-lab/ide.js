@@ -23,6 +23,7 @@ function showPane(name) {
  document.body.classList.remove('nav-open');
  document.body.classList.toggle('ide-mode', name === 'editor');
  document.body.classList.toggle('chat-mode', name === 'chat'); // it has a button of its own for something new
+ if (folded === null) fold(name === 'chat'); // the chat has a list of its own beside the menu
  scrollTo(0, 0);
  if (started) history.replaceState(null, '', '#' + name); started = true;
  document.dispatchEvent(new CustomEvent('office-pane', {detail: name}));
@@ -37,6 +38,8 @@ function fold(on) {
  foldButton.setAttribute('aria-expanded', !on);
  foldButton.title = on ? 'Mở rộng menu' : 'Thu gọn menu'; foldButton.setAttribute('aria-label', foldButton.title);
 }
-foldButton.onclick = () => { const on = !document.body.classList.contains('nav-small'); fold(on); try { localStorage.setItem('nav-small', on ? '1' : ''); } catch { /* only not remembered */ } };
-try { fold(localStorage.getItem('nav-small') === '1'); } catch { /* starts open */ }
+foldButton.onclick = () => { const on = !document.body.classList.contains('nav-small'); fold(on); folded = on; try { localStorage.setItem('nav-small', on ? '1' : ''); } catch { /* only not remembered */ } };
+let folded = null; // the user's own choice, once there is one
+try { const was = localStorage.getItem('nav-small'); if (was !== null) folded = was === '1'; } catch { /* starts open */ }
+if (folded !== null) fold(folded);
 })();

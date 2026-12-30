@@ -113,12 +113,11 @@ Office files, the browser tool and FFmpeg need no setup. The browser tool uses t
 | 1 | Conversations | Open, rename or delete them |
 | 2 | Who answers | Turn each AI on or off, or let the app choose |
 | 3 | Text box | Type a message, `@` for a file, `/` for a command |
-| 4 | Tools for this message | Attach files, search the web, use a browser, task templates, the wand, the microphone |
-| 5 | How to work, and skills | Direct reply, plan first, divide the work, or a squad |
-| 6 | Project | The project the AIs may use, and their permission |
-| 7 | Send | Becomes a stop button while an AI answers |
-| 8 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
-| 9 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
+| 4 | The **+** menu | Files, task templates, **Viết rõ yêu cầu** (Write it out for me), web, browser, how to work, and skills |
+| 5 | Project | The project the AIs may use, and their permission |
+| 6 | Send | Becomes a stop button while an AI answers |
+| 7 | **Sổ công việc** (Work log) | Goal, steps, rules and the next action |
+| 8 | **Bộ nhớ chung** (Shared memory) | What every AI knows in every conversation |
 
 8 and 9 are in the **Bảng điều khiển** (Control panel). It is closed at first; open it with its button on the left. AI Office remembers whether you keep it open.
 
@@ -221,7 +220,7 @@ You can also install skills from any public GitHub repository that has `SKILL.md
 1. The text of an installed skill is stored in `chat.db`, at the version that was downloaded. It does not change by itself.
 2. With **Tự chọn kỹ năng** (Choose skills automatically) each message carries only the names of your skills, with a short line each while there are 25 or fewer.
 3. When one fits, the AI opens that skill alone, up to 30,000 characters of it. Only then does its text cost tokens.
-4. To decide yourself, pick a skill under the text box or type `/skill-name your request`. **Không dùng kỹ năng** (No skills) leaves them out.
+4. To decide yourself, pick a skill in the **+** menu or type `/skill-name your request`. **Không dùng kỹ năng** (No skills) leaves them out.
 
 Up to 150 skills can be installed, but each one you turn on makes every message a little longer, so keep to what you use. Skills are written by other people: read them first. AI Office takes only the instructions and never runs the scripts that come with them.
 
