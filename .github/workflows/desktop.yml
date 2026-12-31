@@ -3,11 +3,11 @@ name: Desktop app
 # Builds the installers for Windows, macOS and Linux and tries each one. The files are under Artifacts of the run;
 # a tag like v1.0.0 also puts them into a draft release, which is public only after someone publishes it.
 on:
-  push:
-    tags: ["v*"]
   pull_request:
     paths: ["desktop/**", "backend/**", "frontend/**", "config/**", "pyproject.toml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
+  push:
+    branches: [thu-desktop]
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 40
     defaults:
       run: { shell: bash, working-directory: desktop }
-    env: { PYTHONUTF8: "1", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+    env: { PYTHONUTF8: "1", CSC_IDENTITY_AUTO_DISCOVERY: "false", CHECK_INSTALL: "1" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,6 +55,19 @@ jobs:
             xvfb-run -a ./bundle/python/bin/python3 check.py "/opt/AI Office/ai-office"
             ./dist/AI-Office-*.AppImage --appimage-extract >/dev/null && xvfb-run -a ./bundle/python/bin/python3 check.py ./squashfs-root/AppRun
           fi
+      - if: always()
+        run: |
+          python -m pip install -q pillow
+          npm ls --depth 0
+          du -sh bundle/* dist/* || true
+          python - <<'X'
+          import base64,glob,io
+          from PIL import Image
+          for f in sorted(glob.glob('shots/*.png')):
+              i=Image.open(f).convert('RGB'); i.thumbnail((1300,900)); b=io.BytesIO(); i.quantize(64).save(b,'PNG',optimize=True)
+              t=base64.b64encode(b.getvalue()).decode()
+              for n in range(0,len(t),3000): print('SNAP',f.replace('\\\\','/').split('/')[-1],n//3000,t[n:n+3000])
+          X
       - name: What went wrong
         if: failure()
         run: tail -n 40 "$APPDATA/ai-office/"*.log "$HOME/Library/Application Support/ai-office/"*.log "$HOME/.config/ai-office/"*.log "$APPDATA/AI Office/"*.log "$HOME/Library/Application Support/AI Office/"*.log "$HOME/.config/AI Office/"*.log 2>/dev/null || true
