@@ -26,7 +26,8 @@ jobs:
     timeout-minutes: 40
     defaults:
       run: { shell: bash, working-directory: desktop }
-    env: { PYTHONUTF8: "1", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+    # The Mac app is signed "ad hoc", without any key; electron-builder would skip that for pull requests
+    env: { PYTHONUTF8: "1", CSC_FOR_PULL_REQUEST: "true", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
