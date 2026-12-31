@@ -533,7 +533,7 @@ for(const type of ['pointerup','pointercancel'])addEventListener(type,()=>{seeki
 let timer=0,polling=false,chosen='',follow=true;
 const read=async path=>{const r=await fetch('/api/local/runs'+path,{signal:AbortSignal.timeout(6000)});if(!r.ok)throw Error(r.status);return r.json();};
 function about(offline){
- by('net-about').textContent=offline?'Chưa kết nối được backend. Mở run.bat để xem các agent làm việc.':!run?'Chưa có lượt nào. Trong Chat chung, chọn một đội ở ô Cách làm rồi gửi việc.':live?'Đang chạy thật qua CLI trên máy này.':'Lượt chạy thật, ghi lại lúc '+new Date(run.created_at*1000).toLocaleString('vi')+'.';
+ by('net-about').textContent=offline?'Chưa kết nối được backend. Mở lại AI Office để xem các agent làm việc.':!run?'Chưa có lượt nào. Trong Chat chung, chọn một đội ở ô Cách làm rồi gửi việc.':live?'Đang chạy thật qua CLI trên máy này.':'Lượt chạy thật, ghi lại lúc '+new Date(run.created_at*1000).toLocaleString('vi')+'.';
 }
 async function poll(){
  if(polling||window.officePreview)return about(Boolean(window.officePreview));

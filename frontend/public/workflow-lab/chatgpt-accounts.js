@@ -90,8 +90,11 @@ async function cliAction(id, action, button) {
  button.disabled = true;
  try {
   const response = await fetch('/api/local/cli/' + id + '/' + action, { method: 'POST', redirect: 'error' });
-  if (!response.ok) throw Error((await response.json()).detail || 'Backend chưa chạy. Mở run.bat rồi thử lại.');
-  if (action === 'sign-in') {
+  if (!response.ok) throw Error((await response.json()).detail || 'Backend chưa chạy. Mở lại AI Office rồi thử lại.');
+  if (action === 'install') {
+   status.textContent = 'Đang tải và cài ' + cliNames[id] + '. Mất khoảng một hai phút.';
+   await loadCli(); follow(id, Date.now() + 960000);
+  } else if (action === 'sign-in') {
    status.textContent = 'Hoàn tất đăng nhập ' + cliNames[id] + ' trong trình duyệt. Trang này tự cập nhật.';
    poll(id, Date.now() + 300000);
   } else {
@@ -100,6 +103,17 @@ async function cliAction(id, action, button) {
   }
  } catch (error) { status.textContent = error.message; }
  finally { button.disabled = false; }
+}
+
+// Waits for an installation. Several can run at once
+function follow(id, until) {
+ setTimeout(async () => {
+  await loadCli().catch(() => {});
+  const row = cli.find(item => item.id === id);
+  if (row?.installed) status.textContent = 'Đã cài ' + cliNames[id] + '. Giờ bấm Đăng nhập.';
+  else if (row && !row.installing) status.textContent = 'Chưa cài được ' + cliNames[id] + '.';
+  else if (Date.now() < until) follow(id, until);
+ }, 2500);
 }
 
 function poll(id, until) {
@@ -117,7 +131,7 @@ function poll(id, until) {
 
 function renderCli() {
  cliList.replaceChildren();
- if (!cliOnline) { cliList.textContent = 'Backend chưa chạy. Mở run.bat để đăng nhập.'; return; }
+ if (!cliOnline) { cliList.textContent = 'Backend chưa chạy. Mở lại AI Office để đăng nhập.'; return; }
  for (const name of ['claude', 'gemini', 'gpt']) {
   const row = cli.find(item => item.id === name);
   if (!row) continue;
@@ -126,6 +140,15 @@ function renderCli() {
   const title = document.createElement('span');
   title.textContent = cliNames[name] + ' · ' + (!row.installed ? 'Chưa cài CLI' : row.signed_in ? row.email || 'Đã đăng nhập' : 'Chưa đăng nhập');
   line.append(title);
+  if (!row.installed) {
+   const button = document.createElement('button');
+   button.type = 'button'; button.disabled = row.installing; button.className = 'primary';
+   button.textContent = row.installing ? 'Đang cài…' : row.problem ? 'Cài lại' : 'Cài';
+   button.title = 'Tải và cài chương trình chính thức của ' + cliNames[name].split(' ')[0] + ' vào tài khoản của bạn trên máy này';
+   button.onclick = () => cliAction(name, 'install', button);
+   line.append(button);
+   if (row.problem) { const why = document.createElement('small'); why.textContent = row.problem; why.style.cssText = 'flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere'; line.append(why); }
+  }
   if (row.installed) {
    const button = document.createElement('button');
    button.type = 'button';

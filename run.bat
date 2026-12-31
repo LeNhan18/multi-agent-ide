@@ -370,21 +370,14 @@ def local_environment(backend_port):
         env["MCP_BRIDGE_TOKEN"] = token
         env["MCP_OFFICE_TOKEN"] = token
         env.setdefault("MCP_ALLOW_LOOPBACK", "true")
-        files = {name: {f"{name}_read": "read", "office_list": "read"} for name in ("word", "excel", "powerpoint", "pdf")}
-        for name in ("word", "excel", "powerpoint"):
-            files[name][f"{name}_write"] = "write"
-        files["word"]["word_edit"] = files["powerpoint"]["powerpoint_edit"] = files["excel"]["excel_chart"] = "write"
-        files["data"] = {"office_list": "read", "docs_search": "read", "table_describe": "read", "table_query": "read", "calculate": "read"}
-        names = {"word": "Word", "excel": "Excel", "powerpoint": "PowerPoint", "pdf": "PDF", "data": "Phân tích số liệu", "notion": "Notion"}
-        grants = {**files, "notion": {"notion_search": "read", "notion_read": "read", "notion_rows": "read",
-                                      "notion_append": "write", "notion_create": "write"}}
+        tools = json.loads(Path("config/office-tools.json").read_text(encoding="utf-8"))
         env["MCP_SERVERS_JSON"] = json.dumps([{
             "id": name,
-            "name": names[name] + " (local)",
+            "name": tool["name"] + " (local)",
             "url": f"http://{HOST}:{backend_port}/mcp/{name}",
             "tokenEnv": "MCP_OFFICE_TOKEN",
-            "grants": {"general:0": tools},
-        } for name, tools in grants.items()])
+            "grants": {"general:0": tool["tools"]},
+        } for name, tool in tools.items()])
     return env
 
 

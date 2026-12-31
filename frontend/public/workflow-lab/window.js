@@ -1,5 +1,7 @@
 // The window around the page: its bar takes the page's colour, and an installed AI Office can drop the bar altogether.
 {
+  const desktop = / Electron\//.test(navigator.userAgent); // the program from desktop/, not a browser
+  if (desktop) document.documentElement.classList.add('desktop', navigator.platform.startsWith('Mac') ? 'desktop-mac' : 'desktop-win');
   const meta = document.querySelector('meta[name=theme-color]'), button = document.getElementById('install');
   const paint = () => {
     const wb = document.querySelector('.wb'), editor = document.body.classList.contains('ide-mode') && wb;
@@ -8,9 +10,11 @@
   new MutationObserver(paint).observe(document.body, {attributes: true, attributeFilter: ['class']}); paint();
   // How far the window's own buttons reach into the page from the right, in pixels
   window.windowInset = () => { const o = navigator.windowControlsOverlay; if (!o?.visible) return 0; const r = o.getTitlebarAreaRect(); return Math.max(0, Math.round(innerWidth - r.x - r.width)); };
+  // Where they reach in from the left, as on a Mac
+  window.windowLeft = () => { const o = navigator.windowControlsOverlay; return o?.visible ? Math.round(o.getTitlebarAreaRect().x) : 0; };
   let ask = null;
   const wanted = new URLSearchParams(location.search).has('install'), overlay = matchMedia('(display-mode: window-controls-overlay)');
-  const able = 'windowControlsOverlay' in navigator;
+  const able = !desktop && 'windowControlsOverlay' in navigator;
   const show = () => { button.hidden = !able || overlay.matches; };
   addEventListener('beforeinstallprompt', event => { event.preventDefault(); ask = event; show(); });
   addEventListener('appinstalled', () => { ask = null; button.hidden = true; });
@@ -41,5 +45,5 @@
   };
   if (wanted) offer();
   // Lets an installed AI Office start itself when it is opened while nothing runs
-  navigator.serviceWorker?.register('/workflow-lab/sw.js').catch(() => {});
+  if (!desktop) navigator.serviceWorker?.register('/workflow-lab/sw.js').catch(() => {});
 }

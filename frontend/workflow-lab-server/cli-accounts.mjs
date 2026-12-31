@@ -19,8 +19,8 @@ export function createCliAccounts(origin, { port = Number(process.env.AI_OFFICE_
         }
         const [id, action] = provider.split('/');
         if (request.method !== 'POST' || request.headers.get('Origin') !== origin) return json({ status: 'invalid' }, 403);
-        if (!Object.hasOwn(providers, id) || !['sign-in', 'sign-out'].includes(action)) return json({ status: 'missing' }, 404);
-        const response = await call('logins/' + id, action === 'sign-in' ? 'POST' : 'DELETE');
+        if (!Object.hasOwn(providers, id) || !['sign-in', 'sign-out', 'install'].includes(action)) return json({ status: 'missing' }, 404);
+        const response = await call('logins/' + id + (action === 'install' ? '/install' : ''), action === 'sign-out' ? 'DELETE' : 'POST');
         if (response.ok) return json({ status: 'ok' });
         const { detail } = await response.json();
         return json({ status: 'failed', detail: typeof detail === 'string' ? detail : '' }, 409);

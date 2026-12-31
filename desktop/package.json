@@ -1,0 +1,39 @@
+{
+  "name": "ai-office",
+  "productName": "AI Office",
+  "version": "1.0.0",
+  "description": "Claude, GPT and Gemini working together on your own computer",
+  "author": "Lê Thành Nhân <noreply@github.com>",
+  "homepage": "https://github.com/LeNhan18/multi-agent-ide",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "bundle": "python pack.py",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^44.0.0",
+    "electron-builder": "^26.17.0"
+  },
+  "build": {
+    "appId": "io.github.lenhan18.aioffice",
+    "artifactName": "AI-Office-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "servers.js"],
+    "extraResources": [{ "from": "bundle", "to": "." }],
+    "electronLanguages": ["en-US", "vi"],
+    "win": { "target": "nsis", "icon": "../launcher/icon.ico" },
+    "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.developer-tools",
+      "icon": "icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "extendInfo": { "NSMicrophoneUsageDescription": "Để nói thay vì gõ." }
+    },
+    "linux": { "target": ["AppImage", "deb"], "category": "Development", "icon": "icon.png", "maintainer": "Lê Thành Nhân <noreply@github.com>", "synopsis": "AI Office" }
+  }
+}

@@ -1052,7 +1052,7 @@ $('text').onkeydown=e=>{
     if((e.key==='Enter'&&!e.shiftKey)||e.key==='Tab'){e.preventDefault();return pickSlash(slashAt)}}
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').requestSubmit()}};
 // Dictation by the browser; Chrome and Edge send the sound to their own service
-{const Hear=window.SpeechRecognition||window.webkitSpeechRecognition;let ear=null;
+{const Hear=!/ Electron\//.test(navigator.userAgent)&&(window.SpeechRecognition||window.webkitSpeechRecognition);let ear=null;
  if(Hear){$('mic').hidden=false;$('mic').title='Nói để nhập. Trình duyệt gửi âm thanh tới dịch vụ của hãng để chuyển thành chữ';
   $('mic').onclick=()=>{if(ear){ear.stop();return}const before=$('text').value.replace(/\s*$/,'');ear=new Hear();ear.lang='vi-VN';ear.continuous=true;ear.interimResults=true;
    ear.onresult=e=>{$('text').value=[before,[...e.results].map(r=>r[0].transcript).join('')].filter(Boolean).join(' ');ready()};
@@ -1117,7 +1117,8 @@ addEventListener('keydown',e=>{
 // Only the Workflow Lab may frame this page (see FRAME_POLICY), so the parent is always that page.
 addEventListener('message',guard(async e=>{
   if(!inOffice||e.source!==window.parent||!e.data)return;const {type,path,text}=e.data;
-  if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{};document.documentElement.style.setProperty('--edge-r',(Math.min(400,+e.data.inset||0))+'px');document.documentElement.style.setProperty('--edge-l',(Math.min(400,+e.data.left||0))+'px');$('bar').style.paddingRight=e.data.inset?Math.min(400,+e.data.inset||0)+8+'px':''}
+  if(type==='ai-office:edges')for(const side of ['right','left'])document.documentElement.style.setProperty('--edge-'+side[0],Math.min(400,Math.max(0,+e.data[side]||0))+'px');
+  if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{};$('bar').style.paddingRight=e.data.inset?Math.min(400,+e.data.inset||0)+8+'px':''}
   if(type==='ai-office:insert'&&typeof text==='string'){const box=$('text');box.value=(box.value.trim()?box.value.replace(/\s*$/,'\n\n'):'')+text.slice(0,60000)+'\n';ready();box.focus();box.setSelectionRange(box.value.length,box.value.length);box.scrollTop=0}
   if(type==='ai-office:project'&&typeof path==='string'){
     if(workspace&&same(workspace.path,path))return;
