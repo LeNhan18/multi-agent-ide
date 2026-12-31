@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 program, shots = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "shots")
 port = 9333
 fetch = build_opener(ProxyHandler({})).open
-extra = ["--no-sandbox"] if sys.platform.startswith("linux") else []
+extra = sys.argv[3:]
 
 
 def answers(url: str) -> bytes | None:

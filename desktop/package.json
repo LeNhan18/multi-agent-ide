@@ -23,7 +23,7 @@
     "files": ["main.js", "servers.js"],
     "extraResources": [{ "from": "bundle", "to": "." }],
     "electronLanguages": ["en-US", "vi"],
-    "win": { "target": "nsis", "icon": "../launcher/icon.ico" },
+    "win": { "target": "nsis", "icon": "icon.png" },
     "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false },
     "mac": {
       "target": "dmg",
