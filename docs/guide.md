@@ -111,7 +111,7 @@ In the fixed squads the same option gives the role that makes the work, such as 
 
 ### Conversations and settings
 
-**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. **Tải Word** and **Tải PDF** under a reply download just that reply, charts and tables included, and `/pdf` prints the whole conversation. You can also ask for a file, for example “write the quotation and give me a Word file”: Word, PDF, Excel, PowerPoint, CSV, Markdown, text and HTML files then appear under the reply, without a project being open. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
+**Conversations.** Double-click a conversation's name to rename it. The search box looks in titles and messages, with or without accents. `/export` saves the conversation as a Markdown file. **⋯** under a reply has **Tải Word**, **Tải PDF** and **Đọc thành tiếng** (Read aloud). The two files hold just that reply, charts and tables included, and `/pdf` prints the whole conversation. You can also ask for a file, for example “write the quotation and give me a Word file”: Word, PDF, Excel, PowerPoint, CSV, Markdown, text and HTML files then appear under the reply, without a project being open. Older messages in a long conversation are folded into a summary, and a note tells you when that happens.
 
 **Compare answers.** When several AIs answered, click one under **So sánh và chốt một câu trả lời** (Compare and settle) and it weighs the answers and gives one.
 
@@ -184,15 +184,16 @@ The AIs always edit a **draft**, never your folder. When a draft is ready, the c
 
 ![Reviewing a draft file by file](images/duyet.png)
 
-| Button | What it does |
+| Do this | What happens |
 | --- | --- |
-| **Giữ** (Keep), **Bỏ đoạn này** (Drop this block) | Go through the changes block by block; `Ctrl+Z` brings a dropped block back |
-| `F7`, `Shift+F7` | Next and previous block, across files |
-| **Áp dụng** (Apply) or `Ctrl+Enter` | Puts the ticked files into your project |
+| **↶ Hoàn tác** (Undo) beside a change | Takes back that change only; `Ctrl+Z` brings it back. Everything else stays |
+| **↶** on a file in the list, twice | Takes back all of that file |
+| `F7`, `Shift+F7`, or the arrows | Next and previous change, across files. `↑` `↓` in the list move between files |
 | Untick a file | Leaves that file in the draft for later |
-| **Bỏ tệp này** (Drop this file) | Removes one file's change from the draft |
-| **Nhờ AI sửa tiếp** (Ask for more work) | Goes back to the chat to continue on the same draft |
-| **Bỏ hết** (Discard) | Deletes the whole draft |
+| **Áp dụng** (Apply) or `Ctrl+Enter` | Puts the ticked files into your project |
+| **⋯** | One or two columns, **Nhờ AI sửa tiếp** (Ask for more work on the same draft), **Bỏ mọi thay đổi** (Discard the whole draft) |
+
+A new or deleted file opens as plain code with a green or red line beside it.
 
 If you and the AI changed the same part of a file, you choose which version to keep, file by file.
 

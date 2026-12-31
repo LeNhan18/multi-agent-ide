@@ -514,7 +514,10 @@ class CLIRunner:
         problem = ""
         try:
             self.workdir.mkdir(parents=True, exist_ok=True)
-            done = subprocess.run(INSTALL[provider], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900,
+            env = {k: v for k, v in os.environ.items() if k.upper() not in _OWN_ENV}
+            if os.name == "nt":  # Codex's installer calls "tar" and fails with the one of Git (openai/codex#46738)
+                env["PATH"] = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32") + os.pathsep + os.environ.get("PATH", "")
+            done = subprocess.run(INSTALL[provider], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900,
                                   cwd=self.workdir, **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}))
             refresh_path()
             if not executable(provider):

@@ -179,4 +179,4 @@ dialog.wb-dlg{border:1px solid var(--border);border-radius:12px;padding:20px;wid
 .desktop .ide-nav{-webkit-app-region:drag;app-region:drag}.desktop .ide-nav :is(button,a,input){-webkit-app-region:no-drag;app-region:no-drag}
 .desktop #install{display:none}
 /* The round buttons of a Mac window stand over the menu, which stays wide enough for them */
-.desktop-mac .ide-nav{padding-top:40px}@media(min-width:861px){.desktop-mac :is(.ide-mode,.nav-small) .shell{grid-template-columns:80px minmax(0,1fr)}}
+.desktop-mac .ide-nav{padding-top:40px}@media(min-width:861px){.desktop-mac :is(.ide-mode,.nav-small) .shell{grid-template-columns:80px minmax(0,1fr)}.desktop-mac :is(.ide-mode,.nav-small) .ide-brand{justify-content:center}}
