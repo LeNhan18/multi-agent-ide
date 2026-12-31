@@ -39,6 +39,23 @@ Fill `config/model_prices.yaml` with USD per million tokens from each provider's
 
 `/ws/events?token=<session token>` streams `AgentEventPayload` from the runtime and replays the last 200 events on connect. Clients cannot send events. Allowed origins default to `localhost:3000`, `127.0.0.1:3000` and the Workflow Lab at `127.0.0.1:8080`; override with `WS_ALLOWED_ORIGINS`. Set `AI_OFFICE_SESSION_TOKEN` to keep the token stable across restarts.
 
+## Desktop app
+
+`desktop/` is an Electron program. `main.js` holds the window, the tray and the links to the system; `servers.js` starts the backend (`backend/desktop.py`) with a bundled Python and the page server with the Node inside Electron. Both end when their input closes, so nothing survives the app, even after a crash. Ports are 8080 and 8000 like `run.bat`; if something else has them, a fixed other pair from 47800 up. When AI Office already runs, the window opens onto it. Logs are in the app's data folder (`%APPDATA%\ai-office`, `~/Library/Application Support/ai-office`, `~/.config/ai-office`).
+
+Build it on the system it is for, with Node 22+, Python 3.11+ and [uv](https://docs.astral.sh/uv/):
+
+```sh
+cd desktop
+npm install
+python pack.py                     # this project's files and a Python with every package, in bundle/
+npx electron-builder --publish never
+```
+
+The installer lands in `desktop/dist`. `check.py <program>` starts an installed app, walks through its pages and quits it. The workflow `desktop.yml` does all of this on Windows, Linux and both kinds of Mac; pushing a tag such as `v1.0.0` also puts the files into a draft release.
+
+The Windows installer and the Mac app carry no paid signature. To sign them, give electron-builder `CSC_LINK` and `CSC_KEY_PASSWORD`, and on a Mac an Apple Developer ID instead of `"identity": "-"`.
+
 ## Run on Windows
 
 `run.bat` is two programs in one file. The batch half finds Python 3.11+ (or installs it with `winget`), creates `.venv` and installs the dependencies again whenever `pyproject.toml` changes. The Python half installs missing Node.js, Git and AI CLIs, starts both servers and opens the sign-in page when no CLI is signed in. `AI_OFFICE_NO_SETUP=1` skips the installs and `AI_OFFICE_NO_BROWSER=1` leaves the browser closed. Keep the batch half in ASCII and the file in CRLF; `tests/test_launcher.py` covers the Python half.

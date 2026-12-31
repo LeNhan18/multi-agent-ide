@@ -17,6 +17,24 @@ You use the accounts you already have, through each vendor's official command-li
 
 ## Set up
 
+### The desktop app: Windows, macOS, Linux
+
+AI Office is a program with a window of its own. It carries Python and everything else it needs, so there is nothing to install first and no browser is involved.
+
+| System | File | Open it |
+| --- | --- | --- |
+| Windows 10/11 | `AI-Office-…-win-x64.exe` | Double-click. It is not signed, so Windows may say it does not know the publisher: **More info** → **Run anyway** |
+| macOS, Apple chip | `AI-Office-…-mac-arm64.dmg` | Drag it to Applications and open it. Not notarized by Apple: the first time, allow it in **System Settings → Privacy & Security → Open Anyway** |
+| macOS, Intel | `AI-Office-…-mac-x64.dmg` | Same |
+| Ubuntu, Debian, Mint | `AI-Office-…-linux-amd64.deb` | `sudo apt install ./AI-Office-*.deb` |
+| Other Linux | `AI-Office-…-linux-x86_64.AppImage` | `chmod +x` it, then double-click |
+
+Get the files from [Releases](https://github.com/LeNhan18/multi-agent-ide/releases), or from the newest green run of [Desktop app](https://github.com/LeNhan18/multi-agent-ide/actions/workflows/desktop.yml) under **Artifacts** (you must be signed in to GitHub). To be sure what is inside, [build it yourself](docs/developer.md#desktop-app).
+
+Then open **Kết nối** (Connections): **Cài** (Install) fetches the official program of Claude, GPT or Gemini, and **Đăng nhập** (Sign in) opens its sign-in page. Closing the window on Windows leaves AI Office beside the clock, so schedules keep running; **Thoát AI Office** (Quit) in that icon's menu stops all of it. For Git projects, install [Git](https://git-scm.com/downloads) too. Conversations are kept in `.ai-office` in your home folder and are the same as with `run.bat`.
+
+### From the source on Windows
+
 **In short:** download the project, double-click `run.bat`, sign in to one AI. The first run takes several minutes.
 
 ### Before you start
@@ -379,11 +397,12 @@ Install the development tools and run the tests:
 node frontend\workflow-lab-server\tests\ide.mjs
 ```
 
-GitHub Actions runs the Python and Node tests on Ubuntu and Windows, and starts the app with `run.bat` on Windows.
+GitHub Actions runs the Python and Node tests on Ubuntu and Windows, and starts the app with `run.bat` on Windows. Another workflow builds the desktop app on all three systems, installs it, uses it and checks that it quits cleanly.
 
 | Path | Contents |
 | --- | --- |
-| `run.bat` | Setup and launcher |
+| `desktop/` | The desktop app for Windows, macOS and Linux |
+| `run.bat` | Setup and launcher from the source, on Windows |
 | `launcher/` | Source of `AI Office.exe` |
 | `backend/app/chat/` | Shared chat: CLIs, memory, skills, projects, run log |
 | `backend/app/graphs/office.py` | The six-role workflow (LangGraph) |
