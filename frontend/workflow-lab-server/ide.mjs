@@ -59,7 +59,7 @@ export function createIde(origin, {
         headers: { 'X-AI-Office': '1', 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(method === 'POST' ? 610_000 : 15_000),
       });
-    } catch { throw new Problem('Backend chưa chạy. Mở run.bat rồi thử lại.', 503, 'offline'); }
+    } catch { throw new Problem('Backend chưa chạy. Mở lại AI Office rồi thử lại.', 503, 'offline'); }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Problem(typeof data.detail === 'string' ? data.detail : 'Không đọc được danh sách thư mục.', 409);
     return data;
@@ -595,7 +595,7 @@ export function createIde(origin, {
       if (error instanceof Problem) return reply({ error: error.message, code: error.code }, error.status);
       const known = { ENOENT: ['Mục này không còn nữa.', 404], EACCES: ['Windows không cho phép truy cập mục này.', 403], EPERM: ['Windows không cho phép, hoặc tệp đang được mở ở nơi khác.', 403], EBUSY: ['Tệp đang được ứng dụng khác dùng.', 409], ENOTEMPTY: ['Đã có thư mục trùng tên.', 409], ENOTDIR: ['Đây không phải thư mục.', 409], ENOSPC: ['Ổ đĩa đã đầy.', 507] }[error.code];
       if (!known) console.error('IDE:', error);
-      return reply({ error: known?.[0] ?? 'Có lỗi khi xử lý. Xem cửa sổ run.bat.' }, known?.[1] ?? 500);
+      return reply({ error: known?.[0] ?? 'Có lỗi khi xử lý. Thử lại, hoặc mở lại AI Office.' }, known?.[1] ?? 500);
     }
   }
   async function stream(incoming, outgoing, url) {

@@ -15,6 +15,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
+from backend.app.tools.isolation import open_folder
+
 MAX_TASKS = 6
 AT_ONCE = 3
 IGNORED = {".git", "node_modules", ".venv", "venv", "__pycache__", ".agent-drafts", ".agent-worktrees", ".pytest_cache"}
@@ -109,7 +111,7 @@ def join_prompt(tasks: list[Task], reports: dict[str, str], clashes: list[str], 
 
 # ------------------------------------------------------------------- the copies
 def copy(source: str | Path) -> Path:
-    folder = Path(tempfile.mkdtemp(prefix="ai-office-"))
+    folder = open_folder()
     shutil.copytree(source, folder, dirs_exist_ok=True, symlinks=True, ignore=shutil.ignore_patterns(*IGNORED))
     return folder
 

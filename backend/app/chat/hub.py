@@ -8,7 +8,6 @@ import json
 import logging
 import re
 import shutil
-import tempfile
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from pathlib import Path
@@ -45,7 +44,7 @@ from backend.app.graphs.office import (
 from backend.app.tools import connectors, desktop, notion
 from backend.app.tools.browser import NeedsYes
 from backend.app.tools.connectors import BROWSER_CONFIRM, TOOLS, Keys, Place, ToolError
-from backend.app.tools.isolation import DraftError
+from backend.app.tools.isolation import DraftError, open_folder
 
 NAMES = {"user": "Người dùng", "claude": "Claude", "gpt": "GPT", "gemini": "Gemini"}
 HISTORY_CHARS = 60_000      # never more than this, and less by the level of saving:
@@ -1000,10 +999,13 @@ class ChatHub:
             return await asyncio.to_thread(call, prompt, cwd=folder, access="read")
         # It gets a copy that is thrown away.
         if draft:
-            with tempfile.TemporaryDirectory(prefix="ai-office-", ignore_cleanup_errors=True) as copy:
+            copy = open_folder()
+            try:
                 await asyncio.to_thread(shutil.copytree, folder, copy, dirs_exist_ok=True, symlinks=True,
                                         ignore=shutil.ignore_patterns(".git", "node_modules", ".venv"))
-                return await asyncio.to_thread(call, prompt, cwd=copy, access="read")
+                return await asyncio.to_thread(call, prompt, cwd=str(copy), access="read")
+            finally:
+                await asyncio.to_thread(shutil.rmtree, copy, ignore_errors=True)
         manager, copy = await self.workspaces.temporary(session, "read")
         try:
             return await asyncio.to_thread(call, prompt, cwd=copy.path, access="read")

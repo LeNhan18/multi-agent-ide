@@ -30,6 +30,17 @@ LOGIN_HINT: dict[Provider, str] = {
     "gpt": "Đăng nhập trong mục Kết nối, hoặc chạy `codex login`.",
     "gemini": "Đăng nhập trong mục Kết nối, hoặc chạy `agy login`.",
 }
+# What each vendor says to run. None of these needs Node or administrator rights.
+_POWERSHELL = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
+INSTALL: dict[Provider, list[str]] = {
+    "claude": [*_POWERSHELL, "irm https://claude.ai/install.ps1 | iex"],
+    "gpt": [*_POWERSHELL, "irm https://chatgpt.com/codex/install.ps1 | iex"],
+    "gemini": [*_POWERSHELL, "irm https://antigravity.google/cli/install.ps1 | iex"],
+} if os.name == "nt" else {
+    "claude": ["bash", "-c", "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"],
+    "gpt": ["bash", "-c", "set -o pipefail; curl -fsSL https://chatgpt.com/codex/install.sh | sh"],
+    "gemini": ["bash", "-c", "set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | bash"],
+}
 LOGIN: dict[Provider, list[str]] = {"claude": ["auth", "login"], "gpt": ["login"], "gemini": ["login"]}
 LOGOUT: dict[Provider, list[str]] = {"claude": ["auth", "logout"], "gpt": ["logout"], "gemini": ["logout"]}
 STATUS: dict[Provider, list[str]] = {
@@ -39,7 +50,7 @@ _API_ENV = {
     "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY",
 }
 # This app's own secrets, which project commands and CLIs have no use for.
-_OWN_ENV = {"AI_OFFICE_SESSION_TOKEN", "MCP_BRIDGE_TOKEN", "MCP_OFFICE_TOKEN", "NOTION_API_KEY", "OUTLOOK_ACCESS_TOKEN"}
+_OWN_ENV = {"AI_OFFICE_SESSION_TOKEN", "MCP_BRIDGE_TOKEN", "MCP_OFFICE_TOKEN", "NOTION_API_KEY", "OUTLOOK_ACCESS_TOKEN", "AI_OFFICE_PICKER"}
 # Antigravity may name a model like "Claude Opus 4.6 (Thinking)".
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ ()-]{0,63}$")
 # Claude Code has no command that lists models; these aliases always point at its latest versions.
@@ -84,6 +95,8 @@ class Login(BaseModel):
     installed: bool
     signed_in: bool = False
     email: str = ""
+    installing: bool = False
+    problem: str = ""  # why the last installation from this app failed
 
 
 class CLIReply(BaseModel):
@@ -91,6 +104,24 @@ class CLIReply(BaseModel):
     tokens: int = 0
     read: int = 0    # input tokens
     cached: int = 0  # of those, taken from the vendor's prompt (KV) cache
+
+
+def refresh_path() -> None:
+    """Find programs installed after this one started: their folders are not on our PATH yet."""
+    found = os.environ.get("PATH", "").split(os.pathsep)
+    if os.name == "nt":
+        import winreg
+        for root, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                          (winreg.HKEY_CURRENT_USER, "Environment")):
+            try:
+                with winreg.OpenKey(root, key) as handle:
+                    found += os.path.expandvars(winreg.QueryValueEx(handle, "Path")[0]).split(os.pathsep)
+            except OSError:
+                pass
+        found += [os.path.expandvars(p) for p in (r"%USERPROFILE%\.local\bin", r"%LOCALAPPDATA%\agy\bin", r"%APPDATA%\npm")]
+    else:
+        found.append(os.path.expanduser("~/.local/bin"))
+    os.environ["PATH"] = os.pathsep.join(dict.fromkeys(p for p in found if p))
 
 
 def executable(provider: Provider) -> str | None:
@@ -404,6 +435,7 @@ class CLIRunner:
         self._running: dict[str, set[subprocess.Popen]] = {}
         self._cancelled: set[str] = set()
         self._logins: dict[Provider, subprocess.Popen] = {}
+        self._installs: dict[Provider, str | None] = {}  # None while it runs, then what went wrong
         self._tie = _kill_on_exit()
 
     # ---------------------------------------------------------------- sign-in
@@ -428,7 +460,7 @@ class CLIRunner:
     def login_status(self, provider: Provider) -> Login:
         """Ask the CLI itself; its credential files are never opened."""
         if not executable(provider):
-            return Login(id=provider, installed=False)
+            return Login(id=provider, installed=False, installing=self._installs.get(provider, "") is None, problem=self._installs.get(provider) or "")
         try:
             result = self._short(provider, STATUS[provider])
         except CLIError:
@@ -469,6 +501,33 @@ class CLIRunner:
                 self._logins[provider] = subprocess.Popen(command, **options)
             except OSError as exc:
                 raise CLIError(f"Không chạy được `{COMMANDS[provider]}`: {exc}") from exc
+
+    def start_install(self, provider: Provider) -> None:
+        """Run the vendor's own installer in the background; login_status tells how it goes."""
+        with self._lock:
+            if self._installs.get(provider, "") is None:
+                return
+            self._installs[provider] = None
+        threading.Thread(target=self._install, args=(provider,), daemon=True).start()
+
+    def _install(self, provider: Provider) -> None:
+        problem = ""
+        try:
+            self.workdir.mkdir(parents=True, exist_ok=True)
+            env = {k: v for k, v in os.environ.items() if k.upper() not in _OWN_ENV}
+            if os.name == "nt":  # Codex's installer calls "tar" and fails with the one of Git (openai/codex#46738)
+                env["PATH"] = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32") + os.pathsep + os.environ.get("PATH", "")
+            done = subprocess.run(INSTALL[provider], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900,
+                                  cwd=self.workdir, **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}))
+            refresh_path()
+            if not executable(provider):
+                said = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", done.stdout.decode("utf-8", "replace")).strip()
+                problem = said[-400:] or f"Bộ cài dừng với mã {done.returncode}."
+        except subprocess.TimeoutExpired:
+            problem = "Quá 15 phút chưa xong. Hãy kiểm tra mạng rồi thử lại."
+        except OSError as exc:
+            problem = str(exc)
+        self._installs[provider] = problem
 
     def logout(self, provider: Provider) -> None:
         if self._short(provider, LOGOUT[provider]).returncode:

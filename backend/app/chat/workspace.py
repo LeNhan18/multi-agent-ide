@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import threading
+import urllib.request
 from pathlib import Path
 from typing import Literal
 
@@ -151,6 +152,11 @@ def pick_folder() -> str:
     if not _dialog_open.acquire(blocking=False):
         raise WorkspaceError("Hộp chọn thư mục đang mở. Hãy tìm cửa sổ đó trên màn hình.")
     try:
+        if desktop := os.environ.get("AI_OFFICE_PICKER"):  # the desktop app shows it itself, on top of its window
+            port, key = desktop.split(" ")
+            request = urllib.request.Request(f"http://127.0.0.1:{port}/", data=b"", headers={"X-Key": key})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=600) as answer:
+                return answer.read().decode("utf-8").strip()
         options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         result = subprocess.run([sys.executable, "-c", _DIALOG], capture_output=True, timeout=600, **options)
     except (OSError, subprocess.TimeoutExpired) as exc:

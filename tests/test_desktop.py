@@ -1,89 +1,85 @@
-"""Work inside an app through Freefall: which command is run, and what the user reads when it fails."""
+"""What the desktop app adds: installing an AI from the page, the folder dialog of the app, and ending with it."""
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
 import os
+from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
-from backend.app.tools import desktop
-from tests.test_shared_chat import ask, chat, clis  # noqa: F401  (fixtures)
+from backend.app.chat import cli, workspace
+
+ROOT = Path(__file__).parents[1]
+
+
+def finished(runner, provider="gpt"):
+    until = time.monotonic() + 20
+    while (state := runner.login_status(provider)).installing and time.monotonic() < until:
+        time.sleep(0.05)
+    return state
 
 
 @pytest.fixture
-def freefall(monkeypatch, tmp_path):
-    """Stands in for Freefall's client: records its command and answers as told."""
-    seen, answer = [], {"code": 0, "out": "opened\ntyped 5 chars", "err": ""}
-    real = subprocess.run
-
-    def run(command, **k):
-        if command[0] != "freefall":
-            return real(command, **k)
-        seen.append((command, k["env"]))
-        return subprocess.CompletedProcess(command, answer["code"], answer["out"].encode(), answer["err"].encode())
-    monkeypatch.setattr(desktop, "client", lambda: "freefall")
-    monkeypatch.setattr(desktop.subprocess, "run", run)
-    return seen, answer
+def nothing_installed(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "executable", lambda provider: None)
+    monkeypatch.setattr(cli, "refresh_path", lambda: None)
+    return cli.CLIRunner(tmp_path / "work")
 
 
-def test_one_app_and_never_a_yes_in_the_users_name(freefall):
-    seen, _ = freefall
-    assert "đã làm xong trong notepad" in desktop.work("notepad.exe", "Type\nhello", "chatgpt")
-    command, env = seen[0]
-    assert command[1:5] == ["--mode", "background", "--private", "notepad"] and command[command.index("--text") + 1] == "Type hello"
-    assert "--yes" not in command and env["FREEFALL_PROVIDER"] == "chatgpt:"
-    desktop.work("EXCEL", "x", "own")
-    assert seen[1][1].get("FREEFALL_PROVIDER") == os.environ.get("FREEFALL_PROVIDER")
-    for app in ("--yes", "a;b", "", "../x"):
-        with pytest.raises(desktop.DesktopError):
-            desktop.work(app, "x", "own")
+def test_failed_installation_says_why(nothing_installed, monkeypatch):
+    monkeypatch.setitem(cli.INSTALL, "gpt", [sys.executable, "-c", "print('\\x1b[31mno network\\x1b[0m'); raise SystemExit(3)"])
+    assert nothing_installed.login_status("gpt").problem == ""
+    nothing_installed.start_install("gpt")
+    state = finished(nothing_installed)
+    assert not state.installed and state.problem == "no network"
+    assert nothing_installed.login_status("claude").problem == ""
 
 
-def test_the_consent_window_shares_one_app_and_leaves_the_answer_to_the_user(monkeypatch):
-    opened = []
-    monkeypatch.setattr(desktop, "client", lambda: "freefall")
-    monkeypatch.setattr(desktop.sys, "platform", "win32")
-    monkeypatch.setattr(desktop.subprocess, "CREATE_NEW_CONSOLE", 16, raising=False)
-    monkeypatch.setattr(desktop.subprocess, "Popen", lambda command, **k: opened.append(command))
-    desktop.ask_consent("chatgpt")
-    assert opened[0][opened[0].index("--private") + 1] == "notepad" and "--yes" not in opened[0]  # without it the whole screen goes out
+def test_installation_runs_once_at_a_time(nothing_installed, monkeypatch, tmp_path):
+    seen = tmp_path / "seen"
+    monkeypatch.setitem(cli.INSTALL, "gpt", [sys.executable, "-c", f"import time; open({str(seen)!r}, 'a').write('x'); time.sleep(0.6)"])
+    nothing_installed.start_install("gpt")
+    nothing_installed.start_install("gpt")
+    assert nothing_installed.login_status("gpt").installing
+    finished(nothing_installed)
+    assert seen.read_text() == "x"
 
 
-@pytest.mark.parametrize(("code", "err", "says", "sure"), [
-    (1, "error: no screen sent: this run needs an answer (no terminal). Run it in a terminal, or add --yes", "Mở cửa sổ đồng ý", True),
-    (3, "error: another Freefall", "đang mở sẵn", True), (1, "error: missing_key: OPENROUTER_API_KEY", "chưa có model", True),
-    (2, "no window of notepad; visible windows: ...", "mở ứng dụng đó trước", True), (1, "error: timed out before the task ended", "dừng lại", False)])
-def test_trouble_is_said_plainly(freefall, code, err, says, sure):
-    freefall[1].update(code=code, err=err)
-    with pytest.raises(desktop.DesktopError, match=says) as trouble:
-        desktop.work("notepad", "x", "own")
-    assert trouble.value.sure is sure
+def test_folder_dialog_of_the_app(monkeypatch):
+    class App(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(200 if self.headers["X-Key"] == "k" else 403)
+            self.end_headers()
+            self.wfile.write("/home/nhân/dự án".encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), App)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("AI_OFFICE_PICKER", f"{server.server_port} k")
+    assert workspace.pick_folder() == "/home/nhân/dự án"
+    server.shutdown()
+    assert "AI_OFFICE_PICKER" in cli._OWN_ENV  # the AIs get no way to open dialogs
 
 
-async def test_the_chat_asks_before_every_task(chat, clis, tmp_path, freefall, monkeypatch):  # noqa: F811
-    from backend.app.tools import connectors
-
-    monkeypatch.setattr(connectors, "default_db_path", lambda: chat.store.path)
-    (tmp_path / "tool.txt").write_text('<tool name="computer_use">{"app": "notepad", "task": "type hello"}</tool>', encoding="utf-8")
-    session = chat.store.create_session()
-    await ask(chat, session, "TOOL", "claude")
-    assert "computer_use" not in clis("claude")[0]["prompt"] and not chat.store.actions(session.id)
-    chat.keys.set("freefall", "chatgpt")
-    await ask(chat, session, "TOOL", "claude")
-    (action,) = chat.store.actions(session.id)
-    assert "computer_use" in clis("claude")[-1]["prompt"] and not freefall[0]
-    await chat.answer_action(session.id, action.id, True)
-    assert len(freefall[0]) == 1 and "đã làm xong" in chat.store.messages(session.id)[-1].text
-    await ask(chat, session, "TOOL", "claude")
-    freefall[1].update(code=1, err="error: the brain stopped the task")
-    await chat.answer_action(session.id, chat.store.actions(session.id)[0].id, True)
-    assert "Không chắc đã làm tới đâu" in chat.store.messages(session.id)[-1].text and not chat.store.actions(session.id)  # not run twice
+def test_backend_ends_with_the_app(tmp_path):
+    fake = tmp_path / "uvicorn.py"
+    fake.write_text("import time\nclass Config:\n    def __init__(self, *a, **k): pass\nclass Server:\n    should_exit = False\n    def __init__(self, c): pass\n"
+                    "    def run(self):\n        print('up', flush=True)\n        while not self.should_exit: time.sleep(.02)\n")
+    code = f"import sys, runpy; sys.path.insert(0, {str(tmp_path)!r}); sys.argv = ['desktop.py', '1']; runpy.run_path({str(ROOT / 'backend/desktop.py')!r}, run_name='__main__')"
+    child = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    assert child.stdout.readline().strip() == b"up"
+    assert child.poll() is None
+    child.stdin.close()
+    assert child.wait(10) == 0
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows folders")
-def test_finds_an_install_that_path_does_not_know(monkeypatch, tmp_path):
-    program = tmp_path / "Freefall" / "bin" / "freefall-windows.exe"
-    program.parent.mkdir(parents=True)
-    program.touch()
-    monkeypatch.setenv("ProgramFiles", str(tmp_path))
-    monkeypatch.setenv("PATH", "")
-    assert desktop.client() == str(program)
+def test_office_tools_exist():
+    tools = json.loads((ROOT / "config/office-tools.json").read_text("utf-8"))
+    source = "".join(p.read_text("utf-8") for p in (ROOT / "backend/app").rglob("*.py"))
+    for entry in tools.values():
+        assert all(name in source or name.split("_")[0] in source for name in entry["tools"])

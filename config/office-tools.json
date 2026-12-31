@@ -1,0 +1,8 @@
+{
+  "word": {"name": "Word", "tools": {"word_read": "read", "office_list": "read", "word_write": "write", "word_edit": "write"}},
+  "excel": {"name": "Excel", "tools": {"excel_read": "read", "office_list": "read", "excel_write": "write", "excel_chart": "write"}},
+  "powerpoint": {"name": "PowerPoint", "tools": {"powerpoint_read": "read", "office_list": "read", "powerpoint_write": "write", "powerpoint_edit": "write"}},
+  "pdf": {"name": "PDF", "tools": {"pdf_read": "read", "office_list": "read"}},
+  "data": {"name": "Phân tích số liệu", "tools": {"office_list": "read", "docs_search": "read", "table_describe": "read", "table_query": "read", "calculate": "read"}},
+  "notion": {"name": "Notion", "tools": {"notion_search": "read", "notion_read": "read", "notion_rows": "read", "notion_append": "write", "notion_create": "write"}}
+}

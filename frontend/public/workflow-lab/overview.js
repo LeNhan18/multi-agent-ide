@@ -44,7 +44,7 @@ const assistants=list=>el('div',{className:'ov-assistants'},...list.map(p=>{
  box.append(el('strong',{textContent:NAMES[p.id]||p.id}));if('installed' in p)box.append(el('small',{textContent:p.installed?'Đã cài CLI':'Chưa cài CLI'}));return box;}));
 function chat(){
  const c=state.status?.chat;
- if(!c){by('ov-chat').replaceChildren(assistants(['claude','gpt','gemini'].map(id=>({id}))),el('p',{className:'empty-note',textContent:state.status?.online?'Backend này chưa có Chat chung.':'Chạy run.bat để bật Chat chung cho Claude, GPT và Gemini.'}));return;}
+ if(!c){by('ov-chat').replaceChildren(assistants(['claude','gpt','gemini'].map(id=>({id}))),el('p',{className:'empty-note',textContent:state.status?.online?'Backend này chưa có Chat chung.':'Mở lại AI Office để bật Chat chung cho Claude, GPT và Gemini.'}));return;}
  by('ov-chat').replaceChildren(
   el('div',{className:'ov-states'},...[[c.sessions,'Cuộc trò chuyện'],[c.memories,'Mục nhớ'],[c.skills,'Kỹ năng đang bật']].map(([n,t])=>el('div',{},el('strong',{textContent:n}),el('span',{textContent:t})))),
   assistants(c.providers));
@@ -91,7 +91,7 @@ document.addEventListener('office-pane',nameTalk);
 // Reviewing changes needs the whole window, also when the chat is a column beside the code
 addEventListener('message',e=>{
  if(e.data?.type!=='ai-office:full')return;
- for(const chat of document.querySelectorAll('#chat-frame,#wb-ai iframe'))if(chat.src&&e.source===chat.contentWindow&&e.origin===new URL(chat.src).origin)chat.classList.toggle('full',e.data.on===true);
+ for(const chat of document.querySelectorAll('#chat-frame,#wb-ai iframe'))if(chat.src&&e.source===chat.contentWindow&&e.origin===new URL(chat.src).origin){chat.classList.toggle('full',e.data.on===true);if(e.data.on===true)e.source.postMessage({type:'ai-office:edges',right:window.windowInset?.()||0,left:window.windowLeft?.()||0},e.origin);}
 });
 addEventListener('focus',()=>{if(by('chat-frame').getClientRects().length)mark(false);});
 by('chat-mascots').innerHTML=['claude','gpt','gemini'].map(window.officeMascots.svg).join('');

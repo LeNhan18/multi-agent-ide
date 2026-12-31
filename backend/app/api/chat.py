@@ -281,6 +281,11 @@ async def login(provider: Provider, chat: ChatHub = Depends(hub)) -> None:
         raise HTTPException(409, str(exc)) from exc
 
 
+@router.post("/logins/{provider}/install", status_code=202)
+async def install(provider: Provider, chat: ChatHub = Depends(hub)) -> None:
+    chat.runner.start_install(provider)
+
+
 @router.delete("/logins/{provider}", status_code=204)
 async def logout(provider: Provider, chat: ChatHub = Depends(hub)) -> None:
     try:

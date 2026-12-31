@@ -1,0 +1,80 @@
+name: Desktop app
+
+# Builds the installers for Windows, macOS and Linux and tries each one. The files are under Artifacts of the run;
+# a tag like v1.0.0 also puts them into a draft release, which is public only after someone publishes it.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["desktop/**", "backend/**", "frontend/**", "config/**", "pyproject.toml", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest, args: "--win --x64" }
+          - { name: linux, os: ubuntu-latest, args: "--linux --x64" }
+          - { name: mac-apple, os: macos-latest, args: "--mac --arm64" }
+          - { name: mac-intel, os: macos-15-intel, args: "--mac --x64" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run: { shell: bash, working-directory: desktop }
+    # The Mac app is signed "ad hoc", without any key; electron-builder would skip that for pull requests
+    env: { PYTHONUTF8: "1", CSC_FOR_PULL_REQUEST: "true", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: astral-sh/setup-uv@v6
+      - run: npm install --no-audit --no-fund
+      - run: python pack.py
+      - run: npx electron-builder --publish never ${{ matrix.args }}
+      - run: ls -l dist
+      - name: Install it and use it
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            ./dist/AI-Office-*.exe //S
+            app="$(cygpath "$LOCALAPPDATA")/Programs/ai-office/AI Office.exe"
+            for i in $(seq 60); do [ -f "$app" ] && break; sleep 1; done; sleep 5
+            ./bundle/python/python.exe check.py "$app"
+          elif [ "$RUNNER_OS" = macOS ]; then
+            hdiutil attach -quiet -nobrowse -mountpoint /tmp/dmg dist/AI-Office-*.dmg
+            cp -R "/tmp/dmg/AI Office.app" /Applications/
+            codesign --verify --deep --strict "/Applications/AI Office.app"
+            ./bundle/python/bin/python3 check.py "/Applications/AI Office.app/Contents/MacOS/AI Office"
+          else
+            sudo apt-get install -y -qq xvfb ./dist/AI-Office-*.deb >/dev/null
+            xvfb-run -a ./bundle/python/bin/python3 check.py "/opt/AI Office/ai-office"
+            ./dist/AI-Office-*.AppImage --appimage-extract >/dev/null && xvfb-run -a ./bundle/python/bin/python3 check.py ./squashfs-root/AppRun shots --no-sandbox
+          fi
+      - name: What went wrong
+        if: failure()
+        run: tail -n 40 "$APPDATA/ai-office/"*.log "$HOME/Library/Application Support/ai-office/"*.log "$HOME/.config/ai-office/"*.log "$APPDATA/AI Office/"*.log "$HOME/Library/Application Support/AI Office/"*.log "$HOME/.config/AI Office/"*.log 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-Office-${{ matrix.name }}
+          path: |
+            desktop/dist/AI-Office-*.exe
+            desktop/dist/AI-Office-*.dmg
+            desktop/dist/AI-Office-*.AppImage
+            desktop/dist/AI-Office-*.deb
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --title "AI Office $GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+        env: { GH_TOKEN: "${{ github.token }}" }

@@ -91,4 +91,9 @@ server.listen(port, host, () => {
   console.log(origin + '/workflow-lab/');
 });
 process.on('exit', ide.close);
+// Started by the desktop app: end when it closes our input, or dies. Terminals opened here must not run Electron as Node
+if (process.env.AI_OFFICE_STOP_WITH_INPUT) {
+  delete process.env.ELECTRON_RUN_AS_NODE; delete process.env.AI_OFFICE_STOP_WITH_INPUT;
+  process.stdin.on('error', () => process.exit(0)).on('end', () => process.exit(0)).resume();
+}
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(0));
