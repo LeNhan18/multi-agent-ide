@@ -54,12 +54,14 @@ jobs:
             sudo apt-get install -y -qq xvfb ./dist/AI-Office-*.deb >/dev/null
             xvfb-run -a ./bundle/python/bin/python3 check.py "/opt/AI Office/ai-office"
             ./dist/AI-Office-*.AppImage --appimage-extract >/dev/null && xvfb-run -a ./bundle/python/bin/python3 check.py ./squashfs-root/AppRun shots --no-sandbox
+            (timeout 25 xvfb-run -a ./squashfs-root/AppRun > ar.txt 2>&1; echo look apprun $? ; head -5 ar.txt | sed 's/^/look ar /') || true
           fi
       - if: always()
         run: |
           python -m pip install -q pillow
           npm ls --depth 0
           du -sh bundle/* dist/* || true
+          (du -sm bundle/python/lib/python3.13/site-packages/* bundle/python/lib/* bundle/python/bin/* bundle/python/Lib/site-packages/* 2>/dev/null || true) | sort -rn | head -25 | sed 's/^/look big /'
           python - <<'X'
           import base64,glob,io
           from PIL import Image
