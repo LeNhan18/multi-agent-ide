@@ -69,7 +69,7 @@ body.calm{grid-template-columns:240px minmax(0,1fr)}body.calm #right{display:non
 .md ul,.md ol{display:block;padding-left:1.5em}.md ul{list-style:disc}.md li{display:list-item}.md a{color:var(--action)}
 .md code{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px;font:14px Consolas,ui-monospace,monospace}
 .md pre code{border:0;padding:0}.wide{overflow:auto}.md table{border-collapse:collapse}.md td,.md th{border-bottom:1px solid var(--line);padding:7px 22px 7px 0;text-align:left}.md th{font-size:14px;color:var(--muted);font-weight:600}
-.acts{display:flex;gap:4px;margin-top:4px}.acts button{border:0;padding:2px 8px 2px 0;font-size:13px;color:var(--muted)}
+.acts{display:flex;gap:2px;margin:4px 0 0 -6px}.acts button{border:0;padding:0;width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:var(--muted)}.acts button:hover{background:var(--me);color:var(--fg)}.acts svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.acts .done{color:var(--action)}
 .files{display:flex;gap:8px;flex-wrap:wrap}.files:empty{display:none}
 .chip{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--panel);font-size:14px;max-width:240px}
 .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip img{width:52px;height:52px;object-fit:cover;border-radius:4px}.chip button{border:0;padding:2px 4px}
@@ -85,26 +85,36 @@ form#send>#doing{margin-bottom:10px;display:flex;gap:8px;align-items:center;flex
 #place-list{max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:6px}#place-list button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:7px 12px}
 #grants{display:grid;gap:4px}#grants li{display:flex;gap:8px;align-items:center}#grants span{flex:1;overflow-wrap:anywhere}#grants:empty::after{content:'Chưa có. AI chưa đọc được thư mục nào trên máy.';color:var(--muted);font-size:14px}
 #place-list button[aria-selected=true],#place-list button:hover{background:var(--me)}.dlg label.opt{display:flex;gap:8px;align-items:start}.opt small{display:block}
-/* Reviewing what an AI changed: files on the left, both versions on the right */
-#changes{width:calc(100vw - 32px);height:calc(100dvh - 32px);max-width:none;max-height:none;overflow:hidden;font-size:14px;--add:#1a7f4b;--cut:#b3372f}
+/* Reviewing what an AI changed, laid out like the source control view of a code editor: it takes the whole window */
+#changes{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;overflow:hidden;font-size:13px;--add:#1a7f4b;--cut:#b3372f}#changes::backdrop{background:var(--panel)}
 @media(prefers-color-scheme:dark){#changes{--add:#5fd08f;--cut:#ff8f87}}:root.dark #changes{--add:#5fd08f;--cut:#ff8f87}:root.light #changes{--add:#1a7f4b;--cut:#b3372f}
-#changes[open]{display:grid;grid-template:auto auto minmax(0,1fr) auto/270px minmax(0,1fr)}
-#changes .bar{display:flex;align-items:center;gap:8px;padding:8px 12px;min-width:0}#changes .bar.top{grid-column:1/-1;border-bottom:1px solid var(--line)}#changes .bar.foot{grid-column:1/-1;border-top:1px solid var(--line);flex-wrap:wrap}
-#changes h2{font-size:15px;white-space:nowrap}#changes .ico{width:30px;height:30px}#changes button{white-space:nowrap}#changes .bar button:not(.ico){padding:5px 12px;font-size:13px}
+#changes[open]{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(200px,264px) minmax(0,1fr)}
+#changes .ico{width:28px;height:28px;border-radius:7px}#changes button{white-space:nowrap}#changes-more svg,.acts button:last-child svg:has([d^='M5 12h']){stroke-width:3!important}
+.rv-top{grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0;height:46px;padding:0 calc(10px + var(--edge-r,0px)) 0 calc(14px + var(--edge-l,0px));border-bottom:1px solid var(--line);background:var(--soft);-webkit-app-region:drag;app-region:drag}.rv-top button{-webkit-app-region:no-drag;app-region:no-drag}
+.rv-top h2{font-size:13px;font-weight:600}.rv-top .primary{padding:5px 14px;font-size:13px;border-radius:7px}
 .tally{font:600 12px/1 Consolas,ui-monospace,monospace;white-space:nowrap}.tally i{font-style:normal;color:var(--add,#1a7f4b)}.tally i+i{color:var(--cut,#b3372f);margin-left:6px}
 #sides{grid-column:1/-1;display:grid;gap:8px;max-height:34vh;overflow:auto}#sides:not(:empty){padding:12px;border-bottom:1px solid var(--line);background:color-mix(in srgb,#e0a100 9%,var(--panel))}#sides select{border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--bg)}
-#changes nav{border-right:1px solid var(--line);overflow:auto;background:var(--bg);padding:6px 0}#pick-files{display:flex;gap:8px;align-items:center;padding:4px 12px 8px;font-size:13px;color:var(--muted);cursor:pointer}
-#changes input[type=checkbox]{width:15px;height:15px;margin:0;flex:none;accent-color:var(--action)}
-.cf{display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;min-height:34px;border-left:2px solid transparent}.cf:hover{background:color-mix(in srgb,var(--fg) 5%,transparent)}.cf.on{background:var(--me);border-left-color:var(--action)}.cf.off>button{opacity:.5}
-.cf>button{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;padding:6px 0;text-align:left;border-radius:0}.cf .name{flex:1;min-width:0;display:grid;line-height:1.25}.cf .name span,.cf .name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cf .name small{font-size:11px;direction:rtl;text-align:left}
+#changes nav{border-right:1px solid var(--line);overflow:auto;background:var(--soft);padding:4px 0 12px}#pick-files{display:flex;gap:8px;align-items:center;height:30px;padding:0 10px 0 12px;font-size:12px;font-weight:600;color:var(--muted)}
+#changes input[type=checkbox]{width:14px;height:14px;margin:0;flex:none;accent-color:var(--action);cursor:pointer}
+.cf{display:flex;align-items:center;gap:8px;height:26px;padding:0 10px 0 12px;cursor:pointer}.cf:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}.cf.on{background:color-mix(in srgb,var(--action) 13%,transparent)}
+.cf .name{flex:1;min-width:0;display:flex;align-items:baseline;gap:7px;border:0;padding:0;border-radius:0;font-size:13px;text-align:left;height:100%;line-height:26px}.cf .name:hover{background:none}.cf .name span{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}.cf .name small{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;color:var(--muted)}
+.cf.off .name{opacity:.5;text-decoration:line-through}.cf .tally{font-weight:500;font-size:11.5px}#changes .cf .ico{display:none;width:22px;height:22px;padding:0}#changes .cf .ico svg{width:14px;height:14px}.cf:is(:hover,:focus-within) .ico{display:grid!important}.cf:is(:hover,:focus-within) .tally{display:none}
+#changes .cf .ico.sure{color:#fff;background:var(--cut)}
+.cf .name:focus-visible{outline:0}.cf:has(.name:focus-visible){outline:1px solid var(--action);outline-offset:-1px}
+#change-list:not(.picking) .cf input{opacity:0}.cf:is(:hover,:focus-within) input,.cf input:focus-visible{opacity:1!important}
 .kind{font:700 11px/1 Consolas,ui-monospace,monospace;width:12px;flex:none;text-align:center}.kind.A{color:var(--add)}.kind.D{color:var(--cut)}.kind.M{color:#b07a00}.kind.I{color:var(--muted)}
-#change-view{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0}#change-view .bar{border-bottom:1px solid var(--line);min-height:44px}#change-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:13px Consolas,ui-monospace,monospace}#change-at{font-size:12px;color:var(--muted);white-space:nowrap}
-#change-body{position:relative;min-height:0;min-width:0;overflow:hidden}#monaco{position:absolute;inset:0}#diff{position:absolute;inset:0;overflow:auto;font:13px/1.6 Consolas,ui-monospace,monospace;padding:8px 0}#diff span{display:block;white-space:pre;padding:0 14px}#diff .add{background:color-mix(in srgb,var(--add) 13%,transparent)}#diff .cut{background:color-mix(in srgb,var(--cut) 13%,transparent)}#diff .head{color:var(--muted);background:var(--bg)}#diff p{padding:20px;font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--muted);margin:0}
-#hunk{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px 6px;z-index:6;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 22px rgba(10,18,40,.2)}#hunk button:not(.ico){padding:4px 11px;font-size:13px}#change-at{min-width:62px;text-align:center}
-#changes-status{flex:1;min-width:120px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+#change-view{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0;background:var(--panel)}.rv-tab{display:flex;align-items:center;gap:6px;height:34px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);min-width:0}
+#change-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}#change-path b{color:var(--fg);font-weight:600}#change-path i{font-style:normal;margin:0 5px;opacity:.6}#change-at{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+#change-body{position:relative;min-height:0;min-width:0;overflow:hidden}#monaco,#solo{position:absolute;inset:0}#solo::before{content:'';position:absolute;z-index:2;inset:0 auto 0 0;width:3px;background:var(--add)}#solo.D::before{background:var(--cut)}
+/* One button at each change; what is not taken back stays */
+#hunks{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:5}#hunks button{position:absolute;right:46px;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted);font-size:12px;pointer-events:auto;box-shadow:0 1px 4px rgba(10,18,40,.12)}#hunks button:hover{color:var(--cut);border-color:var(--cut)}#hunks button:not(.on) span{display:none}#hunks button:hover span{display:inline}#hunks svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#diff{position:absolute;inset:0;overflow:auto;font:13px/1.6 Consolas,ui-monospace,monospace;padding:8px 0}#diff span{display:block;white-space:pre;padding:0 14px}#diff .add{background:color-mix(in srgb,var(--add) 13%,transparent)}#diff .cut{background:color-mix(in srgb,var(--cut) 13%,transparent)}#diff .head{color:var(--muted);background:var(--bg)}#diff p{padding:20px;font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--muted);margin:0}
+#changes-status{flex:1;min-width:0;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A small menu under the button that opened it */
+.pop{position:fixed;z-index:20;min-width:210px;padding:5px;border:1px solid var(--line);border-radius:11px;background:var(--panel);box-shadow:0 12px 34px rgba(10,18,40,.18);display:grid}.pop button{display:flex;align-items:center;gap:10px;border:0;border-radius:7px;padding:7px 10px;font-size:13.5px;text-align:left}.pop button:is(:hover,:focus-visible){background:var(--me);outline:0}.pop button.bad{color:var(--bad)}.pop button[aria-checked]::before{content:'';width:9px;height:5px;margin:-3px 1px 0;border:solid transparent;border-width:0 0 2px 2px;transform:rotate(-45deg)}.pop button[aria-checked=true]::before{border-color:var(--action)}.pop kbd{margin-left:auto;font:12px "Segoe UI",system-ui,sans-serif;color:var(--muted)}.pop hr{border:0;border-top:1px solid var(--line);margin:4px 8px;width:auto}
 #review-files{display:flex;gap:6px;flex:1;min-width:0;overflow:hidden}#review-files button{display:inline-flex;gap:8px;align-items:center;padding:3px 9px;font-size:13px;white-space:nowrap;flex:none;max-width:230px}#review-files button span:first-child{overflow:hidden;text-overflow:ellipsis}#review b{white-space:nowrap}
 html.slim #review-files{display:none}html.slim #review-sum{flex:1}
-@media(max-width:760px){#changes{width:100vw;height:100dvh;border:0;border-radius:0}#changes[open]{grid-template:auto auto auto minmax(0,1fr) auto/minmax(0,1fr)}#changes nav{border-right:0;border-bottom:1px solid var(--line);max-height:26vh}#change-side{display:none}}
+@media(max-width:760px){#changes[open]{grid-template:auto auto auto minmax(0,1fr)/minmax(0,1fr)}#changes nav{border-right:0;border-bottom:1px solid var(--line);max-height:26vh}}
 dialog{width:min(760px,calc(100vw - 24px));max-height:min(86vh,820px);border:1px solid var(--line);border-radius:10px;padding:0;background:var(--panel);color:var(--fg);overflow:auto}
 dialog::backdrop{background:#0008}
 .dlg{padding:20px;display:grid;gap:14px}
@@ -323,14 +333,13 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
   <div class="row" style="padding:0"><button class="primary" id="place-use">Mở dự án</button><button type="button" id="place-clear">Đóng dự án</button></div>
 </form></dialog>
 <dialog id="changes" aria-labelledby="changes-title">
-  <div class="bar top"><h2 id="changes-title">Duyệt thay đổi</h2><span class="tally" id="changes-sum"></span><span class="hint grow" id="changes-note" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-    <button type="button" id="change-side" aria-pressed="true" title="Đổi giữa hai cột và một cột">Hai cột</button><button type="button" class="ico" id="changes-close" title="Đóng (Esc)" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <header class="rv-top"><h2 id="changes-title">Thay đổi</h2><span class="tally" id="changes-sum"></span><span id="changes-status" role="status"></span>
+    <button type="button" class="ico" id="changes-more" title="Cách xem và thao tác khác" aria-label="Cách xem và thao tác khác" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button><button type="button" class="primary" id="apply">Áp dụng</button><button type="button" class="ico" id="changes-close" title="Đóng (Esc)" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div id="sides"></div>
-  <nav aria-label="Tệp thay đổi"><label id="pick-files"><input type="checkbox" id="pick-every" checked>Chọn tất cả</label><div id="change-list"></div></nav>
-  <section id="change-view" aria-label="Nội dung thay đổi"><div class="bar"><span id="change-path"></span><button type="button" id="change-drop">Bỏ tệp này</button></div>
-    <div id="change-body"><div id="monaco"></div><div id="diff" tabindex="0" hidden></div><div id="hunk" hidden><span id="change-at" role="status"></span>
-      <button type="button" class="ico" id="change-prev" title="Đoạn trước (Shift+F7)" aria-label="Đoạn trước"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button type="button" class="ico" id="change-next" title="Đoạn sau (F7)" aria-label="Đoạn sau"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button type="button" id="hunk-drop" title="Trả đoạn này về như cũ. Ctrl+Z để lấy lại">Bỏ đoạn này</button><button type="button" class="primary" id="hunk-keep" title="Giữ đoạn này và sang đoạn sau">Giữ</button></div></div></section>
-  <div class="bar foot"><button type="button" id="discard">Bỏ hết</button><button type="button" id="redo">Nhờ AI sửa tiếp</button><span id="changes-status" role="status"></span><button type="button" class="primary" id="apply" title="Ctrl+Enter">Áp dụng</button></div>
+  <nav aria-label="Tệp thay đổi"><label id="pick-files"><input type="checkbox" id="pick-every" checked aria-label="Áp dụng mọi tệp"><span id="files-count"></span></label><div id="change-list"></div></nav>
+  <section id="change-view" aria-label="Nội dung thay đổi"><div class="rv-tab"><span class="kind" id="change-kind"></span><span id="change-path"></span><span id="change-at" role="status"></span>
+      <button type="button" class="ico" id="change-prev" title="Thay đổi trước (Shift+F7)" aria-label="Thay đổi trước"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button type="button" class="ico" id="change-next" title="Thay đổi sau (F7)" aria-label="Thay đổi sau"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+    <div id="change-body"><div id="monaco"></div><div id="solo" hidden></div><div id="hunks" aria-label="Hoàn tác từng đoạn"></div><div id="diff" tabindex="0" hidden></div></div></section>
 </dialog>
 <dialog id="gallery" aria-labelledby="gallery-title"><div class="dlg">
   <div class="row" style="padding:0"><h2 id="gallery-title" class="grow">Mẫu việc</h2><button type="button" id="gallery-close">Đóng</button></div>
@@ -491,34 +500,51 @@ const fetchFile=guard(async(path,name,button)=>{
     const url=URL.createObjectURL(await r.blob()),a=el('a',{href:url,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);$('status').textContent='Đã tải '+name+'.'}
   finally{if(button){button.disabled=false;if(say)button.textContent=say}}});
 const fileName=(m,kind)=>((/^#{1,3}\s+(.+)$/m.exec(m.text)?.[1]||$('now').textContent||'tra-loi').replace(/[*_`]/g,'').replace(/[\\/:*?"<>|]/g,' ').trim().slice(0,60)||'tra-loi')+'.'+kind;
-const download=(m,kind,label)=>el('button',{type:'button',textContent:label,onclick:e=>fetchFile('/sessions/'+current+'/messages/'+m.id+'/file?kind='+kind,fileName(m,kind),e.target)});
 const given=(session,name)=>el('button',{type:'button',className:'given',title:'Tải '+name.slice(13),onclick:()=>fetchFile('/sessions/'+session+'/files/'+encodeURIComponent(name),name.slice(13))},
   el('span',{className:'kind',textContent:(name.split('.').at(-1)||'tệp').slice(0,4).toUpperCase()}),el('span',{textContent:name.slice(13)}),el('small',{textContent:'Tải về'}));
 const chip=(session,name,...more)=>el('div',{className:'chip',title:name.slice(13)},...(isImage(name)?[thumb(session,name)]:[]),el('span',{textContent:name.slice(13)}),...more);
+const ICON={copy:'M9 9h10v11H9zM15 9V4.500H5V16h4',done:'M5 12.500l4.500 4.500L19 7.500',more:'M5 12h.01M12 12h.01M19 12h.01',again:'M12 20h8M15.500 4.500a2.100 2.100 0 0 1 3 3L8 18l-4 1 1-4z',undo:'M9 7L4.500 11.500 9 16M5 11.500h9a5 5 0 0 1 0 10h-2'};
+const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+ICON[name]+'"/></svg>';
+const iconButton=(name,title,run,cls='')=>{const b=el('button',{type:'button',title,className:cls,ariaLabel:title,onclick:run});b.innerHTML=icon(name);return b};
+// A menu under a button. Each entry: [text, what it does, {key, on, bad, sure}]; one with "sure" asks once more with that text. null draws a line
+let popped=null;
+function popMenu(button,entries){
+  const again=popped?.button===button;popped?.close();if(again)return;
+  const box=el('div',{className:'pop'},...entries.map(x=>{if(!x)return el('hr');const [text,run,o={}]=x,label=el('span',{textContent:text}),b=el('button',{type:'button',className:o.bad?'bad':''},label,...(o.key?[el('kbd',{textContent:o.key})]:[]));let armed=false;
+    b.setAttribute('role','on' in o?'menuitemcheckbox':'menuitem');if('on' in o)b.setAttribute('aria-checked',!!o.on);
+    b.onclick=()=>{if(o.sure&&!armed){armed=true;label.textContent=o.sure;return}popped?.close();run()};return b}));box.setAttribute('role','menu');
+  const away=e=>{if(!box.contains(e.target)&&!button.contains(e.target))popped?.close()};
+  const close=()=>{box.remove();removeEventListener('pointerdown',away,true);removeEventListener('resize',close);button.setAttribute('aria-expanded',false);popped=null};
+  (button.closest('dialog')||document.body).append(box);popped={button,close};button.setAttribute('aria-expanded',true);
+  const r=button.getBoundingClientRect(),h=box.offsetHeight,w=box.offsetWidth;box.style.top=(r.bottom+h+8>innerHeight&&r.top>h+8?r.top-h-4:r.bottom+4)+'px';box.style.left=Math.max(8,Math.min(r.right-w>8&&r.left>innerWidth/2?r.right-w:r.left,innerWidth-w-8))+'px';
+  box.onkeydown=e=>{const all=[...box.querySelectorAll('button')],i=all.indexOf(document.activeElement);if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();all.at((i+(e.key==='ArrowDown'?1:-1))%all.length).focus()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();button.focus()}};
+  addEventListener('pointerdown',away,true);addEventListener('resize',close);box.querySelector('button').focus({preventScroll:true});
+}
 async function copy(text,button,label='Chép'){
   try{await navigator.clipboard.writeText(text)}catch{const t=el('textarea',{value:text});document.body.append(t);t.select();document.execCommand('copy');t.remove()}
+  if(!button.textContent){button.innerHTML=icon('done');button.classList.add('done');setTimeout(()=>{button.innerHTML=icon('copy');button.classList.remove('done')},1500);return}
   button.textContent='Đã chép';setTimeout(()=>{button.textContent=label},1500);
 }
 let rewindable=new Set();
 // Takes back this message, what came after it and what the AIs changed since
-function backButton(m){const b=el('button',{type:'button',textContent:'Quay lại trước tin này',title:'Bỏ tin này và mọi thứ sau nó, đưa bản nháp về như trước đó'});let armed=false;
-  b.onclick=guard(async()=>{if(!armed){armed=true;b.textContent='Bỏ từ tin này trở đi?';setTimeout(()=>{armed=false;b.textContent='Quay lại trước tin này'},3500);return}
-    const r=await api('/sessions/'+current+'/messages/'+m.id+'/rewind','POST');drawn='';$('text').value=r.text;pending=[...r.files];drawPending();await refresh();$('status').textContent=r.note||'Đã quay lại. Sửa tin nhắn rồi gửi lại nếu muốn.';$('text').focus()});return b}
+const goBack=m=>guard(async()=>{const r=await api('/sessions/'+current+'/messages/'+m.id+'/rewind','POST');drawn='';$('text').value=r.text;pending=[...r.files];drawPending();await refresh();$('status').textContent=r.note||'Đã quay lại. Sửa tin nhắn rồi gửi lại nếu muốn.';$('text').focus()})();
 // The browser prints the whole conversation, or saves it as a PDF
 const printAll=()=>{const title=document.title;document.title=($('now').textContent||'AI Office').slice(0,80);addEventListener('afterprint',()=>{document.title=title},{once:true});window.print()};
 // Read aloud with the voices of the computer
-function speak(text,button){
-  const on=button.textContent==='Dừng đọc';speechSynthesis.cancel();document.querySelectorAll('.acts button').forEach(b=>{if(b.textContent==='Dừng đọc')b.textContent='Đọc'});if(on)return;
+let reading=0;
+function speak(m){
+  const same=reading===m.id,text=m.text;speechSynthesis.cancel();reading=0;if(same)return;
   const plain=text.replace(/```[\s\S]*?(```|$)/g,' ').replace(/https?:\/\/\S+/g,'').replace(/^\s*\|?[-:| ]+\|?\s*$/gm,'').replace(/[*_#`|>]/g,' '),vi=/[ăâđêôơưạ-ỹ]/i.test(plain),voice=speechSynthesis.getVoices().find(v=>v.lang.startsWith(vi?'vi':'en'));
   if(vi&&!voice)$('status').textContent='Máy chưa có giọng đọc tiếng Việt. Thêm trong Cài đặt Windows, mục Giọng nói.';
-  const pieces=plain.match(/[^.!?\n]+[.!?\n]*/g)||[];button.textContent='Dừng đọc';
-  pieces.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang=vi?'vi-VN':'en-US';if(voice)u.voice=voice;if(i===pieces.length-1)u.onend=()=>{button.textContent='Đọc'};speechSynthesis.speak(u)});
+  const pieces=plain.match(/[^.!?\n]+[.!?\n]*/g)||[];reading=m.id;
+  pieces.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang=vi?'vi-VN':'en-US';if(voice)u.voice=voice;if(i===pieces.length-1)u.onend=()=>{if(reading===m.id)reading=0};speechSynthesis.speak(u)});
 }
-const actions=m=>el('div',{className:'acts'},el('button',{type:'button',textContent:'Chép',onclick:e=>copy(m.text,e.target)}),
-  ...(m.author!=='user'&&!m.error?[download(m,'docx','Tải Word'),download(m,'pdf','Tải PDF'),...(window.speechSynthesis?[el('button',{type:'button',textContent:'Đọc',title:'Đọc thành tiếng',onclick:e=>speak(m.text,e.target)})]:[])]:[]),
-  ...(rewindable.has(m.id)&&!busy?[backButton(m)]:[]),
-  ...(m.author==='user'&&m.text?[el('button',{type:'button',textContent:'Lưu làm mẫu',onclick:()=>saveSample(m)})]:[]),
-  ...(m.author==='user'?[el('button',{type:'button',textContent:'Dùng lại',onclick:()=>{$('text').value=m.text;pending=[...m.files];drawPending();$('text').focus()}})]:[]));
+const actions=m=>{const mine=m.author==='user',file=kind=>fetchFile('/sessions/'+current+'/messages/'+m.id+'/file?kind='+kind,fileName(m,kind),el('button'));
+  const more=()=>mine?[...(m.text?[['Lưu làm mẫu',()=>saveSample(m)]]:[]),...(rewindable.has(m.id)&&!busy?[['Quay lại trước tin này',()=>goBack(m),{bad:true,sure:'Bỏ từ tin này trở đi?'}]]:[])]
+    :m.error?[]:[['Tải Word',()=>file('docx')],['Tải PDF',()=>file('pdf')],...(window.speechSynthesis?[[reading===m.id?'Dừng đọc':'Đọc thành tiếng',()=>speak(m)]]:[])];
+  return el('div',{className:'acts'},iconButton('copy','Chép',e=>copy(m.text,e.currentTarget)),
+    ...(mine?[iconButton('again','Sửa và gửi lại',()=>{$('text').value=m.text;pending=[...m.files];drawPending();ready();$('text').focus()})]:[]),
+    ...(more().length?[iconButton('more','Thao tác khác',e=>popMenu(e.currentTarget,more()))]:[]))};
 // The send button is live only when a message can go out, and says what is missing
 function ready(){const none=!document.querySelector('#picks input:checked');$('picks').classList.toggle('auto',auto);$('picks').classList.toggle('many',document.querySelectorAll('#picks input:checked').length>1);$('stop').hidden=!busy;$('go').hidden=busy&&!$('text').value.trim()&&!pending.length;$('go').disabled=none||!$('text').value.trim()&&!pending.length;$('go').title=none?'Chọn ít nhất một AI':busy?'Gửi khi AI trả lời xong':'Gửi (Enter)';
   const box=$('text');box.style.height='auto';box.style.height=Math.max(60,box.scrollHeight)+'px'}
@@ -1091,7 +1117,7 @@ addEventListener('keydown',e=>{
 // Only the Workflow Lab may frame this page (see FRAME_POLICY), so the parent is always that page.
 addEventListener('message',guard(async e=>{
   if(!inOffice||e.source!==window.parent||!e.data)return;const {type,path,text}=e.data;
-  if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{};$('bar').style.paddingRight=e.data.inset?Math.min(400,+e.data.inset||0)+8+'px':''}
+  if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{};document.documentElement.style.setProperty('--edge-r',(Math.min(400,+e.data.inset||0))+'px');document.documentElement.style.setProperty('--edge-l',(Math.min(400,+e.data.left||0))+'px');$('bar').style.paddingRight=e.data.inset?Math.min(400,+e.data.inset||0)+8+'px':''}
   if(type==='ai-office:insert'&&typeof text==='string'){const box=$('text');box.value=(box.value.trim()?box.value.replace(/\s*$/,'\n\n'):'')+text.slice(0,60000)+'\n';ready();box.focus();box.setSelectionRange(box.value.length,box.value.length);box.scrollTop=0}
   if(type==='ai-office:project'&&typeof path==='string'){
     if(workspace&&same(workspace.path,path))return;
