@@ -19,7 +19,7 @@ jobs:
       matrix:
         include:
           - { name: windows, os: windows-latest, args: "--win --x64" }
-          - { name: linux, os: ubuntu-22.04, args: "--linux --x64" }
+          - { name: linux, os: ubuntu-latest, args: "--linux --x64" }
           - { name: mac-apple, os: macos-latest, args: "--mac --arm64" }
           - { name: mac-intel, os: macos-15-intel, args: "--mac --x64" }
     runs-on: ${{ matrix.os }}
@@ -53,7 +53,7 @@ jobs:
           else
             sudo apt-get install -y -qq xvfb ./dist/AI-Office-*.deb >/dev/null
             xvfb-run -a ./bundle/python/bin/python3 check.py "/opt/AI Office/ai-office"
-            ./dist/AI-Office-*.AppImage --appimage-extract >/dev/null && xvfb-run -a ./bundle/python/bin/python3 check.py ./squashfs-root/AppRun
+            ./dist/AI-Office-*.AppImage --appimage-extract >/dev/null && xvfb-run -a ./bundle/python/bin/python3 check.py ./squashfs-root/AppRun shots --no-sandbox
           fi
       - name: What went wrong
         if: failure()
