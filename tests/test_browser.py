@@ -199,7 +199,7 @@ async def test_older_pages_leave_the_prompt(chat, clis, tmp_path, window, site, 
     seen, session = [], chat.store.create_session()
     replies = iter([f'<tool name="browser_open">{{"url": "{site}/long"}}</tool>', f'Trang dài.\n<tool name="browser_open">{{"url": "{site}"}}</tool>', "Xong."])
 
-    async def once(prompt):
+    async def once(prompt, talk=None):
         seen.append(prompt)
         return CLIReply(text=next(replies))
     reply = await chat._rounds(session, "claude", once, "ĐẦU", hub.Place(browser=session.id), lambda *a, **k: None)
@@ -215,7 +215,7 @@ async def test_a_long_page_is_read_to_its_end(chat, clis, tmp_path, window, site
     seen, session = [], chat.store.create_session()
     replies = iter([f'<tool name="browser_open">{{"url": "{site}/long"}}</tool>', '<tool name="browser_read">{"from": 6000}</tool>', "Xong."])
 
-    async def once(prompt):
+    async def once(prompt, talk=None):
         seen.append(prompt)
         return CLIReply(text=next(replies))
     await chat._rounds(session, "claude", once, "ĐẦU", hub.Place(browser=session.id), lambda *a, **k: None)

@@ -45,6 +45,15 @@ prompt = json.loads(raw)["message"]["content"] if name == "agy" else raw
 with open(os.path.join({log!r}, name + ".jsonl"), "a", encoding="utf-8") as f:
     f.write(json.dumps({{"args": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
                         "keys": [k for k in os.environ if k.endswith("API_KEY")]}}) + "\\n")
+# Each CLI can go on with a conversation it had, and remembers what was said in it
+after = lambda flag: next((b for a, b in zip(sys.argv, sys.argv[1:]) if a == flag), "")
+talk = after("--session-id") or ("" if name == "claude" or "--ephemeral" in sys.argv else os.urandom(8).hex())
+going = after("--resume") or after("resume") or after("--conversation")
+if going:
+    told = os.path.join({log!r}, "talk-" + going)
+    if not os.path.exists(told): print("No conversation found", file=sys.stderr); sys.exit(1)
+    prompt, talk = open(told, encoding="utf-8").read() + prompt, going
+if talk: open(os.path.join({log!r}, "talk-" + talk), "w", encoding="utf-8").write(prompt)
 ask = prompt.rsplit("# NEWEST USER MESSAGE", 1)[-1].rsplit("# INPUT", 1)[-1]
 if name == "agy" and "SHELL" in ask and ("LUÔN" in ask or "NOTE FROM THE APP" not in ask):
     print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": ""}}}}))
@@ -78,11 +87,11 @@ if name == "claude":
     print(json.dumps({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "Read", "input": {{"file_path": "a.txt"}}}}]}}}}), flush=True)
     print(json.dumps({{"type": "result", "usage": {{"input_tokens": 7, "output_tokens": 3}}, "is_error": False, "result": text}}))
 elif name == "codex":
-    print(json.dumps({{"type": "thread.started"}}))
+    print(json.dumps({{"type": "thread.started", "thread_id": talk}}))
     if fail: print("Error: Not logged in.", file=sys.stderr); sys.exit(1)
     print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": text}}}}))
 else:
-    print(json.dumps({{"event": "init"}}))
+    print(json.dumps({{"event": "init", "conversation_id": talk}}))
     print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": text}}}}))
 '''
 
@@ -1509,3 +1518,53 @@ def test_start_page_lists_what_to_go_on_with(clis):
         assert (first["id"], first["busy"], first["draft"], first["project"]) == (made, False, False, "") and len(shown["recent"]) <= 8
         assert [u["provider"] for u in shown["usage"]] == ["claude", "gpt", "gemini"]
         assert client.get(f"/api/chat/sessions/{made}?beat=0").json()["beat"] >= 0  # nobody is answering: no wait
+
+
+@pytest.mark.parametrize("provider,name", [("claude", "claude"), ("gpt", "codex"), ("gemini", "agy")])
+async def test_tool_results_go_into_the_same_conversation(chat, clis, tmp_path, provider, name):
+    (tmp_path / "tool.txt").write_text('<tool name="calculate">{"steps": "2*21"}</tool>', encoding="utf-8")
+    session = chat.store.create_session()
+    chat.attachments.save(session.id, "a.txt", b"x")
+    messages = await ask(chat, session, "TOOL tính giúp", provider)
+    first, second = clis(name)
+    assert messages[-1].text == f"xin chào từ {name}" and not messages[-1].error
+    assert "TOOL tính giúp" in first["prompt"] and "42" in second["prompt"]
+    assert second["prompt"].startswith("# RESULTS") and len(second["prompt"]) < 400 < len(first["prompt"])
+    flag = {"claude": "--resume", "gpt": "resume", "gemini": "--conversation"}[provider]
+    assert flag in second["args"] and flag not in first["args"]
+
+
+async def test_a_lost_conversation_starts_again_with_everything(chat, clis, tmp_path, monkeypatch):
+    (tmp_path / "tool.txt").write_text('<tool name="calculate">{"steps": "2*21"}</tool>', encoding="utf-8")
+    session = chat.store.create_session()
+    chat.attachments.save(session.id, "a.txt", b"x")
+    use = chat._use_tools
+
+    async def then_lose(*args):
+        for file in tmp_path.glob("talk-*"):
+            file.unlink()
+        return await use(*args)
+
+    monkeypatch.setattr(chat, "_use_tools", then_lose)
+    messages = await ask(chat, session, "TOOL tính giúp", "claude")
+    first, lost, again = clis("claude")
+    assert messages[-1].text == "xin chào từ claude" and not messages[-1].error
+    assert "--resume" in lost["args"] and "--resume" not in again["args"]
+    assert "TOOL tính giúp" in again["prompt"] and "42" in again["prompt"]
+
+
+def test_kept_conversations_are_removed(tmp_path, monkeypatch):
+    from backend.app.chat.cli import Talk
+    talk = Talk("0199a213-81c0-7800-8aa1-bbab2a035a53")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    mine = [tmp_path / "claude/projects/-du-an" / f"{talk.id}.jsonl", tmp_path / f"codex/sessions/{talk.began:%Y/%m/%d}/rollout-x-{talk.id}.jsonl"]
+    others = [mine[0].with_name("khac.jsonl"), mine[1].with_name("rollout-x-khac.jsonl")]
+    for file in mine + others:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("{}")
+    for provider in ("claude", "gpt", "gemini"):
+        CLIRunner.forget(provider, talk)
+        CLIRunner.forget(provider, Talk())
+        CLIRunner.forget(provider, Talk("*"))
+    assert not any(f.exists() for f in mine) and all(f.exists() for f in others)
