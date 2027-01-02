@@ -1,0 +1,29 @@
+name: tam
+on: { push: { branches: [thu-phien] } }
+jobs:
+  a:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -q pydantic fastapi && npm i -g @anthropic-ai/claude-code @openai/codex >/dev/null 2>&1; if [ "$RUNNER_OS" = Linux ]; then curl -fsSL https://antigravity.google/cli/install.sh | bash >/dev/null 2>&1; echo "$HOME/.local/bin" >> $GITHUB_PATH; fi
+      - run: |
+          cat > t.py <<'X'
+          import subprocess,uuid,shutil,os,sys
+          from pathlib import Path
+          sys.path.insert(0,'.')
+          from backend.app.chat.cli import build_args,encode_prompt,executable
+          work=Path('w'); work.mkdir(exist_ok=True); u=str(uuid.uuid4())
+          for p in ('claude','gpt','gemini'):
+              exe=executable(p); print('look',p,exe)
+              if not exe: continue
+              print('look version',subprocess.run([exe,'--version'],capture_output=True,text=True).stdout.strip()[:80])
+              for name,kw in (('now',{}),('keep',{'keep':u}),('resume',{'resume':u})):
+                  for access in ('edit','read','none'):
+                      try: r=subprocess.run(build_args(p,exe,None,access,work.resolve(),effort='low',**kw),input=encode_prompt(p,'hi'),capture_output=True,cwd=work,timeout=60); print('look',p,name,access,r.returncode,(r.stderr.decode(errors='replace')[-260:]+' | '+r.stdout.decode(errors='replace')[-330:]).replace('\n',' '))
+                      except subprocess.TimeoutExpired as e: print('look',p,name,access,'timeout',str(e.stderr)[-200:],str(e.stdout)[-300:])
+          X
+          python t.py

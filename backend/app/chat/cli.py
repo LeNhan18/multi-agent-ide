@@ -6,6 +6,10 @@ cannot bill an API account by accident. Prompts go through stdin, never the comm
 """
 from __future__ import annotations
 
+import contextlib
+import uuid
+from dataclasses import dataclass, field
+from datetime import date
 import json
 import os
 import re
@@ -106,6 +110,25 @@ class CLIReply(BaseModel):
     cached: int = 0  # of those, taken from the vendor's prompt (KV) cache
 
 
+@dataclass
+class Talk:
+    """A conversation inside a CLI that the next call can go on with. It still knows the files it read and what it was
+    told, so that call sends only what is new instead of everything again."""
+
+    id: str = ""  # empty: nothing to go on with yet
+    began: date = field(default_factory=date.today)
+
+
+_TALK = re.compile(r"[0-9a-fA-F][0-9a-fA-F-]{7,63}")
+
+
+def _talk_id(provider: Provider, stdout: str) -> str:
+    """The name a CLI gave to the conversation it just had."""
+    kind, key = ("thread.started", "thread_id") if provider == "gpt" else ("init", "conversation_id")
+    found = next((str(e.get(key) or "") for e in _json_lines(stdout) if (e.get("type") or e.get("event")) == kind), "")
+    return found if _TALK.fullmatch(found) else ""
+
+
 def refresh_path() -> None:
     """Find programs installed after this one started: their folders are not on our PATH yet."""
     found = os.environ.get("PATH", "").split(os.pathsep)
@@ -146,18 +169,19 @@ def reads_in_copy(provider: Provider) -> bool:
 def build_args(provider: Provider, exe: str, model: str | None = None,
                access: Access = "none",
                files: Path | None = None, images: Sequence[Path] = (), web: bool = False,
-               effort: str = "") -> list[str]:
+               effort: str = "", keep: str = "", resume: str = "") -> list[str]:
     """``access`` is what the CLI may do in its working directory. Commands are never granted here.
 
     ``files`` is the chat's attachment folder, readable besides the working directory. ``web`` allows searching the
     web. Whole pages are opened only without a project: a page could otherwise ask to have its files sent out.
+    ``keep`` is the id of a new conversation that may go on, ``resume`` that of one to go on with.
     """
     if model and not _MODEL.fullmatch(model):
         raise CLIError(f"Tên model không hợp lệ: {model}")
     if provider == "claude":
         # No --bare here: bare mode ignores the subscription login.
         args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config",
-                "--no-session-persistence"]
+                *(["--resume", resume] if resume else ["--session-id", keep] if keep else ["--no-session-persistence"])]
         online = ["WebSearch", *(["WebFetch"] if access == "none" else [])] if web else []
         if access == "none" and (files or online):
             args += ["--restricted", "--tools", ",".join([*(["Read"] if files else []), *online]), "--system-prompt", _CHAT_PROMPT]
@@ -179,7 +203,7 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
             args += ["--add-dir", str(files)]
     elif provider == "gpt":
         # Images first: the option takes several values and must not reach the final "-".
-        args = [exe, "exec", *(f"--image={image}" for image in images), "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
+        args = [exe, "exec", *(f"--image={image}" for image in images), "--json", *([] if keep or resume else ["--ephemeral"]), "--skip-git-repo-check", "--ignore-user-config",
                 *(["-c", 'web_search="live"'] if web else []),
                 *(["-c", f'model_reasoning_effort="{effort}"'] if effort else []),
                 *(["-c", 'model_verbosity="low"'] if effort == "low" else []),
@@ -194,11 +218,13 @@ def build_args(provider: Provider, exe: str, model: str | None = None,
             args += ["--mode", "accept-edits"]
         if files:
             args += ["--add-dir", str(files)]
+        if resume:
+            args += ["--conversation", resume]
     if model:
         args += ["--model", model]
     if provider == "claude" and model == "opus":
         args += ["--fallback-model", "sonnet"]  # not every plan has it
-    return [*args, "-"] if provider == "gpt" else args
+    return [*args, *(["resume", resume] if resume else []), "-"] if provider == "gpt" else args
 
 
 # Antigravity cannot ask anyone here, so it refuses a tool that needs a yes, and then the whole answer is lost.
@@ -548,12 +574,14 @@ class CLIRunner:
 
     def run(self, provider: Provider, prompt: str, model: str | None = None, group: str = "",
             cwd: str | Path | None = None, access: Access = "none", files: Path | None = None,
-            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None, web: bool = False, effort: str = "") -> CLIReply:
+            images: Sequence[Path] = (), watch: Callable[[Activity], None] | None = None, web: bool = False, effort: str = "",
+            talk: Talk | None = None) -> CLIReply:
         """Blocking; call it from a worker thread. Threads also avoid the Windows event-loop limits on subprocesses."""
         exe = executable(provider)
         if not exe:
             raise CLIError(f"Chưa tìm thấy lệnh `{COMMANDS[provider]}`. Hãy cài CLI rồi mở lại ứng dụng.")
-        args = build_args(provider, exe, model, access, files, images, web, effort)
+        resume, keep = (talk.id, "") if talk and talk.id else ("", str(uuid.uuid4()) if talk else "")
+        args = build_args(provider, exe, model, access, files, () if resume else images, web, effort, keep, resume)
         self.workdir.mkdir(parents=True, exist_ok=True)
         # Work on files takes several steps, so it gets longer than a plain answer.
         timeout = self.timeout_s if access == "none" and not files else self.timeout_s * 4
@@ -562,16 +590,19 @@ class CLIRunner:
         try:
             stdout = out.decode("utf-8", "replace")
             tokens, read, cached = _usage(stdout)
-            return CLIReply(text=parse_output(provider, stdout), tokens=tokens, read=read, cached=cached)
+            reply = CLIReply(text=parse_output(provider, stdout), tokens=tokens, read=read, cached=cached)
+            if talk and not resume:
+                talk.id = keep if provider == "claude" else _talk_id(provider, stdout)
+            return reply
         except CLIError as exc:
             detail = str(exc) or err.decode("utf-8", "replace").strip()[-600:] or f"CLI thoát với mã {code}."
             if effort and re.search(r"unknown option|unexpected argument|effort|verbosity", detail, re.I):
                 # An older CLI, or a model without this setting: the answer matters more than the saving
-                return self.run(provider, prompt, model, group, cwd, access, files, images, watch, web)
+                return self.run(provider, prompt, model, group, cwd, access, files, images, watch, web, talk=talk)
             if provider == "gemini" and (refused := _REFUSED.search(detail)):
                 tool = refused[1] or ""
                 if _WITHOUT[:22] not in prompt:
-                    return self.run(provider, prompt + _WITHOUT.format(tool=f" (it needs the {tool} permission)" if tool else ""), model, group, cwd, access, files, images, watch, web, effort)
+                    return self.run(provider, prompt + _WITHOUT.format(tool=f" (it needs the {tool} permission)" if tool else ""), model, group, cwd, access, files, images, watch, web, effort, talk)
                 raise CLIError("Gemini cứ đòi chạy lệnh trên máy nên bị chặn, dù app đã nhắc và cho làm lại. Hãy nhắn cụ thể tệp cần xem, "
                                "hoặc giao việc này cho Claude hay GPT.") from exc
             if re.search(r"log(ged)? ?in|sign(ed)? ?in|authenticat|unauthori[sz]ed|\b401\b", detail, re.I):
@@ -581,6 +612,21 @@ class CLIRunner:
             failure = CLIError(detail)
             failure.limit = is_limit(detail)
             raise failure from exc
+
+    @staticmethod
+    def forget(provider: Provider, talk: Talk) -> None:
+        """Remove the copy of a conversation that a CLI kept so that it could go on. The chat here is the only record."""
+        if not _TALK.fullmatch(talk.id):
+            return
+        home, kept = Path.home(), []
+        if provider == "claude":
+            kept = list((Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "projects").glob(f"*/{talk.id}.jsonl"))
+        elif provider == "gpt":
+            days = {talk.began, date.today()}
+            kept = [f for d in days for f in (Path(os.environ.get("CODEX_HOME") or home / ".codex") / "sessions" / f"{d:%Y/%m/%d}").glob(f"rollout-*{talk.id}.jsonl")]
+        for file in kept:
+            with contextlib.suppress(OSError):
+                file.unlink()
 
     def command(self, line: str, cwd: str | Path, group: str = "") -> tuple[int, str]:
         """Run one command line the user wrote in the workspace settings: (exit code, end of its output)."""
