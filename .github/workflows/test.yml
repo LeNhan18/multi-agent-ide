@@ -61,7 +61,8 @@ jobs:
           $folder = Join-Path $env:RUNNER_TEMP "Dự án của tôi"
           Copy-Item -Recurse . $folder
           Set-Location $folder
-          $app = Start-Process cmd.exe -ArgumentList '/c', 'run.bat' -PassThru -RedirectStandardOutput out.log -RedirectStandardError err.log
+          Rename-Item run.bat run.bat.bat  # as happens when Windows hides the file type
+          $app = Start-Process cmd.exe -ArgumentList '/c', 'run.bat.bat' -PassThru -RedirectStandardOutput out.log -RedirectStandardError err.log
           node frontend/workflow-lab-server/tests/smoke.js
           $code = $LASTEXITCODE
           Get-Content out.log, err.log

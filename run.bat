@@ -3,6 +3,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 rem One command: installs what is missing, starts AI Office and opens the sign-in page.
 rem Everything after the virtual environment is ready lives in the Python launcher below.
 pushd "%~dp0" || exit /b 1
+rem Windows hides ".bat", so a rename easily makes this "run.bat.bat". The rest, and AI Office.exe, look for run.bat
+if not exist "run.bat" copy /y "%~f0" "run.bat" >nul
 chcp 65001 >nul
 set "EXIT_CODE=1"
 set "VENV_PYTHON=.venv\Scripts\python.exe"
