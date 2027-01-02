@@ -375,6 +375,24 @@ class ChatHub:
         self._changing: set[str] = set()
         self._tidies: dict[str, asyncio.Task] = {}
         self._live: dict[str, dict[Provider, str]] = {}
+        self.beat = 0  # goes up with everything there is to show; pages wait for it instead of asking again and again
+        self._beats: asyncio.Event | None = None
+        self.runs.heard = self.touch
+
+    def touch(self) -> None:
+        """Something changed on screen. Call it from the event loop."""
+        self.beat += 1
+        if self._beats:
+            self._beats.set()
+            self._beats = None
+
+    async def changed(self, beat: int, wait: float) -> None:
+        """Return once there is something newer than `beat`, or after `wait` seconds."""
+        if beat != self.beat:
+            return
+        self._beats = self._beats or asyncio.Event()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._beats.wait(), wait)
 
     def busy(self, session_id: str) -> bool:
         return session_id in self._tasks or session_id in self._changing
@@ -534,6 +552,7 @@ class ChatHub:
             self._waiting.pop(run.session_id, None)
             self._live.pop(run.session_id, None)
             self._tasks.pop(run.session_id, None)
+            self.touch()
             if status != "stopped":
                 self._tidy(run)
 
@@ -914,6 +933,7 @@ class ChatHub:
         finally:
             self._waiting.get(session.id, set()).discard(provider)
             self._live.get(session.id, {}).pop(provider, None)
+            self.touch()
 
     async def _reply(self, session: Session, provider: Provider, model: str | None, history: list[Message],
                      skills: list[Skill], workspace: Workspace | None, record: Record, extra: str = "",
@@ -927,6 +947,7 @@ class ChatHub:
         def write(piece: Activity) -> None:
             texts = self._live.setdefault(session.id, {})
             texts[provider] = piece.text if piece.fresh else texts.get(provider, "") + piece.text
+            self.touch()
 
         def watch(activity: Activity) -> None:  # called from the thread that reads the CLI's output
             if activity.text is not None:

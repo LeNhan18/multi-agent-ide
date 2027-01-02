@@ -2,6 +2,7 @@
 'use strict';
 // One line-icon set for the whole Workflow Lab: 24 px grid, round joins, colour from the text around it.
 const PATHS={
+ up:'M12 19V5M6 11l6-6 6 6',
  folder:'M3.5 7.5a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.7l1.1 1.3h6.8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z',
  handoff:'M4 8h13M13.5 4.5L17 8l-3.5 3.5M20 16H7M10.5 12.5L7 16l3.5 3.5',
  board:'M5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4zM8.5 8v8M12 8v4.5M15.5 8v6',

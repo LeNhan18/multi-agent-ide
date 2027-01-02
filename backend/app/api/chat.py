@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
+from backend.app import update
 from backend.app.chat import decide, project
 from backend.app.chat.cli import COMMANDS, PROVIDERS, CLIError, Login, Model, Provider, executable
 from backend.app.chat.files import MAX_FILE_BYTES, MAX_PER_MESSAGE, AttachmentError
@@ -202,6 +203,7 @@ class SiteRequest(BaseModel):
 
 
 class SessionView(BaseModel):
+    beat: int = 0  # give it back to wait for the next change
     session: Session
     messages: list[Message]
     waiting: list[Provider]
@@ -238,6 +240,11 @@ async def page() -> FileResponse:
 @page_router.get("/chat/review.js", include_in_schema=False)
 async def review_script() -> FileResponse:
     return FileResponse(PAGE.with_name("review.js"), headers={"Cache-Control": "no-cache"}, media_type="text/javascript")
+
+
+@page_router.get("/chat/code.js", include_in_schema=False)
+async def code_script() -> FileResponse:
+    return FileResponse(PAGE.with_name("code.js"), headers={"Cache-Control": "no-cache"}, media_type="text/javascript")
 
 
 @page_router.get("/chat/site.js", include_in_schema=False)
@@ -328,19 +335,48 @@ async def sessions(chat: ChatHub = Depends(hub)) -> list[Session]:
     return chat.store.list_sessions()
 
 
+@router.get("/home")
+async def home(chat: ChatHub = Depends(hub)) -> dict:
+    """What the start page shows: the newest conversations, and the work of each assistant."""
+    everyone = [s for s in chat.store.list_sessions() if s.updated_at]
+    rows = []
+    for s in everyone[:8]:
+        place = chat.workspaces.get(s)
+        rows.append({"id": s.id, "title": s.title, "at": s.updated_at, "busy": bool(chat.waiting(s.id)), "draft": bool(s.draft),
+                     "project": Path(place.path).name if place else "", "path": place.path if place else ""})
+    return {"recent": rows, "usage": chat.runs.usage()}
+
+
+@router.get("/update")
+async def newer_version() -> update.Update:
+    return await update.state()
+
+
+@router.post("/update", status_code=204)
+async def get_newer_version() -> None:
+    try:
+        await update.install()
+    except update.UpdateError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.post("/sessions", status_code=201)
 async def create_session(chat: ChatHub = Depends(hub)) -> Session:
     return chat.store.create_session()
 
 
 @router.get("/sessions/{session_id}")
-async def read_session(since: int = 0, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> SessionView:
+async def read_session(since: int = 0, beat: int = -1, session: Session = Depends(known), chat: ChatHub = Depends(hub)) -> SessionView:
+    if beat >= 0 and chat.waiting(session.id):  # a page that has the rest waits here, and sees each piece as it is written
+        await chat.changed(beat, 1.0)
+        session = known(session.id, chat)
+    beat = chat.beat
     # Read `waiting` first: a reply landing in between is then shown early, never missed.
     waiting = chat.waiting(session.id)
     run = chat.runs.latest(session.id)
     workspace = chat.workspaces.get(session)
     events = chat.runs.events(run.id) if run and run.status == "running" else []
-    return SessionView(session=session, messages=chat.store.messages(session.id, max(since - 1, 0)), waiting=waiting, live=chat.live(session.id),
+    return SessionView(beat=beat, session=session, messages=chat.store.messages(session.id, max(since - 1, 0)), waiting=waiting, live=chat.live(session.id),
                        workspace=workspace, draft=bool(session.draft),
                        rewindable=[i for i in chat.checkpoints.ids(session.id) if i > session.summary_upto],
                        rules=project.rules_file(Path(workspace.path)) if workspace else "",

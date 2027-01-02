@@ -4,7 +4,7 @@ const navigation = document.querySelector('.ide-nav');
 const panes = [...document.querySelectorAll('[data-pane]')];
 const buttons = [...navigation.querySelectorAll('[data-ide]')];
 const pages = {
- overview: ['Tổng quan', 'Trạng thái dịch vụ, công việc và đội agent'],
+ overview: ['Tổng quan', 'Bắt đầu việc mới hoặc làm tiếp việc đang dở'],
  editor: ['Soạn thảo', 'Tệp, tìm kiếm, Git, terminal và AI cho dự án của bạn'],
  chat: ['Chat chung', 'Một cuộc trò chuyện, bộ nhớ và kỹ năng cho Claude, GPT và Gemini'],
  board: ['Bảng công việc', 'Kế hoạch, tiến độ và bằng chứng kiểm chứng'],

@@ -909,5 +909,5 @@ document.addEventListener('office-pane', guard(async ({detail}) => {
  if (detail !== 'editor' || visited) return; visited = true; hello(); await start(); if (prefs.aiOpen && innerWidth > 860) openChat();
  const last = load('root'); if (last) try { await openRoot(last, true); } catch (e) { say(e.message, true); }
 }));
-window.officeWorkbench = {open: path => { window.officeShell.show('editor'); return guard(openRoot)(path); }};
+window.officeWorkbench = {projects: loadProjects, pick: () => { window.officeShell.show('editor'); return pickFolder(); }, open: path => { window.officeShell.show('editor'); return guard(openRoot)(path); }};
 })();

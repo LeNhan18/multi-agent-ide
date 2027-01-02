@@ -1385,6 +1385,7 @@ async def test_review_one_file_and_correct_it(chat, clis, tmp_path):
 def test_review_page_files_stay_in_their_folder():
     with TestClient(main.app) as client:
         assert client.get("/chat/review.js").status_code == 200
+        assert client.get("/chat/code.js").status_code == 200
         loader = client.get("/chat/vendor/monaco/vs/loader.js")
         assert loader.status_code == 200 and "javascript" in loader.headers["content-type"]
         for bad in ("/chat/vendor/..%2f..%2f..%2fpyproject.toml", "/chat/vendor/%2e%2e/shared-chat/index.html", "/chat/vendor/monaco"):
@@ -1474,3 +1475,37 @@ async def test_gemini_goes_on_after_its_shell_was_refused(chat, clis):
     assert not any("skip-permissions" in a for call in (first, second) for a in call["args"])  # never lets it run everything
     reply = (await ask(chat, session, "SHELL LUÔN", "gemini"))[-1]
     assert reply.error and "giao việc này cho Claude hay GPT" in reply.text and len(clis("agy")) == 4  # tries once more, not for ever
+
+
+async def test_a_page_waits_for_the_next_change_instead_of_asking_again(chat, clis):
+    session = chat.store.create_session()
+    began = time.monotonic()
+    await chat.changed(chat.beat, 0.2)
+    assert time.monotonic() - began >= 0.19  # nothing happened: the wait runs out
+
+    async def later():
+        await asyncio.sleep(0.05)
+        chat.touch()
+
+    beat, waiters = chat.beat, []
+    waiters = [asyncio.create_task(chat.changed(beat, 5)) for _ in range(3)]
+    began = time.monotonic()
+    await asyncio.gather(later(), *waiters)
+    assert time.monotonic() - began < 2 and chat.beat == beat + 1
+    await chat.changed(beat, 5)  # already behind: no wait at all
+    assert time.monotonic() - began < 2
+
+    beat = chat.beat
+    chat.send(session.id, "chào", ["claude"], {})
+    await chat.wait(session.id)
+    assert chat.beat > beat
+
+
+def test_start_page_lists_what_to_go_on_with(clis):
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", headers=HEADERS) as client:
+        made = client.post("/api/chat/sessions").json()["id"]
+        shown = client.get("/api/chat/home").json()
+        first = shown["recent"][0]
+        assert (first["id"], first["busy"], first["draft"], first["project"]) == (made, False, False, "") and len(shown["recent"]) <= 8
+        assert [u["provider"] for u in shown["usage"]] == ["claude", "gpt", "gemini"]
+        assert client.get(f"/api/chat/sessions/{made}?beat=0").json()["beat"] >= 0  # nobody is answering: no wait

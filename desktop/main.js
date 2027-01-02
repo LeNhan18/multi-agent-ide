@@ -132,7 +132,7 @@ async function begin() {
     : new BrowserWindow({ width: 340, height: 220, frame: false, resizable: false, icon, backgroundColor: '#ffffff', webPreferences: { sandbox: true } });
   splash?.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<body style="margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:14px;font:14px system-ui;color:#5c6370;-webkit-app-region:drag"><img width="64" height="64" src="${icon.resize({ width: 128 }).toDataURL()}">Đang mở AI Office…`));
   try {
-    servers = await start({ root, python, data, extra: await folderDialog(), onExit: (name, log) => { if (!quitting) failed(`Phần ${name === 'backend' ? 'xử lý' : 'giao diện'} đã dừng.`, log); } });
+    servers = await start({ root, python, data, extra: { ...await folderDialog(), ...(app.isPackaged && { AI_OFFICE_VERSION: app.getVersion() }) }, onExit: (name, log) => { if (!quitting) failed(`Phần ${name === 'backend' ? 'xử lý' : 'giao diện'} đã dừng.`, log); } });
     if (quitting) return void servers.stop();
     if (process.argv.includes('--hidden') && tray) { splash?.destroy(); return; }
     open(servers.url);
