@@ -20,7 +20,7 @@ Screenshots use sample data on a Linux computer. On Windows your paths look like
 
 ![The overview, with the menu on the left](images/tong-quan.png)
 
-The menu on the left opens every screen. **Tổng quan** (Overview) shows whether the backend is running, which AIs are installed and what is in progress. To sign in or out of an AI, open **Kết nối** (Connections):
+The menu on the left opens every screen. **Tổng quan** (Overview) is where you start: type what you want and press Enter to begin a new chat, or go on with a recent chat or project. **Chờ duyệt** (To review) marks a chat with changes waiting for you. It also shows the tokens each AI used, and tells you when there is a newer AI Office: **Cập nhật** (Update) fetches it, then close and open the app. To sign in or out of an AI, open **Kết nối** (Connections):
 
 ![Signing in to Claude, Gemini and Codex](images/dang-nhap.png)
 
@@ -47,7 +47,7 @@ The menu on the left opens every screen. **Tổng quan** (Overview) shows whethe
 
 **Let the app choose the AI.** **Tự chọn** (Choose for me) above the text box picks the AI and its model for each message: a fast model for easy questions, a strong one for hard work. It keeps a running talk with the same AI, spreads work over your plans and avoids an AI that has just hit its limit. The reason stands under your message. The rules run on your computer and cost no extra run. They go by words and length, so they can misjudge; click an AI to choose it yourself.
 
-**Send.** Enter sends, Shift+Enter starts a new line. **Dừng** (Stop) interrupts a reply.
+**Send.** Enter sends, Shift+Enter starts a new line, and ↑ in an empty box brings back your last message. Text that you did not send stays with its chat, also after a restart. The round **↓** button goes back to the newest message. **Dừng** (Stop) interrupts a reply.
 
 **Attach files or images** with **+**, by dropping them on the page, or with Ctrl+V. A message takes up to 10 files of 25 MB each. Text, Word, Excel, PowerPoint and PDF files are read as text.
 
@@ -342,7 +342,7 @@ Suggestions while you type are off by default. They need an API key, and every s
 
 | Screen | Use it to |
 | --- | --- |
-| **Tổng quan** (Overview) | See the state of the backend, AI connections and tasks |
+| **Tổng quan** (Overview) | Start something new, go on with recent chats and projects, and get updates |
 | **Bảng công việc** (Task board) | Plan work and track progress and evidence |
 | **Bàn giao agent** (Agent handoff) | Give work to AI tools you open yourself, each in its own Git worktree |
 | **Đội agent** (Agent squads) | See the skills, limits and MCP tools of each role, and set models for the task board |

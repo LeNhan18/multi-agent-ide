@@ -68,6 +68,13 @@ body.calm{grid-template-columns:240px minmax(0,1fr)}body.calm #right{display:non
 .md{white-space:normal}.md>*{margin:0 0 .7em}.md>:last-child{margin-bottom:0}.md h3{font-size:17px}.md h4{font-size:16px}
 .md ul,.md ol{display:block;padding-left:1.5em}.md ul{list-style:disc}.md li{display:list-item}.md a{color:var(--action)}
 .md code{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px;font:14px Consolas,ui-monospace,monospace}
+/* Code with its language and a copy button */
+.code{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);--k:#8a3ffc;--s:#0b7a4b;--n:#a8500a;--f:#1b63e0;--c0:#6b7280}.code-top{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 5px 0 13px;background:var(--soft);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}.code-top button{border:0;padding:0;width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:var(--muted)}.code-top button:hover{background:var(--me);color:var(--fg)}.code-top svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.code-top .done{color:var(--action)}
+.msg .code pre{border:0;border-radius:0;margin:0;background:none;padding:11px 13px;font-size:13.5px}.md .code code{background:none;border:0;padding:0;font:inherit}
+@media(prefers-color-scheme:dark){:root:not(.light) .code{--k:#c8a5ff;--s:#7fd6a8;--n:#f0ad73;--f:#8fbcff;--c0:#8b95a1}}:root.dark .code{--k:#c8a5ff;--s:#7fd6a8;--n:#f0ad73;--f:#8fbcff;--c0:#8b95a1}
+.t-k{color:var(--k)}.t-s{color:var(--s)}.t-n{color:var(--n)}.t-f{color:var(--f)}.t-c{color:var(--c0)}.t-add{color:var(--s);background:color-mix(in srgb,var(--s) 11%,transparent)}.t-cut{color:var(--bad);background:color-mix(in srgb,var(--bad) 11%,transparent)}
+/* Back to the newest message */
+#latest{position:absolute;left:50%;top:-44px;translate:-50%;z-index:3;width:34px;height:34px;padding:0;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--fg);box-shadow:0 2px 10px rgba(10,18,40,.14)}#latest[hidden]{display:none}#latest svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}@media print{#latest,.code-top button{display:none!important}}
 .md pre code{border:0;padding:0}.wide{overflow:auto}.md table{border-collapse:collapse}.md td,.md th{border-bottom:1px solid var(--line);padding:7px 22px 7px 0;text-align:left}.md th{font-size:14px;color:var(--muted);font-weight:600}
 .acts{display:flex;gap:2px;margin:4px 0 0 -6px}.acts button{border:0;padding:0;width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:var(--muted)}.acts button:hover{background:var(--me);color:var(--fg)}.acts svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.acts .done{color:var(--action)}
 .files{display:flex;gap:8px;flex-wrap:wrap}.files:empty{display:none}
@@ -248,7 +255,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
     <button type="button" class="ico" id="bar-tools" title="Word, Excel, Notion…" aria-label="Công cụ và kết nối"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5V8M15 3.5V8M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v3.5"/></svg></button>
     <button type="button" class="ico" id="hide" title="Đóng khung chat" aria-label="Đóng khung chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div id="log" aria-live="polite"></div>
-  <form id="send">
+  <form id="send"><button type="button" id="latest" hidden title="Xuống tin mới nhất" aria-label="Xuống tin mới nhất"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
     <div id="doing" role="status" hidden><span class="grow" id="doing-text"></span><button type="button" id="resume" hidden>Chạy tiếp</button><button type="button" id="to-network" hidden>Xem agent</button></div>
     <div id="tray" aria-label="Việc đang chờ bạn">
       <div id="asks"></div>
@@ -392,6 +399,7 @@ html #log{overflow:visible!important;padding:0!important;height:auto!important}.
   <div id="pickbar" class="row" hidden><span class="grow" id="picked"></span><button type="button" class="primary" id="install">Cài các mục đã chọn</button></div>
 </div></dialog>
 <script src="/chat/review.js"></script>
+<script src="/chat/code.js"></script>
 <script>
 // AI Office's own mascots, the same as workflow-lab/mascots.js
 const ART={claude:'<g stroke="#2a2f3a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 14l9 5h22l9-5-2 14v12a18 18 0 0 1-36 0V28z" fill="#8f7ac2"/><path d="M20 42a12 12 0 0 1 24 0c0 8-5 13-12 13s-12-5-12-13z" fill="#e9e1f7"/><circle cx="23" cy="30" r="8.5" fill="#fff"/><circle cx="41" cy="30" r="8.5" fill="#fff"/><path d="M31.5 30h1M29 37l3 5 3-5z" fill="#f2b84b"/></g><circle cx="23" cy="30" r="3" fill="#2a2f3a"/><circle cx="41" cy="30" r="3" fill="#2a2f3a"/><circle cx="24" cy="29" r="1" fill="#fff"/><circle cx="42" cy="29" r="1" fill="#fff"/><path d="M27 47l2 2 2-2M33 47l2 2 2-2" fill="none" stroke="#8f7ac2" stroke-width="1.8" stroke-linecap="round"/>',gpt:'<g stroke="#2a2f3a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M22 28C16 18 15 5 21 4s8 12 8 22M42 28c6-10 7-23 1-24s-8 12-8 22" fill="#f7ece2"/><path d="M21.5 21c-2-5-2.5-10-1-12M42.5 21c2-5 2.5-10 1-12" fill="none" stroke="#e79aa6" stroke-width="3"/><path d="M12 42c0-11 9-18 20-18s20 7 20 18-9 17-20 17-20-6-20-17z" fill="#f7ece2"/><path d="M30 44h4l-2 2.500z" fill="#e79aa6"/><path d="M32 46.500v2.500m0 0c-1 2-4 2-5 .5M32 49c1 2 4 2 5 .5" fill="none"/></g><circle cx="24" cy="39" r="3" fill="#2a2f3a"/><circle cx="40" cy="39" r="3" fill="#2a2f3a"/><circle cx="25" cy="38" r="1" fill="#fff"/><circle cx="41" cy="38" r="1" fill="#fff"/><circle cx="18.5" cy="46" r="3" fill="#f3bcc4"/><circle cx="45.5" cy="46" r="3" fill="#f3bcc4"/>',gemini:'<g stroke="#2a2f3a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="25" r="9" fill="#93a6b5"/><circle cx="52" cy="25" r="9" fill="#93a6b5"/><path d="M12 38c0-13 8-22 20-22s20 9 20 22-9 20-20 20-20-7-20-20z" fill="#aebdca"/><path d="M27.5 38c0-5 2-8 4.5-8s4.5 3 4.5 8-2 7-4.5 7-4.5-2-4.5-7z" fill="#3c4654"/><path d="M28 50c2 2 6 2 8 0" fill="none"/><path d="M12 33C10 12 22 7 32 7s22 5 20 26" fill="none" stroke="#e2703a" stroke-width="4"/><rect x="7" y="30" width="8" height="13" rx="4" fill="#e2703a"/><rect x="49" y="30" width="8" height="13" rx="4" fill="#e2703a"/></g><circle cx="22" cy="36" r="3" fill="#2a2f3a"/><circle cx="42" cy="36" r="3" fill="#2a2f3a"/><circle cx="23" cy="35" r="1" fill="#fff"/><circle cx="43" cy="35" r="1" fill="#fff"/>'};
@@ -409,7 +417,7 @@ async function api(path,method='GET',body){
   if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==='string'?d.detail:'Yêu cầu không hợp lệ ('+r.status+').')}
   return r.status===204?null:r.json();
 }
-const guard=fn=>async(...a)=>{try{return await fn(...a)}catch(e){$('status').textContent=e instanceof TypeError?'Mất kết nối tới backend. Kiểm tra cửa sổ run.bat.':e.message}};
+const guard=fn=>async(...a)=>{try{return await fn(...a)}catch(e){$('status').textContent=e instanceof TypeError?'Mất kết nối tới backend. Hãy mở lại AI Office.':e.message}};
 // Markdown is built from DOM nodes and text, so a reply can never insert HTML.
 function inline(text){
   const out=[],pattern=/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?])/g;let at=0,m;
@@ -483,7 +491,7 @@ function body(text,rich){
   const parts=text.split(/```([^\n`]*)\n([\s\S]*?)(?:```|$)/),out=[];
   for(let i=0;i<parts.length;i+=3){
     out.push(...(rich?blocks(parts[i]):[parts[i].replace(/^\n+|\n+$/g,'')]));
-    if(i+2<parts.length){const d=rich&&parts[i+1].trim()==='chart'&&readChart(parts[i+2]);out.push(d?chart(d):rich?el('pre',{},el('code',{textContent:parts[i+2]})):el('pre',{textContent:parts[i+2]}))}
+    if(i+2<parts.length){const d=rich&&parts[i+1].trim()==='chart'&&readChart(parts[i+2]);out.push(d?chart(d):rich?codeBox(parts[i+2],parts[i+1]):el('pre',{textContent:parts[i+2]}))}
   }
   return rich?[el('div',{className:'md'},...out)]:out;
 }
@@ -573,13 +581,26 @@ function drawSteps(view){
     let list=box.querySelector('.trail');if(!list){list=el('div',{className:'trail'},el('summary',{}),el('ol',{}));box.insertBefore(list,box.children[1])}
     const count=t.steps.length+t.more;list.firstChild.textContent='Đang làm · '+span(t.seconds)+(count>5?' · '+count+' bước':'');list.lastChild.replaceChildren(...t.steps.slice(-5).map(stepRow));list.lastChild.hidden=!count}
 }
+// Gives `old` the content of `now` and leaves alone what is the same: selections, open parts and scrolled code stay
+function blend(old,now){
+  const fresh=[...now.childNodes];let i=0;while(i<fresh.length&&old.childNodes[i]?.isEqualNode(fresh[i]))i++;
+  const a=old.childNodes[i],b=fresh[i];
+  if(a?.className==='code'&&b?.className==='code'){const pre=a.lastElementChild;pre.firstChild.replaceWith(b.querySelector('code'));pre.scrollTop=pre.scrollHeight;i++}
+  while(old.childNodes.length>i)old.lastChild.remove();old.append(...fresh.slice(i));
+}
+// Puts exactly these blocks into `box`, moving none that is already in its place
+function lay(box,blocks){
+  const wanted=new Set(blocks);for(const n of [...box.childNodes])if(!wanted.has(n))n.remove();
+  blocks.forEach((n,i)=>{if(box.childNodes[i]!==n)box.insertBefore(n,box.childNodes[i]||null)});
+}
+const atEnd=()=>{const l=$('log');return l.scrollHeight-l.scrollTop-l.clientHeight<120},toEnd=()=>{$('log').scrollTop=$('log').scrollHeight};
 // Replies while they are being written, one block each, below the finished messages
 function drawLive(view){
   const log=$('log'),pieces=Object.entries(view.live||{});
   for(const old of log.querySelectorAll('.live'))if(!pieces.some(([p])=>p===old.dataset.by)&&!view.doings?.[old.dataset.by])old.remove();
   for(const [p,text] of pieces){let box=log.querySelector('.live[data-by='+p+']');
     if(!box){box=el('div',{className:'msg live '+p},el('b',{},mascot(p),NAMES[p]),el('div',{}));box.dataset.by=p;log.append(box)}
-    if(box.dataset.text!==text){box.dataset.text=text;box.lastElementChild.replaceChildren(...body(text,true))}}
+    if(box.dataset.text!==text){box.dataset.text=text;const now=body(text,true)[0],old=box.lastElementChild.firstElementChild;if(old)blend(old,now);else box.lastElementChild.append(now)}}
   drawSteps(view);
 }
 const followPlan=guard(async m=>{
@@ -643,15 +664,18 @@ function drawWork(view){
     ...(blank&&!w.constraints?.length?[]:[el('button',{type:'button',className:'del',style:'justify-self:start;padding-left:0',disabled:busy,textContent:'Xóa sổ, bắt đầu việc mới',onclick:e=>{if(e.target.textContent!=='Chắc chưa?'){e.target.textContent='Chắc chưa?';return}guard(async()=>{await api('/sessions/'+view.session.id+'/work','PUT',{});await refresh()})()}})]));
 }
 $('onward-go').onclick=()=>{$('text').value='Làm tiếp: '+$('onward-text').title;ready();$('send').requestSubmit()};
+const blocksOf=new Map();let drawnFor=null,follow=false; // the blocks already made for the open chat; follow: the user just sent something
+const showLatest=()=>{$('latest').hidden=atEnd()||!$('log').querySelector('.msg')};$('log').addEventListener('scroll',showLatest,{passive:true});$('latest').onclick=()=>$('log').scrollTo({top:$('log').scrollHeight,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+{let wide=0;new ResizeObserver(([e])=>{const now=e.contentRect.width;if(!wide&&now){toEnd();ready()}wide=now}).observe($('log'))} // the page around may load this one before showing it
 let titled=false; // the app around the page shows the name of the open chat
 function draw(view){
   drawAsks(view);window.drawSite?.(view);
   const key=JSON.stringify([view.session.id,view.rewindable,view.waiting.length>0||view.run?.status==='running',view.messages.length?'':[view.workspace?.path,view.workspace?.access,view.rules],view.messages.map(m=>[m.id,m.note]),view.waiting]);
   busy=view.waiting.length>0||view.run?.status==='running';drawDoing(view);drawWork(view);ready();if($('now').textContent!==view.session.title||!titled){$('now').textContent=view.session.title;titled=true;if(window.parent!==window)window.parent.postMessage({type:'ai-office:title',title:view.session.title},'*')}
   workspace=view.workspace;$('review').hidden=!view.draft||busy;if(view.draft&&!busy)sumUp(view);$('folder-name').textContent=workspace?workspace.path.split(/[\\/]/).filter(Boolean).at(-1)+' · '+ACCESS[workspace.access]:'Chọn dự án';$('folder').title=workspace?.path||'';
-  if(key===drawn){const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;drawLive(view);if(end&&busy)log.scrollTop=log.scrollHeight;return}drawn=key;rewindable=new Set(view.rewindable);
-  const log=$('log'),end=log.scrollHeight-log.scrollTop-log.clientHeight<120;
-  log.replaceChildren(...view.messages.map(m=>el('div',{className:'msg '+m.author+(m.error?' error':'')+(m.kind==='auto'?' auto':''),title:new Date(m.created_at).toLocaleString('vi')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...(m.author==='user'?[el('div',{className:'say'},...body(m.text,false))]:body(m.text,!m.error)),...(m.files.length?[el('div',{className:'files'},...m.files.map(f=>m.author==='user'?chip(view.session.id,f):given(view.session.id,f)))]:[]),...(m.note?[el('small',{textContent:m.note})]:[]),...(m.trail?trailBox(m.trail):[]),actions(m))));
+  if(key===drawn){const end=atEnd();drawLive(view);if(end&&busy)toEnd();return}drawn=key;rewindable=new Set(view.rewindable);
+  const log=$('log'),end=atEnd()||follow||drawnFor!==view.session.id;if(drawnFor!==view.session.id){blocksOf.clear();drawnFor=view.session.id}follow=false;
+  lay(log,view.messages.map(m=>{const key=JSON.stringify(m),had=blocksOf.get(m.id);if(had?.key===key)return had.node;const node=el('div',{className:'msg '+m.author+(m.error?' error':'')+(m.kind==='auto'?' auto':''),title:new Date(m.created_at).toLocaleString('vi')},el('b',{},...(ART[m.author]?[mascot(m.author)]:[]),NAMES[m.author]),...(m.author==='user'?[el('div',{className:'say'},...body(m.text,false))]:body(m.text,!m.error)),...(m.files.length?[el('div',{className:'files'},...m.files.map(f=>m.author==='user'?chip(view.session.id,f):given(view.session.id,f)))]:[]),...(m.note?[el('small',{textContent:m.note})]:[]),...(m.trail?trailBox(m.trail):[]),actions(m));blocksOf.set(m.id,{key,node});return node}));
   const plans=[];for(const m of [...view.messages].reverse()){if(m.author==='user')break;if(m.kind==='plan'&&!m.error)plans.unshift(m)}
   if(plans.length&&!busy)log.append(el('div',{className:'go-plan'},...plans.map(m=>el('button',{type:'button',className:'primary',textContent:plans.length>1?'Làm theo kế hoạch của '+NAMES[m.author]:'Làm theo kế hoạch này',onclick:()=>followPlan(m)})),el('small',{textContent:'Muốn đổi kế hoạch thì cứ nhắn tiếp.'})));
   const answers=[];for(const m of [...view.messages].reverse()){if(m.author==='user')break;if(!m.error)answers.unshift(m)}
@@ -664,7 +688,7 @@ function draw(view){
   if(view.messages.length)$('ideas').replaceChildren();else log.append(startPage(view.rules));
   drawLive(view);
   if(busy||!$('status').textContent.startsWith('Đã'))$('status').textContent=busy?view.waiting.map(p=>NAMES[p]).join(', ')+' đang trả lời…':'';
-  if(end||busy)log.scrollTop=log.scrollHeight;
+  if(end)toEnd();showLatest();
 }
 let known={id:null,messages:[]};
 const refresh=guard(async()=>{
@@ -672,12 +696,13 @@ const refresh=guard(async()=>{
   const was=busy;let view;
   // While the AIs answer only the newest exchange can change, so a long chat is not sent again each second
   const asked=busy&&known.id===id&&known.messages.findLast(m=>m.author==='user'),since=asked?asked.id:0;
-  try{view=await api('/sessions/'+id+(since?'?since='+since:''))}finally{if(id===current&&busy)timer=setTimeout(refresh,1500)}
+  const waits=since&&known.beat!=null&&!document.hidden; // the answer comes the moment there is something new
+  try{view=await api('/sessions/'+id+(since?'?since='+since+(waits?'&beat='+known.beat:''):''))}finally{if(id===current&&busy)timer=setTimeout(refresh,1500)}
   if(id!==current)return;
-  if(since)view.messages=[...known.messages.filter(m=>m.id<since),...view.messages];known={id,messages:view.messages};
+  if(since)view.messages=[...known.messages.filter(m=>m.id<since),...view.messages];known={id,messages:view.messages,beat:view.beat};
   draw(view);clearTimeout(timer);if(was&&!busy)tellDone(view);
   if(!busy)sendNext(view);
-  if(busy)timer=setTimeout(refresh,Object.keys(view.live||{}).length?350:900);else if(was){await listSessions();await listMemories()}
+  if(busy)timer=setTimeout(refresh,document.hidden?1500:90);else if(was){await listSessions();await listMemories()}
 });
 // The page around this one shows the notice: a framed page may not ask for that permission itself.
 const DONE={needs_human:'Đội agent cần bạn quyết định.',failed:'Có lỗi, chưa làm xong.',stopped:'Đã dừng.'};
@@ -706,7 +731,11 @@ async function listSessions(){
     const head=when(s)===group?[]:[el('li',{className:'when',textContent:group=when(s)})];return [...head,el('li',{},open,del)]}));
   keep('current',current);
 }
-const select=guard(async id=>{if(id===current&&drawn)return;if(id!==current){pending=[];drawPending();if(busy&&current)away.add(current)}away.delete(id);current=id;drawn='';busy=false;drawQueue();await listSessions();await refresh()});
+// What was typed but not sent stays with its chat, also after a restart
+const unsent=saved('unsent')||{};let keepSoon=0;
+const holdText=()=>{if(!current)return;const t=$('text').value;if(t.trim())unsent[current]=t.slice(0,20000);else delete unsent[current];for(const id of Object.keys(unsent).slice(0,-30))delete unsent[id];keep('unsent',unsent)};
+addEventListener('pagehide',holdText);
+const select=guard(async id=>{if(id===current&&drawn)return;if(id!==current){holdText();$('text').value=unsent[id]||'';closeSlash();setTimeout(ready);pending=[];drawPending();if(busy&&current)away.add(current)}away.delete(id);current=id;drawn='';busy=false;drawQueue();await listSessions();await refresh()});
 const create=guard(async()=>{const s=await api('/sessions','POST');$('find').value='';await select(s.id);$('text').focus()});
 const day=m=>new Date(m.updated_at||m.created_at).toLocaleDateString('vi-VN');
 const short=n=>n>=1e6?(n/1e6).toLocaleString('vi',{maximumFractionDigits:1})+' tr':n>=1e3?Math.round(n/1e3).toLocaleString('vi')+' ng':String(n);
@@ -1044,12 +1073,13 @@ function pickSlash(i){const {run,keep}=slashItems[i];if(!keep)$('text').value=''
 // Chrome gives focus back without a caret when a key press opened the dialog, so typing would do nothing
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>setTimeout(()=>{$('text').blur();$('text').focus()})));
 let listed='';
-$('text').oninput=()=>{const name=/^\/(\w+)\s/.exec($('text').value)?.[1]||'';drawSlash();if(name!==listed&&Object.hasOwn(LISTS,name))LISTS[name].load?.();listed=name;ready()};$('text').onblur=closeSlash;$('text').onfocus=()=>{if($('text').value.startsWith('/'))drawSlash()};
+$('text').oninput=()=>{const name=/^\/(\w+)\s/.exec($('text').value)?.[1]||'';drawSlash();if(name!==listed&&Object.hasOwn(LISTS,name))LISTS[name].load?.();listed=name;ready();clearTimeout(keepSoon);keepSoon=setTimeout(holdText,600)};$('text').onblur=closeSlash;$('text').onfocus=()=>{if($('text').value.startsWith('/'))drawSlash()};
 $('text').onkeydown=e=>{
   if(!$('slash').hidden&&!e.isComposing){const step={ArrowDown:1,ArrowUp:-1}[e.key];
     if(step){e.preventDefault();return moveSlash(slashAt+step)}
     if(e.key==='Escape'){e.preventDefault();return closeSlash()}
     if((e.key==='Enter'&&!e.shiftKey)||e.key==='Tab'){e.preventDefault();return pickSlash(slashAt)}}
+  if(e.key==='ArrowUp'&&!$('text').value){const last=known.messages.findLast(m=>m.author==='user'&&m.kind!=='auto');if(last?.text){e.preventDefault();$('text').value=last.text;ready();$('text').setSelectionRange(1e6,1e6)}return}
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').requestSubmit()}};
 // Dictation by the browser; Chrome and Edge send the sound to their own service
 {const Hear=!/ Electron\//.test(navigator.userAgent)&&(window.SpeechRecognition||window.webkitSpeechRecognition);let ear=null;
@@ -1074,10 +1104,10 @@ $('send').onsubmit=e=>{e.preventDefault();guard(async()=>{
   if(!targets.length&&!auto)throw Error('Chọn ít nhất một AI để trả lời.');
   const body={text,files:pending,targets:targets.length?targets:able,auto,squad:['plan','team'].includes($('squad').value)?'':$('squad').value,plan:$('squad').value==='plan',team:$('squad').value==='team',divide:$('divide').checked,web:$('web').getAttribute('aria-pressed')==='true',browser:browserOn(),through:$('through').checked,backup:$('backup').checked,saving:$('saving').value,skill,models:Object.fromEntries(Object.entries(models).filter(([,v])=>v))};
   if(busy){queue.push({session:current,body});$('text').value='';pending=[];drawPending();ready();drawQueue();return}
-  busy=true;newRights='';ready();
+  busy=follow=true;newRights='';ready();
   try{await api('/sessions/'+current+'/messages','POST',body)}
   catch(err){busy=false;ready();throw err}
-  $('text').value='';pending=[];drawPending();await refresh();
+  $('text').value='';holdText();pending=[];drawPending();await Promise.all([refresh(),listSessions()]);
 })()};
 $('remember').onsubmit=e=>{e.preventDefault();guard(async()=>{const text=$('fact').value.trim();if(!text)return;await api('/memories','POST',{text});$('fact').value='';await listMemories()})()};
 guard(async()=>{
@@ -1101,7 +1131,7 @@ guard(async()=>{
   showLibrary(await api('/skills'));
   const {sources,packs:offered}=await api('/skills/sources');packs=offered;drawPacks();
   $('sources').append(...sources.map(s=>el('option',{value:s.repo,textContent:s.about})));
-  current=saved('current');await listSessions();await listMemories();
+  current=saved('current');await listSessions();if(current&&!$('text').value){$('text').value=unsent[current]||'';ready()}await listMemories();
   if(current)await refresh();else await create();
   if(inOffice)window.parent.postMessage('ai-office:ready','*');
 })();
@@ -1117,6 +1147,8 @@ addEventListener('keydown',e=>{
 // Only the Workflow Lab may frame this page (see FRAME_POLICY), so the parent is always that page.
 addEventListener('message',guard(async e=>{
   if(!inOffice||e.source!==window.parent||!e.data)return;const {type,path,text}=e.data;
+  if(type==='ai-office:open'&&typeof e.data.id==='string')return select(e.data.id);
+  if(type==='ai-office:ask'&&typeof text==='string'&&text.trim()){if(busy||$('text').value.trim()||workspace||$('log').querySelector('.msg'))await create();$('text').value=text.slice(0,20000);ready();return $('send').requestSubmit()}
   if(type==='ai-office:edges')for(const side of ['right','left'])document.documentElement.style.setProperty('--edge-'+side[0],Math.min(400,Math.max(0,+e.data[side]||0))+'px');
   if(type==='ai-office:theme'){document.documentElement.classList.toggle('dark',!!e.data.dark);document.documentElement.classList.toggle('light',!e.data.dark);officeKeys=e.data.keys||{};$('bar').style.paddingRight=e.data.inset?Math.min(400,+e.data.inset||0)+8+'px':''}
   if(type==='ai-office:insert'&&typeof text==='string'){const box=$('text');box.value=(box.value.trim()?box.value.replace(/\s*$/,'\n\n'):'')+text.slice(0,60000)+'\n';ready();box.focus();box.setSelectionRange(box.value.length,box.value.length);box.scrollTop=0}

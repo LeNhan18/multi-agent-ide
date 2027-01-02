@@ -17,6 +17,11 @@ export function createCliAccounts(origin, { port = Number(process.env.AI_OFFICE_
           const response = await call('logins');
           return response.ok ? json({ online: true, accounts: await response.json() }) : json({ online: false, accounts: [] });
         }
+        if (provider === 'update') {
+          if (request.method === 'POST' && request.headers.get('Origin') !== origin) return json({ status: 'invalid' }, 403);
+          const response = await call('update', request.method === 'POST' ? 'POST' : 'GET', { signal: AbortSignal.timeout(150000) });
+          return json(response.status === 204 ? { status: 'ok' } : await response.json(), response.ok ? 200 : response.status);
+        }
         const [id, action] = provider.split('/');
         if (request.method !== 'POST' || request.headers.get('Origin') !== origin) return json({ status: 'invalid' }, 403);
         if (!Object.hasOwn(providers, id) || !['sign-in', 'sign-out', 'install'].includes(action)) return json({ status: 'missing' }, 404);

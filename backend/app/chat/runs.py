@@ -121,6 +121,7 @@ _BUS = {"tool": EventType.TOOL_CALL_START, "plan": EventType.ARTIFACT_UPDATED}
 class Runs:
     def __init__(self, store: ChatStore, publish: Callable[[AgentEventPayload], None] | None = None) -> None:
         self.store, self.publish = store, publish
+        self.heard: Callable[[], None] | None = None  # told about every event
         with store._db() as db:
             db.executescript(_SCHEMA)
             # Nothing survives a restart of the backend, so a run still marked as running was cut off.
@@ -146,6 +147,8 @@ class Runs:
             if tokens and provider:
                 db.execute("INSERT INTO token_use VALUES(?,?,?,1) ON CONFLICT(day,provider) DO UPDATE SET "
                            "tokens=tokens+excluded.tokens, replies=replies+1", (date.today().isoformat(), provider, tokens))
+        if self.heard:
+            self.heard()
         if self.publish:
             event = EventType.HITL_INTERRUPT_REQUIRED if status in ("WAITING_FOR_HUMAN", "needs_human") else (
                 _BUS.get(kind, EventType.AGENT_STATE_CHANGE))
